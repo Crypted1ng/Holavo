@@ -131,10 +131,10 @@ fn inspect_video(source: &Path, cache_dir: &Path) -> Result<StickerSourceInspect
     };
     let preview_path = cache_dir.join(format!("video-preview-{hash}.png"));
 
-    if ffmpeg_available() {
+    if crate::ffmpeg::ensure_available().is_ok() {
         let (probed_duration, has_audio) = probe_video_info_ffmpeg(source);
         let duration = probed_duration.unwrap_or(6.0).max(0.5);
-        let status = std::process::Command::new("ffmpeg")
+        let status = crate::ffmpeg::command()
             .args(["-y", "-v", "error", "-ss", "0", "-i"])
             .arg(source)
             .args(["-frames:v", "1", "-f", "image2"])
@@ -187,17 +187,13 @@ fn inspect_video(source: &Path, cache_dir: &Path) -> Result<StickerSourceInspect
     )
 }
 
+#[cfg(test)]
 fn ffmpeg_available() -> bool {
-    std::process::Command::new("ffmpeg")
-        .arg("-version")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    crate::ffmpeg::available()
 }
 
 fn probe_video_info_ffmpeg(source: &Path) -> (Option<f32>, bool) {
-    let Ok(out) = std::process::Command::new("ffmpeg")
+    let Ok(out) = crate::ffmpeg::command()
         .arg("-i")
         .arg(source)
         .output()
@@ -302,15 +298,10 @@ fn extract_video_audio(
     trim_start: f32,
     trim_duration: f32,
 ) -> Result<Vec<u8>, String> {
-    if !ffmpeg_available() {
-        return Err(
-            "ffmpeg is required to extract audio for audio stickers. Install ffmpeg or turn off audio."
-                .to_owned(),
-        );
-    }
+    crate::ffmpeg::ensure_available()?;
     let (fast, fine) = hybrid_seek_args(trim_start);
     let duration = trim_duration.clamp(0.5, 6.0);
-    let output = std::process::Command::new("ffmpeg")
+    let output = crate::ffmpeg::command()
         .args(["-v", "error", "-ss", &fast, "-i"])
         .arg(source)
         .args([
@@ -354,11 +345,7 @@ pub fn make_video_preview(
     include_audio: bool,
     cache_dir: &Path,
 ) -> Result<(PathBuf, Option<PathBuf>), String> {
-    if !ffmpeg_available() {
-        return Err(
-            "ffmpeg is required for real-time video sticker preview.".to_owned(),
-        );
-    }
+    crate::ffmpeg::ensure_available()?;
     std::fs::create_dir_all(cache_dir).map_err(|error| error.to_string())?;
     let (fast, fine) = hybrid_seek_args(trim_start);
     let duration = trim_duration.clamp(0.5, 6.0);
@@ -369,7 +356,7 @@ pub fn make_video_preview(
         crop.x,
         crop.y
     );
-    let output = std::process::Command::new("ffmpeg")
+    let output = crate::ffmpeg::command()
         .args(["-v", "error", "-ss", &fast, "-i"])
         .arg(source)
         .args([
@@ -417,11 +404,15 @@ pub fn make_video_preview(
             .collect::<String>()
     };
     let webp_path = cache_dir.join(format!("live-preview-{key}.webp"));
-    std::fs::write(&webp_path, &output.stdout).map_err(|error| error.to_string())?;
+    let webp_tmp = cache_dir.join(format!("live-preview-{key}.webp.tmp"));
+    std::fs::write(&webp_tmp, &output.stdout).map_err(|error| error.to_string())?;
+    std::fs::rename(&webp_tmp, &webp_path).map_err(|error| error.to_string())?;
     let audio_path = if include_audio {
         let audio = extract_video_audio(source, trim_start, trim_duration)?;
         let path = cache_dir.join(format!("live-preview-{key}.audio.ogg"));
-        std::fs::write(&path, &audio).map_err(|error| error.to_string())?;
+        let tmp = cache_dir.join(format!("live-preview-{key}.audio.ogg.tmp"));
+        std::fs::write(&tmp, &audio).map_err(|error| error.to_string())?;
+        std::fs::rename(&tmp, &path).map_err(|error| error.to_string())?;
         Some(path)
     } else {
         None
@@ -594,7 +585,7 @@ fn make_video_sticker(
     let start = trim_start.max(0.0);
     let duration = trim_duration.clamp(0.5, 6.0);
 
-    if ffmpeg_available() {
+    if crate::ffmpeg::ensure_available().is_ok() {
         let (fast, fine) = hybrid_seek_args(start);
         let filter_base = format!(
             "setpts=PTS-STARTPTS,crop={}:{}:{}:{},scale={SIDE}:{SIDE}:flags=lanczos",
@@ -619,7 +610,7 @@ fn make_video_sticker(
             (24, 10),
         ] {
             let vf = format!("{filter_base},fps={fps}");
-            let output = std::process::Command::new("ffmpeg")
+            let output = crate::ffmpeg::command()
                 .args(["-v", "error", "-ss", &fast, "-i"])
                 .arg(source)
                 .args([

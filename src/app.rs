@@ -4908,6 +4908,7 @@ impl App {
                     live_preview_audio: None,
                     live_preview_loading: false,
                     live_preview_active: false,
+                    live_preview_params: None,
                     created: None,
                 });
                 if live {
@@ -4945,6 +4946,7 @@ impl App {
                         live_preview_audio: None,
                         live_preview_loading: false,
                         live_preview_active: false,
+                        live_preview_params: None,
                         created: None,
                     });
                     if live {
@@ -9655,10 +9657,29 @@ impl App {
             }
             Action::PreviewStickerLive => {
                 self.player.stop();
+                let mut replay: Option<(PathBuf, Option<PathBuf>)> = None;
                 let cmd = self.sticker_draft.as_mut().and_then(|draft| {
                     if draft.kind != crate::model::StickerSourceKind::Video {
                         return None;
                     }
+                    let include_audio = draft.has_audio && draft.include_audio;
+                    let params = (
+                        draft.crop,
+                        (draft.trim_start * 10.0).round() as i32,
+                        (draft.trim_duration * 10.0).round() as i32,
+                        include_audio,
+                    );
+                    if draft.live_preview_params == Some(params)
+                        && let Some(webp) = draft.live_preview_webp.clone()
+                        && webp.is_file()
+                    {
+                        draft.live_preview_active = true;
+                        draft.live_preview_loading = false;
+                        draft.error = None;
+                        replay = Some((webp, draft.live_preview_audio.clone()));
+                        return None;
+                    }
+                    draft.live_preview_params = Some(params);
                     draft.live_preview_loading = true;
                     draft.error = None;
                     Some(Command::PreviewStickerLive {
@@ -9666,10 +9687,15 @@ impl App {
                         crop: draft.crop,
                         trim_start: draft.trim_start,
                         trim_duration: draft.trim_duration,
-                        include_audio: draft.has_audio && draft.include_audio,
+                        include_audio,
                     })
                 });
-                if let Some(cmd) = cmd {
+                if let Some((webp, audio)) = replay {
+                    crate::animation::restart(ctx, &webp);
+                    if let Some(audio_path) = audio {
+                        self.play_sticker_audio("sticker-maker-live".to_owned(), audio_path);
+                    }
+                } else if let Some(cmd) = cmd {
                     self.backend.send(cmd);
                 }
             }
@@ -24404,6 +24430,7 @@ mod tests {
                             live_preview_audio: None,
                             live_preview_loading: false,
                             live_preview_active: false,
+                            live_preview_params: None,
                             created: None,
                         });
                         Action::MakeSticker { send: true }

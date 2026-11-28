@@ -26,6 +26,7 @@ pub mod clipboard;
 pub mod demo;
 pub mod diagnostics;
 pub mod emoji;
+pub mod ffmpeg;
 pub mod gb;
 pub mod geo;
 pub mod group_admin;

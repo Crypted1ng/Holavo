@@ -2551,6 +2551,9 @@ pub struct StickerDraft {
     pub live_preview_loading: bool,
     /// True while showing the real-time live preview instead of the crop box.
     pub live_preview_active: bool,
+    /// Parameters `(crop, start_tenths, duration_tenths, include_audio)` of the
+    /// currently rendered live preview so Replay can restart instantly without re-encoding.
+    pub live_preview_params: Option<(StickerCrop, i32, i32, bool)>,
     /// Finished 512x512 WebP ready for preview and "Add to WhatsApp".
     pub created: Option<CreatedSticker>,
 }

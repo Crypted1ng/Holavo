@@ -3959,6 +3959,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     live_preview_audio: None,
                     live_preview_loading: false,
                     live_preview_active: false,
+                    live_preview_params: None,
                     created: None,
                 });
                 app.dialog = Some(Dialog::StickerMaker);

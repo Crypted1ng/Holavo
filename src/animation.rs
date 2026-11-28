@@ -135,6 +135,19 @@ pub fn frame(ui: &egui::Ui, path: &Path, rect: egui::Rect, animate: bool) -> Fra
     frame_synced(ui, path, rect, animate, None)
 }
 
+/// Resets a cached animation's playback clock back to frame 0 so replaying
+/// starts cleanly from the beginning without re-decoding from disk.
+pub fn restart(ctx: &egui::Context, path: &Path) {
+    let cache = cache_for(ctx, egui::Id::new("default"));
+    if let Ok(mut animations) = cache.0.lock()
+        && let Some(Entry::Ready(playing)) = animations.entries.get_mut(path)
+    {
+        playing.started = Instant::now();
+        playing.animating = true;
+    }
+    ctx.request_repaint();
+}
+
 /// Returns the current frame, optionally locked to an external playback clock
 /// (such as an audio sticker's audio position) so video and audio stay in sync.
 pub fn frame_synced(
@@ -441,15 +454,7 @@ pub fn can_play_video() -> bool {
 
 /// Whether `ffmpeg` is available for other MP4 codecs.
 fn ffmpeg_present() -> bool {
-    static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *KNOWN.get_or_init(|| {
-        Command::new("ffmpeg")
-            .arg("-version")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
-    })
+    crate::ffmpeg::available()
 }
 
 /// Decodes up to `limit` frames.
@@ -937,7 +942,7 @@ fn decode_with_ffmpeg(path: &Path, limit: usize) -> Option<Decoded> {
     // Use even dimensions and preserve aspect ratio.
     let out_height = ((height as u64 * out_width as u64 / width as u64) as u32).max(2) & !1;
     let fps = 15u32;
-    let mut child = Command::new("ffmpeg")
+    let mut child = crate::ffmpeg::command()
         .args(["-v", "error", "-i"])
         .arg(path)
         .args([

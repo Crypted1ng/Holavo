@@ -1461,10 +1461,23 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                             egui::Color32::WHITE,
                         );
                     }
-                    _ => {
-                        super::widgets::file_image(ui, &created.path)
-                            .fit_to_exact_size(preview_rect.size())
-                            .paint_at(ui, preview_rect);
+                    crate::animation::Frame::Pending => {
+                        theme::paint_icon(
+                            ui,
+                            Icon::Sticker,
+                            preview_rect,
+                            40.0,
+                            palette.secondary,
+                        );
+                    }
+                    crate::animation::Frame::Unavailable => {
+                        theme::paint_icon(
+                            ui,
+                            Icon::Sticker,
+                            preview_rect,
+                            40.0,
+                            palette.dim,
+                        );
                     }
                 }
             } else {
@@ -1618,10 +1631,13 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                         egui::Color32::WHITE,
                     );
                 }
-                _ => {
-                    super::widgets::file_image(ui, &webp_path)
+                crate::animation::Frame::Pending => {
+                    super::widgets::file_image(ui, &draft.preview)
                         .fit_to_exact_size(preview_rect.size())
                         .paint_at(ui, preview_rect);
+                }
+                crate::animation::Frame::Unavailable => {
+                    theme::paint_icon(ui, Icon::Sticker, preview_rect, 40.0, palette.dim);
                 }
             }
         }
