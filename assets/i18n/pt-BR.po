@@ -4123,3 +4123,205 @@ msgstr "Enter envia"
 
 #~ msgid "Next pinned message"
 #~ msgstr "Próxima mensagem fixada"
+
+msgid "Sync stickers"
+msgstr "Sincronizar figurinhas"
+
+msgid "Syncing stickers…"
+msgstr "Sincronizando figurinhas…"
+
+msgid "Resync all your favorite and recent stickers from your phone"
+msgstr "Re-sincroniza todas as suas figurinhas favoritas e recentes do celular"
+
+msgid "Create sticker"
+msgstr "Criar figurinha"
+
+msgid "Create a static, animated, or video sticker"
+msgstr "Criar figurinha estática, animada ou de vídeo"
+
+msgid "Create sticker (image, GIF, or video)…"
+msgstr "Criar figurinha (imagem, GIF ou vídeo)…"
+
+msgid "Create sticker (static, animated, or video)"
+msgstr "Criar figurinha (estática, animada ou vídeo)"
+
+msgid "Captured statuses"
+msgstr "Status capturados"
+
+msgid "Captured statuses ({count})"
+msgstr "Status capturados ({count})"
+
+msgid "Ghost mode active (click to disable)"
+msgstr "Modo fantasma ativo (clique para desativar)"
+
+msgid "Enable Ghost mode"
+msgstr "Ativar Modo fantasma"
+
+msgid "Privacy mode active (Ctrl+Shift+B)"
+msgstr "Modo privacidade ativo (Ctrl+Shift+B)"
+
+msgid "Enable screen privacy mode (Ctrl+Shift+B)"
+msgstr "Ativar Modo privacidade de tela (Ctrl+Shift+B)"
+
+msgid "Static"
+msgstr "Estática"
+
+msgid "Choose static PNG, JPG, or WebP"
+msgstr "Escolher PNG, JPG ou WebP estático"
+
+msgid "Animated"
+msgstr "Animada"
+
+msgid "Choose GIF or animated WebP"
+msgstr "Escolher GIF ou WebP animado"
+
+msgid "Choose video (MP4, WebM, MOV, MKV)"
+msgstr "Escolher vídeo (MP4, WebM, MOV, MKV)"
+
+msgid "Choose a sticker type above"
+msgstr "Escolha o tipo de figurinha acima"
+
+msgid "Create 512x512 static (PNG/JPG/WebP), animated (GIF/WebP), or video (MP4/WebM/MOV) stickers and add them straight to WhatsApp."
+msgstr "Crie figurinhas estáticas (PNG/JPG/WebP), animadas (GIF/WebP) ou de vídeo (MP4/WebM/MOV) em 512x512 e adicione direto ao seu WhatsApp."
+
+msgid "Sticker ready · 512x512 · {kind} · {kb} KB"
+msgstr "Figurinha pronta · 512x512 · {kind} · {kb} KB"
+
+msgid "Saved to your Favorites and synced with WhatsApp."
+msgstr "Salva nas suas Favoritas e sincronizada com o WhatsApp."
+
+msgid "New"
+msgstr "Nova"
+
+msgid "Added to WhatsApp"
+msgstr "Adicionada ao WhatsApp"
+
+msgid "Add to WhatsApp"
+msgstr "Adicionar ao WhatsApp"
+
+msgid "Crop"
+msgstr "Recorte"
+
+msgid "Start ({s}s)"
+msgstr "Início ({s}s)"
+
+msgid "Duration ({s}s)"
+msgstr "Duração ({s}s)"
+
+msgid "Keep transparent background"
+msgstr "Manter fundo transparente"
+
+msgid "Sticker emojis, e.g. 😂 ❤️ 🔥"
+msgstr "Emojis da figurinha, ex: 😂 ❤️ 🔥"
+
+msgid "Converting sticker…"
+msgstr "Convertendo figurinha…"
+
+msgid "Download all media"
+msgstr "Baixar todas as mídias"
+
+msgid "View-once photo"
+msgstr "Foto de visualização única"
+
+msgid "View-once video"
+msgstr "Vídeo de visualização única"
+
+msgid "View-once audio"
+msgstr "Áudio de visualização única"
+
+msgid "View-once"
+msgstr "Visualização única"
+
+msgid "Hide"
+msgstr "Ocultar"
+
+msgid "Downloading and decrypting…"
+msgstr "Baixando e descriptografando…"
+
+msgid "Download failed · Click to retry"
+msgstr "Falha ao baixar · Clique para tentar novamente"
+
+msgid "Click to reveal"
+msgstr "Clique para revelar"
+
+msgid "View-once compatible pairing"
+msgstr "Pareamento compatível com visualização única"
+
+msgid "Sets a mobile profile (Android, iOS, or Business) at registration so WhatsApp delivers live view-once media keys."
+msgstr "Define um perfil móvel (Android, iOS ou Business) no registro para que o WhatsApp entregue chaves de visualização única ao vivo."
+
+msgid "New update available"
+msgstr "Nova atualização disponível"
+
+msgid "Detected system: {platform}"
+msgstr "Sistema detectado: {platform}"
+
+msgid "Your login, chats, stickers, and settings stay intact after updating."
+msgstr "Seu login, conversas, figurinhas e configurações serão mantidos automaticamente após a atualização."
+
+msgid "View release notes"
+msgstr "Ver notas da release"
+
+msgid "Verifying SHA-256 checksum..."
+msgstr "Verificando integridade SHA-256..."
+
+msgid "Downloading update automatically..."
+msgstr "Baixando atualização automaticamente..."
+
+msgid "Update ready to install"
+msgstr "Atualização pronta para instalar"
+
+msgid "ZapFast Plus will restart briefly to apply the new version and reconnect automatically."
+msgstr "O ZapFast Plus vai reiniciar rapidamente para aplicar a versão nova e reconectar automaticamente."
+
+msgid "Restart and install"
+msgstr "Reiniciar e instalar"
+
+msgid "Installing update and restarting..."
+msgstr "Instalando atualização e reiniciando..."
+
+msgid "Package verified and ready to install."
+msgstr "Pacote verificado e pronto para instalar."
+
+msgid "Install and restart"
+msgstr "Instalar e reiniciar"
+
+msgid "Detecting OS and installation method..."
+msgstr "Detectando sistema operacional e método de instalação..."
+
+msgid "Download and install the new version now?"
+msgstr "Deseja baixar e instalar a versão nova agora?"
+
+msgid "Download and install"
+msgstr "Baixar e instalar"
+
+msgid "Download on GitHub"
+msgstr "Baixar no GitHub"
+
+msgid "Not now"
+msgstr "Agora não"
+
+msgid "Translate message"
+msgstr "Traduzir mensagem"
+
+msgid "Remind in 15 min"
+msgstr "Lembrar em 15 min"
+
+msgid "Remind in 1 hour"
+msgstr "Lembrar em 1 hora"
+
+msgid "Remind tomorrow"
+msgstr "Lembrar amanhã"
+
+msgid "Copy caption"
+msgstr "Copiar legenda"
+
+msgid "Copy excerpt…"
+msgstr "Copiar trecho…"
+
+msgid "Save sticker (PNG)"
+msgstr "Salvar figurinha (PNG)"
+
+msgid "Save sticker (WebP)"
+msgstr "Salvar figurinha (WebP)"
+

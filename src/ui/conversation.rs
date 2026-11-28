@@ -872,7 +872,7 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                 ui,
                                 &palette,
                                 Some(Icon::Download),
-                                "Baixar todas as mídias",
+                                &crate::i18n::gettext(app.locale, "Download all media"),
                             ) {
                                 app.actions
                                     .push(Action::GbDownloadAllChatMedia(chat.id.clone()));
@@ -7191,10 +7191,18 @@ fn message_menu_labels(locale: crate::i18n::Locale) -> Vec<String> {
         gettext(locale, "Open in the viewer"),
         gettext(locale, "Select"),
         gettext(locale, "Copy text"),
+        gettext(locale, "Copy caption"),
+        gettext(locale, "Copy excerpt…"),
+        gettext(locale, "Translate message"),
+        gettext(locale, "Remind in 15 min"),
+        gettext(locale, "Remind in 1 hour"),
+        gettext(locale, "Remind tomorrow"),
         gettext(locale, "Edit"),
         gettext(locale, "Delete for everyone"),
         gettext(locale, "Delete for me"),
         gettext(locale, "Add to favorites"),
+        gettext(locale, "Save sticker (PNG)"),
+        gettext(locale, "Save sticker (WebP)"),
         gettext(locale, "Open in system player"),
         gettext(locale, "Open file"),
         gettext(locale, "Copy image"),
@@ -7673,19 +7681,29 @@ fn context_menu(
             Content::Image { .. } | Content::Video { .. } | Content::Document { .. }
         );
         let copy_label = if is_caption {
-            std::borrow::Cow::Borrowed("Copiar legenda")
+            crate::i18n::gettext(view.locale, "Copy caption")
         } else {
             crate::i18n::gettext(view.locale, "Copy text")
         };
         if widgets::menu_item(ui, &palette, Some(Icon::Copy), copy_label.as_ref()) {
             actions.push(Action::CopyText(plain.clone()));
         }
-        if widgets::menu_item(ui, &palette, Some(Icon::FileText), "Copiar trecho…") {
+        if widgets::menu_item(
+            ui,
+            &palette,
+            Some(Icon::FileText),
+            &crate::i18n::gettext(view.locale, "Copy excerpt…"),
+        ) {
             actions.push(Action::ShowDialog(Dialog::GbSelectText(plain.clone())));
         }
         if view.gb_translator_enabled
             && !plain.trim().is_empty()
-            && widgets::menu_item(ui, &palette, Some(Icon::Info), "Traduzir mensagem")
+            && widgets::menu_item(
+                ui,
+                &palette,
+                Some(Icon::Info),
+                &crate::i18n::gettext(view.locale, "Translate message"),
+            )
         {
             actions.push(Action::GbTranslateMessage {
                 chat: chat.clone(),
@@ -7697,12 +7715,17 @@ fn context_menu(
     if !matches!(message.content, Content::Revoked) {
         let preview = copyable_text(&message.content)
             .unwrap_or_else(|| message.content.summary());
-        for (label, secs) in [
-            ("Lembrar em 15 min", 15 * 60),
-            ("Lembrar em 1 hora", 60 * 60),
-            ("Lembrar amanhã", 24 * 60 * 60),
+        for (raw_label, secs) in [
+            ("Remind in 15 min", 15 * 60),
+            ("Remind in 1 hour", 60 * 60),
+            ("Remind tomorrow", 24 * 60 * 60),
         ] {
-            if widgets::menu_item(ui, &palette, Some(Icon::Clock), label) {
+            if widgets::menu_item(
+                ui,
+                &palette,
+                Some(Icon::Clock),
+                &crate::i18n::gettext(view.locale, raw_label),
+            ) {
                 actions.push(Action::GbAddReminder {
                     chat: chat.clone(),
                     message_id: message.id.clone(),
@@ -7777,13 +7800,23 @@ fn context_menu(
             ) {
                 actions.push(Action::SaveSticker(path.clone()));
             }
-            if widgets::menu_item(ui, &palette, Some(Icon::Download), "Salvar figurinha (PNG)") {
+            if widgets::menu_item(
+                ui,
+                &palette,
+                Some(Icon::Download),
+                &crate::i18n::gettext(view.locale, "Save sticker (PNG)"),
+            ) {
                 actions.push(Action::GbExportSticker {
                     path: path.clone(),
                     as_png: true,
                 });
             }
-            if widgets::menu_item(ui, &palette, Some(Icon::Download), "Salvar figurinha (WebP)") {
+            if widgets::menu_item(
+                ui,
+                &palette,
+                Some(Icon::Download),
+                &crate::i18n::gettext(view.locale, "Save sticker (WebP)"),
+            ) {
                 actions.push(Action::GbExportSticker {
                     path: path.clone(),
                     as_png: false,
@@ -8431,7 +8464,7 @@ fn content(
                     view,
                     message,
                     media,
-                    "Foto de visualização única",
+                    &crate::i18n::gettext(view.locale, "View-once photo"),
                     &detail,
                     width,
                     actions,
@@ -8504,7 +8537,7 @@ fn content(
                     view,
                     message,
                     media,
-                    "Vídeo de visualização única",
+                    &crate::i18n::gettext(view.locale, "View-once video"),
                     &parts.join(" · "),
                     width,
                     actions,
@@ -8554,7 +8587,7 @@ fn content(
                     view,
                     message,
                     media,
-                    "Áudio de visualização única",
+                    &crate::i18n::gettext(view.locale, "View-once audio"),
                     &parts.join(" · "),
                     width,
                     actions,
@@ -11771,13 +11804,20 @@ fn view_once_badge_bar(
                 theme::icon(ui, Icon::ViewOnce, 12.0, palette.accent);
                 theme::text(
                     ui,
-                    "Visualização única",
+                    crate::i18n::gettext(view.locale, "View-once"),
                     theme::medium(11.0),
                     palette.accent,
                 );
             });
         if let Some(path) = &media.path
-            && theme::soft_button(ui, &palette, Some(Icon::Download), "Salvar", false).clicked()
+            && theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::Download),
+                &crate::i18n::gettext(view.locale, "Save"),
+                false,
+            )
+            .clicked()
         {
             actions.push(Action::SaveAttachmentAs {
                 path: path.clone(),
@@ -11785,7 +11825,14 @@ fn view_once_badge_bar(
             });
         }
         if view.gb_view_once_reveal_on_click
-            && theme::soft_button(ui, &palette, Some(Icon::EyeOff), "Ocultar", false).clicked()
+            && theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::EyeOff),
+                &crate::i18n::gettext(view.locale, "Hide"),
+                false,
+            )
+            .clicked()
         {
             actions.push(Action::GbHideViewOnce {
                 chat: view.chat.id.clone(),
@@ -11811,10 +11858,19 @@ fn view_once_masked_card(
 ) {
     let palette = view.palette;
     let subtitle = match (&media.path, &media.state) {
-        (_, MediaState::Downloading) => "Baixando e descriptografando…".to_owned(),
-        (None, MediaState::Failed(_)) => "Falha ao baixar · Clique para tentar novamente".to_owned(),
-        _ if detail.is_empty() => "Clique para revelar".to_owned(),
-        _ => format!("Clique para revelar · {detail}"),
+        (_, MediaState::Downloading) => {
+            crate::i18n::gettext(view.locale, "Downloading and decrypting…").into_owned()
+        }
+        (None, MediaState::Failed(_)) => {
+            crate::i18n::gettext(view.locale, "Download failed · Click to retry").into_owned()
+        }
+        _ if detail.is_empty() => {
+            crate::i18n::gettext(view.locale, "Click to reveal").into_owned()
+        }
+        _ => format!(
+            "{} · {detail}",
+            crate::i18n::gettext(view.locale, "Click to reveal")
+        ),
     };
     let response = Frame::new()
         .fill(palette.window.gamma_multiply(0.35))
@@ -14110,6 +14166,11 @@ mod reaction_tests {
                 pinned: true,
             },
             photo(path.clone(), Idle),
+            row(Content::Image {
+                caption: Some("caption".into()),
+                media: media("image/jpeg", path.clone(), Idle),
+                motion: None,
+            }),
             photo(None, Idle),
             photo(None, Downloading),
             row(Content::Video {

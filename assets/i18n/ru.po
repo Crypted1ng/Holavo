@@ -4148,3 +4148,205 @@ msgstr "Enter отправляет"
 
 #~ msgid "Next pinned message"
 #~ msgstr "Следующее закреплённое сообщение"
+
+msgid "Sync stickers"
+msgstr "Синхронизировать стикеры"
+
+msgid "Syncing stickers…"
+msgstr "Синхронизация стикеров…"
+
+msgid "Resync all your favorite and recent stickers from your phone"
+msgstr "Повторно синхронизировать избранные и недавние стикеры с телефона"
+
+msgid "Create sticker"
+msgstr "Создать стикер"
+
+msgid "Create a static, animated, or video sticker"
+msgstr "Создать статичный, анимированный или видеостикер"
+
+msgid "Create sticker (image, GIF, or video)…"
+msgstr "Создать стикер (изображение, GIF или видео)…"
+
+msgid "Create sticker (static, animated, or video)"
+msgstr "Создать стикер (статичный, анимированный или видео)"
+
+msgid "Captured statuses"
+msgstr "Сохранённые статусы"
+
+msgid "Captured statuses ({count})"
+msgstr "Сохранённые статусы ({count})"
+
+msgid "Ghost mode active (click to disable)"
+msgstr "Режим призрака активен (нажмите для отключения)"
+
+msgid "Enable Ghost mode"
+msgstr "Включить режим призрака"
+
+msgid "Privacy mode active (Ctrl+Shift+B)"
+msgstr "Режим конфиденциальности активен (Ctrl+Shift+B)"
+
+msgid "Enable screen privacy mode (Ctrl+Shift+B)"
+msgstr "Включить режим скрытия экрана (Ctrl+Shift+B)"
+
+msgid "Static"
+msgstr "Статичный"
+
+msgid "Choose static PNG, JPG, or WebP"
+msgstr "Выбрать статичный PNG, JPG или WebP"
+
+msgid "Animated"
+msgstr "Анимированный"
+
+msgid "Choose GIF or animated WebP"
+msgstr "Выбрать GIF или анимированный WebP"
+
+msgid "Choose video (MP4, WebM, MOV, MKV)"
+msgstr "Выбрать видео (MP4, WebM, MOV, MKV)"
+
+msgid "Choose a sticker type above"
+msgstr "Выберите тип стикера выше"
+
+msgid "Create 512x512 static (PNG/JPG/WebP), animated (GIF/WebP), or video (MP4/WebM/MOV) stickers and add them straight to WhatsApp."
+msgstr "Создавайте стикеры 512x512 (PNG/JPG/WebP, GIF/WebP или MP4/WebM/MOV) и добавляйте их прямо в WhatsApp."
+
+msgid "Sticker ready · 512x512 · {kind} · {kb} KB"
+msgstr "Стикер готов · 512x512 · {kind} · {kb} КБ"
+
+msgid "Saved to your Favorites and synced with WhatsApp."
+msgstr "Сохранено в Избранное и синхронизировано с WhatsApp."
+
+msgid "New"
+msgstr "Новый"
+
+msgid "Added to WhatsApp"
+msgstr "Добавлено в WhatsApp"
+
+msgid "Add to WhatsApp"
+msgstr "Добавить в WhatsApp"
+
+msgid "Crop"
+msgstr "Обрезка"
+
+msgid "Start ({s}s)"
+msgstr "Начало ({s}с)"
+
+msgid "Duration ({s}s)"
+msgstr "Длительность ({s}с)"
+
+msgid "Keep transparent background"
+msgstr "Сохранять прозрачный фон"
+
+msgid "Sticker emojis, e.g. 😂 ❤️ 🔥"
+msgstr "Эмодзи стикера, напр.: 😂 ❤️ 🔥"
+
+msgid "Converting sticker…"
+msgstr "Конвертация стикера…"
+
+msgid "Download all media"
+msgstr "Скачать все медиафайлы"
+
+msgid "View-once photo"
+msgstr "Фото для однократного просмотра"
+
+msgid "View-once video"
+msgstr "Видео для однократного просмотра"
+
+msgid "View-once audio"
+msgstr "Аудио для однократного просмотра"
+
+msgid "View-once"
+msgstr "Однократный просмотр"
+
+msgid "Hide"
+msgstr "Скрыть"
+
+msgid "Downloading and decrypting…"
+msgstr "Скачивание и расшифровка…"
+
+msgid "Download failed · Click to retry"
+msgstr "Ошибка загрузки · Нажмите для повтора"
+
+msgid "Click to reveal"
+msgstr "Нажмите, чтобы открыть"
+
+msgid "View-once compatible pairing"
+msgstr "Совместимая привязка для однократного просмотра"
+
+msgid "Sets a mobile profile (Android, iOS, or Business) at registration so WhatsApp delivers live view-once media keys."
+msgstr "Задаёт мобильный профиль (Android, iOS или Business) при регистрации, чтобы WhatsApp отправлял ключи однократного просмотра."
+
+msgid "New update available"
+msgstr "Доступно новое обновление"
+
+msgid "Detected system: {platform}"
+msgstr "Обнаруженная система: {platform}"
+
+msgid "Your login, chats, stickers, and settings stay intact after updating."
+msgstr "Ваш вход, чаты, стикеры и настройки сохранятся после обновления."
+
+msgid "View release notes"
+msgstr "Примечания к выпуску"
+
+msgid "Verifying SHA-256 checksum..."
+msgstr "Проверка контрольной суммы SHA-256..."
+
+msgid "Downloading update automatically..."
+msgstr "Автоматическая загрузка обновления..."
+
+msgid "Update ready to install"
+msgstr "Обновление готово к установке"
+
+msgid "ZapFast Plus will restart briefly to apply the new version and reconnect automatically."
+msgstr "ZapFast Plus ненадолго перезапустится для установки новой версии и автоматически переподключится."
+
+msgid "Restart and install"
+msgstr "Перезапустить и установить"
+
+msgid "Installing update and restarting..."
+msgstr "Установка обновления и перезапуск..."
+
+msgid "Package verified and ready to install."
+msgstr "Пакет проверен и готов к установке."
+
+msgid "Install and restart"
+msgstr "Установить и перезапустить"
+
+msgid "Detecting OS and installation method..."
+msgstr "Определение ОС и способа установки..."
+
+msgid "Download and install the new version now?"
+msgstr "Скачать и установить новую версию сейчас?"
+
+msgid "Download and install"
+msgstr "Скачать и установить"
+
+msgid "Download on GitHub"
+msgstr "Скачать на GitHub"
+
+msgid "Not now"
+msgstr "Не сейчас"
+
+msgid "Translate message"
+msgstr "Перевести сообщение"
+
+msgid "Remind in 15 min"
+msgstr "Напомнить через 15 мин"
+
+msgid "Remind in 1 hour"
+msgstr "Напомнить через 1 час"
+
+msgid "Remind tomorrow"
+msgstr "Напомнить завтра"
+
+msgid "Copy caption"
+msgstr "Копировать подпись"
+
+msgid "Copy excerpt…"
+msgstr "Копировать фрагмент…"
+
+msgid "Save sticker (PNG)"
+msgstr "Сохранить стикер (PNG)"
+
+msgid "Save sticker (WebP)"
+msgstr "Сохранить стикер (WebP)"
+

@@ -605,15 +605,16 @@ fn filter_chips(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(8.0);
     if app.settings.gb.classic_chat_tabs {
         const GB_TABS: [(ChatFilter, &str); 4] = [
-            (ChatFilter::All, "Conversas"),
-            (ChatFilter::Unread, "Não lidas"),
-            (ChatFilter::Groups, "Grupos"),
-            (ChatFilter::Favorites, "Favoritos"),
+            (ChatFilter::All, "Chats"),
+            (ChatFilter::Unread, "Unread"),
+            (ChatFilter::Groups, "Groups"),
+            (ChatFilter::Favorites, "Favorites"),
         ];
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             let tab_w = ((ui.available_width() - 6.0) / GB_TABS.len() as f32).max(52.0);
-            for (filter, label) in GB_TABS {
+            for (filter, raw_label) in GB_TABS {
+                let label = crate::i18n::gettext(app.locale, raw_label);
                 let count = match filter {
                     ChatFilter::All => 0,
                     _ => app.unread_chats(filter),
@@ -625,7 +626,7 @@ fn filter_chips(app: &mut App, ui: &mut egui::Ui) {
                 let text = if count > 0 {
                     format!("{label} ({count})")
                 } else {
-                    label.to_owned()
+                    label.into_owned()
                 };
                 let (rect, resp) = ui.allocate_exact_size(vec2(tab_w, 30.0), Sense::click());
                 if resp.hovered() && !selected {

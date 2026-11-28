@@ -3,6 +3,7 @@ use egui::{
 };
 
 use crate::app::App;
+use crate::i18n::gettext;
 use crate::model::Action;
 use crate::theme::{self, Icon};
 use crate::updates::DownloadState;
@@ -15,6 +16,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         app.actions.push(Action::CloseUpdate);
         return;
     };
+    let locale = app.locale;
     let palette = app.palette;
     let screen = ctx.content_rect();
     let mut close = false;
@@ -54,7 +56,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         .inner_margin(Margin::same(24))
         .shadow(palette.modal_shadow());
 
-    egui::Window::new("Nova atualização disponível")
+    egui::Window::new(gettext(locale, "New update available"))
         .id(egui::Id::new("zapfast-update"))
         .order(egui::Order::Foreground)
         .title_bar(false)
@@ -83,7 +85,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 ui.vertical(|ui| {
                     theme::text(
                         ui,
-                        "Nova atualização disponível",
+                        gettext(locale, "New update available"),
                         theme::bold(19.0),
                         palette.text,
                     );
@@ -106,7 +108,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                             18.0,
                             palette.secondary,
                             palette.text,
-                            "Fechar atualização",
+                            &gettext(locale, "Close update"),
                         )
                         .clicked()
                     {
@@ -125,16 +127,18 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     ui.set_width(ui.available_width());
                     theme::text(
                         ui,
-                        format!("Sistema detectado: {platform}"),
+                        gettext(locale, "Detected system: {platform}")
+                            .replace("{platform}", &platform),
                         theme::medium(12.5),
                         palette.text,
                     );
                     ui.add_space(3.0);
                     ui.add(
                         egui::Label::new(
-                            RichText::new(
-                                "Seu login, conversas, figurinhas e configurações serão mantidos automaticamente após a atualização.",
-                            )
+                            RichText::new(gettext(
+                                locale,
+                                "Your login, chats, stickers, and settings stay intact after updating.",
+                            ))
                             .font(theme::regular(12.5))
                             .color(palette.secondary),
                         )
@@ -144,7 +148,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
 
             ui.add_space(16.0);
             let mut primary_action: Option<(String, Action)> = None;
-            let mut release_link = "Ver notas da release".to_owned();
+            let mut release_link = gettext(locale, "View release notes").into_owned();
 
             let distro_ready = app.update_distro_prepared.is_some();
             match &app.update_download {
@@ -153,9 +157,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     theme::text(
                         ui,
                         if checking {
-                            "Verificando integridade SHA-256..."
+                            gettext(locale, "Verifying SHA-256 checksum...")
                         } else {
-                            "Baixando atualização automaticamente..."
+                            gettext(locale, "Downloading update automatically...")
                         },
                         theme::medium(14.0),
                         palette.text,
@@ -170,11 +174,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         ui.add_space(6.0);
                         theme::text(
                             ui,
-                            format!(
-                                "{:.1} de {:.1} MB",
-                                *received as f64 / 1_000_000.0,
-                                *total as f64 / 1_000_000.0
-                            ),
+                            gettext(locale, "{received} of {total} MB")
+                                .replace("{received}", &format!("{:.1}", *received as f64 / 1_000_000.0))
+                                .replace("{total}", &format!("{:.1}", *total as f64 / 1_000_000.0)),
                             theme::regular(12.0),
                             palette.secondary,
                         );
@@ -185,23 +187,24 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 DownloadState::Ready(_) => {
                     theme::text(
                         ui,
-                        "Atualização pronta para instalar",
+                        gettext(locale, "Update ready to install"),
                         theme::semibold(14.0),
                         palette.text,
                     );
                     ui.add_space(6.0);
                     ui.add(
                         egui::Label::new(
-                            RichText::new(
-                                "O ZapFast Plus vai reiniciar rapidamente para aplicar a versão nova e reconectar automaticamente.",
-                            )
+                            RichText::new(gettext(
+                                locale,
+                                "ZapFast Plus will restart briefly to apply the new version and reconnect automatically.",
+                            ))
                             .font(theme::regular(13.5))
                             .color(palette.secondary),
                         )
                         .wrap(),
                     );
                     primary_action = Some((
-                        "Reiniciar e instalar".to_owned(),
+                        gettext(locale, "Restart and install").into_owned(),
                         Action::InstallUpdate,
                     ));
                 }
@@ -210,7 +213,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         theme::spinner(ui, 16.0, palette.accent);
                         theme::text(
                             ui,
-                            "Instalando atualização e reiniciando...",
+                            gettext(locale, "Installing update and restarting..."),
                             theme::medium(14.0),
                             palette.text,
                         );
@@ -224,12 +227,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     if distro_ready {
                         theme::text(
                             ui,
-                            "Pacote verificado e pronto para instalar.",
+                            gettext(locale, "Package verified and ready to install."),
                             theme::semibold(14.0),
                             palette.text,
                         );
                         primary_action = Some((
-                            "Instalar e reiniciar".to_owned(),
+                            gettext(locale, "Install and restart").into_owned(),
                             Action::InstallUpdate,
                         ));
                     } else if app.update_support.is_none() && app.update_distro_plan.is_none() {
@@ -237,7 +240,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                             theme::spinner(ui, 16.0, palette.accent);
                             theme::text(
                                 ui,
-                                "Detectando sistema operacional e método de instalação...",
+                                gettext(locale, "Detecting OS and installation method..."),
                                 theme::regular(13.5),
                                 palette.secondary,
                             );
@@ -245,28 +248,29 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     } else if can_auto_install {
                         ui.add(
                             egui::Label::new(
-                                RichText::new(
-                                    "Deseja baixar e instalar a versão nova agora?",
-                                )
+                                RichText::new(gettext(
+                                    locale,
+                                    "Download and install the new version now?",
+                                ))
                                 .font(theme::regular(14.0))
                                 .color(palette.text),
                             )
                             .wrap(),
                         );
                         let label = if matches!(app.update_download, DownloadState::Failed(_)) {
-                            "Tentar baixar novamente"
+                            gettext(locale, "Retry download")
                         } else {
-                            "Baixar e instalar"
+                            gettext(locale, "Download and install")
                         };
                         primary_action = Some((
-                            label.to_owned(),
+                            label.into_owned(),
                             Action::DownloadAndInstallUpdate,
                         ));
                     } else {
                         if let Some(Err(reason)) = &app.update_support {
                             message(ui, reason, palette.secondary);
                         }
-                        release_link = "Baixar no GitHub".to_owned();
+                        release_link = gettext(locale, "Download on GitHub").into_owned();
                     }
                 }
             }
@@ -292,7 +296,15 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     }
                     if !busy {
                         ui.add_space(6.0);
-                        if theme::soft_button(ui, &palette, None, "Agora não", false).clicked() {
+                        if theme::soft_button(
+                            ui,
+                            &palette,
+                            None,
+                            &gettext(locale, "Not now"),
+                            false,
+                        )
+                        .clicked()
+                        {
                             close = true;
                         }
                     }

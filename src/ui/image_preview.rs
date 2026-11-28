@@ -511,7 +511,7 @@ fn header(
                             theme::icon(ui, Icon::ViewOnce, 13.0, palette.accent);
                             theme::text(
                                 ui,
-                                "Visualização única",
+                                crate::i18n::gettext(app.locale, "View-once"),
                                 theme::medium(11.5),
                                 palette.accent,
                             );

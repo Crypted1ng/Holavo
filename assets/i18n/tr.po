@@ -4067,3 +4067,205 @@ msgstr "gönderilmedi"
 
 #~ msgid "Channel"
 #~ msgstr "Kanal"
+
+msgid "Sync stickers"
+msgstr "Çıkartmaları eşitle"
+
+msgid "Syncing stickers…"
+msgstr "Çıkartmalar eşitleniyor…"
+
+msgid "Resync all your favorite and recent stickers from your phone"
+msgstr "Favori ve son çıkartmalarınızı telefonunuzdan yeniden eşitler"
+
+msgid "Create sticker"
+msgstr "Çıkartma oluştur"
+
+msgid "Create a static, animated, or video sticker"
+msgstr "Sabit, hareketli veya video çıkartma oluştur"
+
+msgid "Create sticker (image, GIF, or video)…"
+msgstr "Çıkartma oluştur (görsel, GIF veya video)…"
+
+msgid "Create sticker (static, animated, or video)"
+msgstr "Çıkartma oluştur (sabit, hareketli veya video)"
+
+msgid "Captured statuses"
+msgstr "Yakalanan durumlar"
+
+msgid "Captured statuses ({count})"
+msgstr "Yakalanan durumlar ({count})"
+
+msgid "Ghost mode active (click to disable)"
+msgstr "Hayalet modu etkin (kapatmak için tıklayın)"
+
+msgid "Enable Ghost mode"
+msgstr "Hayalet modunu aç"
+
+msgid "Privacy mode active (Ctrl+Shift+B)"
+msgstr "Gizlilik modu etkin (Ctrl+Shift+B)"
+
+msgid "Enable screen privacy mode (Ctrl+Shift+B)"
+msgstr "Ekran gizlilik modunu aç (Ctrl+Shift+B)"
+
+msgid "Static"
+msgstr "Sabit"
+
+msgid "Choose static PNG, JPG, or WebP"
+msgstr "Sabit PNG, JPG veya WebP seç"
+
+msgid "Animated"
+msgstr "Hareketli"
+
+msgid "Choose GIF or animated WebP"
+msgstr "GIF veya hareketli WebP seç"
+
+msgid "Choose video (MP4, WebM, MOV, MKV)"
+msgstr "Video seç (MP4, WebM, MOV, MKV)"
+
+msgid "Choose a sticker type above"
+msgstr "Yukarıdan bir çıkartma türü seçin"
+
+msgid "Create 512x512 static (PNG/JPG/WebP), animated (GIF/WebP), or video (MP4/WebM/MOV) stickers and add them straight to WhatsApp."
+msgstr "512x512 sabit (PNG/JPG/WebP), hareketli (GIF/WebP) veya video (MP4/WebM/MOV) çıkartmalar oluşturup doğrudan WhatsApp'a ekleyin."
+
+msgid "Sticker ready · 512x512 · {kind} · {kb} KB"
+msgstr "Çıkartma hazır · 512x512 · {kind} · {kb} KB"
+
+msgid "Saved to your Favorites and synced with WhatsApp."
+msgstr "Favorilere kaydedildi ve WhatsApp ile eşitlendi."
+
+msgid "New"
+msgstr "Yeni"
+
+msgid "Added to WhatsApp"
+msgstr "WhatsApp'a eklendi"
+
+msgid "Add to WhatsApp"
+msgstr "WhatsApp'a ekle"
+
+msgid "Crop"
+msgstr "Kırp"
+
+msgid "Start ({s}s)"
+msgstr "Başlangıç ({s}sn)"
+
+msgid "Duration ({s}s)"
+msgstr "Süre ({s}sn)"
+
+msgid "Keep transparent background"
+msgstr "Şeffaf arka planı koru"
+
+msgid "Sticker emojis, e.g. 😂 ❤️ 🔥"
+msgstr "Çıkartma emojileri, örn. 😂 ❤️ 🔥"
+
+msgid "Converting sticker…"
+msgstr "Çıkartma dönüştürülüyor…"
+
+msgid "Download all media"
+msgstr "Tüm medyaları indir"
+
+msgid "View-once photo"
+msgstr "Bir kez görüntülenen fotoğraf"
+
+msgid "View-once video"
+msgstr "Bir kez görüntülenen video"
+
+msgid "View-once audio"
+msgstr "Bir kez görüntülenen ses"
+
+msgid "View-once"
+msgstr "Bir kez görüntüle"
+
+msgid "Hide"
+msgstr "Gizle"
+
+msgid "Downloading and decrypting…"
+msgstr "İndiriliyor ve şifresi çözülüyor…"
+
+msgid "Download failed · Click to retry"
+msgstr "İndirme başarısız · Yeniden denemek için tıklayın"
+
+msgid "Click to reveal"
+msgstr "Göstermek için tıklayın"
+
+msgid "View-once compatible pairing"
+msgstr "Bir kez görüntüleme uyumlu eşleştirme"
+
+msgid "Sets a mobile profile (Android, iOS, or Business) at registration so WhatsApp delivers live view-once media keys."
+msgstr "WhatsApp'ın canlı tek seferlik medya anahtarlarını göndermesi için kayıtta bir mobil profil (Android, iOS veya Business) ayarlar."
+
+msgid "New update available"
+msgstr "Yeni güncelleme mevcut"
+
+msgid "Detected system: {platform}"
+msgstr "Algılanan sistem: {platform}"
+
+msgid "Your login, chats, stickers, and settings stay intact after updating."
+msgstr "Güncellemeden sonra oturumunuz, sohbetleriniz, çıkartmalarınız ve ayarlarınız korunur."
+
+msgid "View release notes"
+msgstr "Sürüm notlarını gör"
+
+msgid "Verifying SHA-256 checksum..."
+msgstr "SHA-256 sağlama toplamı doğrulanıyor..."
+
+msgid "Downloading update automatically..."
+msgstr "Güncelleme otomatik indiriliyor..."
+
+msgid "Update ready to install"
+msgstr "Güncelleme kuruluma hazır"
+
+msgid "ZapFast Plus will restart briefly to apply the new version and reconnect automatically."
+msgstr "ZapFast Plus yeni sürümü uygulamak için kısa süreliğine yeniden başlatılacak ve otomatik yeniden bağlanacaktır."
+
+msgid "Restart and install"
+msgstr "Yeniden başlat ve kur"
+
+msgid "Installing update and restarting..."
+msgstr "Güncelleme kuruluyor ve yeniden başlatılıyor..."
+
+msgid "Package verified and ready to install."
+msgstr "Paket doğrulandı ve kuruluma hazır."
+
+msgid "Install and restart"
+msgstr "Kur ve yeniden başlat"
+
+msgid "Detecting OS and installation method..."
+msgstr "İşletim sistemi ve kurulum yöntemi algılanıyor..."
+
+msgid "Download and install the new version now?"
+msgstr "Yeni sürüm şimdi indirilsin ve kurulsun mu?"
+
+msgid "Download and install"
+msgstr "İndir ve kur"
+
+msgid "Download on GitHub"
+msgstr "GitHub'dan indir"
+
+msgid "Not now"
+msgstr "Şimdi değil"
+
+msgid "Translate message"
+msgstr "Mesajı çevir"
+
+msgid "Remind in 15 min"
+msgstr "15 dk sonra hatırlat"
+
+msgid "Remind in 1 hour"
+msgstr "1 saat sonra hatırlat"
+
+msgid "Remind tomorrow"
+msgstr "Yarın hatırlat"
+
+msgid "Copy caption"
+msgstr "Açıklamayı kopyala"
+
+msgid "Copy excerpt…"
+msgstr "Bölüm kopyala…"
+
+msgid "Save sticker (PNG)"
+msgstr "Çıkartmayı kaydet (PNG)"
+
+msgid "Save sticker (WebP)"
+msgstr "Çıkartmayı kaydet (WebP)"
+

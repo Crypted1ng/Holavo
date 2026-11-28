@@ -179,13 +179,17 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
             let cb = ui
                 .checkbox(
                     &mut android_pairing,
-                    egui::RichText::new("Pareamento compatível com visualização única")
-                        .font(theme::regular(12.0))
-                        .color(palette.secondary),
+                    egui::RichText::new(crate::i18n::gettext(
+                        locale,
+                        "View-once compatible pairing",
+                    ))
+                    .font(theme::regular(12.0))
+                    .color(palette.secondary),
                 )
-                .on_hover_text(
-                    "Define um perfil móvel (Android, iOS ou Business) no registro para que o servidor do WhatsApp entregue chaves de visualização única ao vivo.",
-                );
+                .on_hover_text(crate::i18n::gettext(
+                    locale,
+                    "Sets a mobile profile (Android, iOS, or Business) at registration so WhatsApp delivers live view-once media keys.",
+                ));
             if cb.changed() {
                 app.settings.gb.view_once_android_pairing = android_pairing;
                 app.actions.push(Action::GbSyncSettings);

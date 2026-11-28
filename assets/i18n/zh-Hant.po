@@ -4015,3 +4015,205 @@ msgstr "以 Enter 送出"
 #, fuzzy
 #~ msgid "Next pinned message"
 #~ msgstr "{} 則未讀訊息"
+
+msgid "Sync stickers"
+msgstr "同步貼圖"
+
+msgid "Syncing stickers…"
+msgstr "正在同步貼圖…"
+
+msgid "Resync all your favorite and recent stickers from your phone"
+msgstr "從手機重新同步所有收藏與最近使用的貼圖"
+
+msgid "Create sticker"
+msgstr "建立貼圖"
+
+msgid "Create a static, animated, or video sticker"
+msgstr "建立靜態、動態或影片貼圖"
+
+msgid "Create sticker (image, GIF, or video)…"
+msgstr "建立貼圖（圖片、GIF 或影片）…"
+
+msgid "Create sticker (static, animated, or video)"
+msgstr "建立貼圖（靜態、動態或影片）"
+
+msgid "Captured statuses"
+msgstr "已擷取的動態"
+
+msgid "Captured statuses ({count})"
+msgstr "已擷取的動態 ({count})"
+
+msgid "Ghost mode active (click to disable)"
+msgstr "幽靈模式已啟用（點擊關閉）"
+
+msgid "Enable Ghost mode"
+msgstr "啟用幽靈模式"
+
+msgid "Privacy mode active (Ctrl+Shift+B)"
+msgstr "隱私模式已啟用 (Ctrl+Shift+B)"
+
+msgid "Enable screen privacy mode (Ctrl+Shift+B)"
+msgstr "啟用螢幕隱私模式 (Ctrl+Shift+B)"
+
+msgid "Static"
+msgstr "靜態"
+
+msgid "Choose static PNG, JPG, or WebP"
+msgstr "選擇靜態 PNG、JPG 或 WebP"
+
+msgid "Animated"
+msgstr "動態"
+
+msgid "Choose GIF or animated WebP"
+msgstr "選擇 GIF 或動態 WebP"
+
+msgid "Choose video (MP4, WebM, MOV, MKV)"
+msgstr "選擇影片 (MP4, WebM, MOV, MKV)"
+
+msgid "Choose a sticker type above"
+msgstr "請在上方選擇貼圖類型"
+
+msgid "Create 512x512 static (PNG/JPG/WebP), animated (GIF/WebP), or video (MP4/WebM/MOV) stickers and add them straight to WhatsApp."
+msgstr "建立 512x512 靜態 (PNG/JPG/WebP)、動態 (GIF/WebP) 或影片 (MP4/WebM/MOV) 貼圖並直接加入 WhatsApp。"
+
+msgid "Sticker ready · 512x512 · {kind} · {kb} KB"
+msgstr "貼圖已就緒 · 512x512 · {kind} · {kb} KB"
+
+msgid "Saved to your Favorites and synced with WhatsApp."
+msgstr "已儲存至收藏並同步到 WhatsApp。"
+
+msgid "New"
+msgstr "新增"
+
+msgid "Added to WhatsApp"
+msgstr "已加入 WhatsApp"
+
+msgid "Add to WhatsApp"
+msgstr "加入 WhatsApp"
+
+msgid "Crop"
+msgstr "裁切"
+
+msgid "Start ({s}s)"
+msgstr "開始 ({s}秒)"
+
+msgid "Duration ({s}s)"
+msgstr "長度 ({s}秒)"
+
+msgid "Keep transparent background"
+msgstr "保留透明背景"
+
+msgid "Sticker emojis, e.g. 😂 ❤️ 🔥"
+msgstr "貼圖表情符號，例如 😂 ❤️ 🔥"
+
+msgid "Converting sticker…"
+msgstr "正在轉換貼圖…"
+
+msgid "Download all media"
+msgstr "下載所有媒體"
+
+msgid "View-once photo"
+msgstr "單次檢視照片"
+
+msgid "View-once video"
+msgstr "單次檢視影片"
+
+msgid "View-once audio"
+msgstr "單次檢視語音"
+
+msgid "View-once"
+msgstr "單次檢視"
+
+msgid "Hide"
+msgstr "隱藏"
+
+msgid "Downloading and decrypting…"
+msgstr "正在下載並解密…"
+
+msgid "Download failed · Click to retry"
+msgstr "下載失敗 · 點擊重試"
+
+msgid "Click to reveal"
+msgstr "點擊顯示"
+
+msgid "View-once compatible pairing"
+msgstr "相容單次檢視的配對"
+
+msgid "Sets a mobile profile (Android, iOS, or Business) at registration so WhatsApp delivers live view-once media keys."
+msgstr "註冊時設定行動裝置設定檔（Android、iOS 或 Business），讓 WhatsApp 傳送即時單次檢視媒體金鑰。"
+
+msgid "New update available"
+msgstr "有新版本可用"
+
+msgid "Detected system: {platform}"
+msgstr "偵測到的系統：{platform}"
+
+msgid "Your login, chats, stickers, and settings stay intact after updating."
+msgstr "更新後您的登入狀態、對話、貼圖與設定皆會保留。"
+
+msgid "View release notes"
+msgstr "檢視版本說明"
+
+msgid "Verifying SHA-256 checksum..."
+msgstr "正在驗證 SHA-256 校驗碼..."
+
+msgid "Downloading update automatically..."
+msgstr "正在自動下載更新..."
+
+msgid "Update ready to install"
+msgstr "更新已準備好安裝"
+
+msgid "ZapFast Plus will restart briefly to apply the new version and reconnect automatically."
+msgstr "ZapFast Plus 將短暫重新啟動以套用新版本並自動重新連線。"
+
+msgid "Restart and install"
+msgstr "重新啟動並安裝"
+
+msgid "Installing update and restarting..."
+msgstr "正在安裝更新並重新啟動..."
+
+msgid "Package verified and ready to install."
+msgstr "安裝套件已驗證，準備安裝。"
+
+msgid "Install and restart"
+msgstr "安裝並重新啟動"
+
+msgid "Detecting OS and installation method..."
+msgstr "正在偵測作業系統與安裝方式..."
+
+msgid "Download and install the new version now?"
+msgstr "立即下載並安裝新版本嗎？"
+
+msgid "Download and install"
+msgstr "下載並安裝"
+
+msgid "Download on GitHub"
+msgstr "在 GitHub 下載"
+
+msgid "Not now"
+msgstr "稍後再說"
+
+msgid "Translate message"
+msgstr "翻譯訊息"
+
+msgid "Remind in 15 min"
+msgstr "15 分鐘後提醒"
+
+msgid "Remind in 1 hour"
+msgstr "1 小時後提醒"
+
+msgid "Remind tomorrow"
+msgstr "明天提醒"
+
+msgid "Copy caption"
+msgstr "複製說明"
+
+msgid "Copy excerpt…"
+msgstr "複製片段…"
+
+msgid "Save sticker (PNG)"
+msgstr "儲存貼圖 (PNG)"
+
+msgid "Save sticker (WebP)"
+msgstr "儲存貼圖 (WebP)"
+

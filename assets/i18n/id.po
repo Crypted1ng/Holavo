@@ -4118,3 +4118,205 @@ msgstr "Enter untuk mengirim"
 #, fuzzy
 #~ msgid "Next pinned message"
 #~ msgstr "{} pesan belum dibaca"
+
+msgid "Sync stickers"
+msgstr "Sinkronkan stiker"
+
+msgid "Syncing stickers…"
+msgstr "Menyinkronkan stiker…"
+
+msgid "Resync all your favorite and recent stickers from your phone"
+msgstr "Sinkronkan ulang semua stiker favorit dan terbaru dari ponsel Anda"
+
+msgid "Create sticker"
+msgstr "Buat stiker"
+
+msgid "Create a static, animated, or video sticker"
+msgstr "Buat stiker statis, animasi, atau video"
+
+msgid "Create sticker (image, GIF, or video)…"
+msgstr "Buat stiker (gambar, GIF, atau video)…"
+
+msgid "Create sticker (static, animated, or video)"
+msgstr "Buat stiker (statis, animasi, atau video)"
+
+msgid "Captured statuses"
+msgstr "Status tersimpan"
+
+msgid "Captured statuses ({count})"
+msgstr "Status tersimpan ({count})"
+
+msgid "Ghost mode active (click to disable)"
+msgstr "Mode hantu aktif (klik untuk menonaktifkan)"
+
+msgid "Enable Ghost mode"
+msgstr "Aktifkan Mode hantu"
+
+msgid "Privacy mode active (Ctrl+Shift+B)"
+msgstr "Mode privasi aktif (Ctrl+Shift+B)"
+
+msgid "Enable screen privacy mode (Ctrl+Shift+B)"
+msgstr "Aktifkan mode privasi layar (Ctrl+Shift+B)"
+
+msgid "Static"
+msgstr "Statis"
+
+msgid "Choose static PNG, JPG, or WebP"
+msgstr "Pilih PNG, JPG, atau WebP statis"
+
+msgid "Animated"
+msgstr "Animasi"
+
+msgid "Choose GIF or animated WebP"
+msgstr "Pilih GIF atau WebP animasi"
+
+msgid "Choose video (MP4, WebM, MOV, MKV)"
+msgstr "Pilih video (MP4, WebM, MOV, MKV)"
+
+msgid "Choose a sticker type above"
+msgstr "Pilih jenis stiker di atas"
+
+msgid "Create 512x512 static (PNG/JPG/WebP), animated (GIF/WebP), or video (MP4/WebM/MOV) stickers and add them straight to WhatsApp."
+msgstr "Buat stiker 512x512 statis (PNG/JPG/WebP), animasi (GIF/WebP), atau video (MP4/WebM/MOV) dan tambahkan langsung ke WhatsApp."
+
+msgid "Sticker ready · 512x512 · {kind} · {kb} KB"
+msgstr "Stiker siap · 512x512 · {kind} · {kb} KB"
+
+msgid "Saved to your Favorites and synced with WhatsApp."
+msgstr "Disimpan ke Favorit dan disinkronkan dengan WhatsApp."
+
+msgid "New"
+msgstr "Baru"
+
+msgid "Added to WhatsApp"
+msgstr "Ditambahkan ke WhatsApp"
+
+msgid "Add to WhatsApp"
+msgstr "Tambahkan ke WhatsApp"
+
+msgid "Crop"
+msgstr "Potong"
+
+msgid "Start ({s}s)"
+msgstr "Mulai ({s}d)"
+
+msgid "Duration ({s}s)"
+msgstr "Durasi ({s}d)"
+
+msgid "Keep transparent background"
+msgstr "Pertahankan latar transparan"
+
+msgid "Sticker emojis, e.g. 😂 ❤️ 🔥"
+msgstr "Emoji stiker, mis. 😂 ❤️ 🔥"
+
+msgid "Converting sticker…"
+msgstr "Mengonversi stiker…"
+
+msgid "Download all media"
+msgstr "Unduh semua media"
+
+msgid "View-once photo"
+msgstr "Foto sekali lihat"
+
+msgid "View-once video"
+msgstr "Video sekali lihat"
+
+msgid "View-once audio"
+msgstr "Audio sekali lihat"
+
+msgid "View-once"
+msgstr "Sekali lihat"
+
+msgid "Hide"
+msgstr "Sembunyikan"
+
+msgid "Downloading and decrypting…"
+msgstr "Mengunduh dan mendekripsi…"
+
+msgid "Download failed · Click to retry"
+msgstr "Gagal mengunduh · Klik untuk coba lagi"
+
+msgid "Click to reveal"
+msgstr "Klik untuk membuka"
+
+msgid "View-once compatible pairing"
+msgstr "Penautan kompatibel sekali lihat"
+
+msgid "Sets a mobile profile (Android, iOS, or Business) at registration so WhatsApp delivers live view-once media keys."
+msgstr "Mengatur profil seluler (Android, iOS, atau Business) saat pendaftaran agar WhatsApp mengirimkan kunci media sekali lihat."
+
+msgid "New update available"
+msgstr "Pembaruan baru tersedia"
+
+msgid "Detected system: {platform}"
+msgstr "Sistem terdeteksi: {platform}"
+
+msgid "Your login, chats, stickers, and settings stay intact after updating."
+msgstr "Login, obrolan, stiker, dan pengaturan Anda tetap aman setelah pembaruan."
+
+msgid "View release notes"
+msgstr "Lihat catatan rilis"
+
+msgid "Verifying SHA-256 checksum..."
+msgstr "Memverifikasi checksum SHA-256..."
+
+msgid "Downloading update automatically..."
+msgstr "Mengunduh pembaruan otomatis..."
+
+msgid "Update ready to install"
+msgstr "Pembaruan siap dipasang"
+
+msgid "ZapFast Plus will restart briefly to apply the new version and reconnect automatically."
+msgstr "ZapFast Plus akan memulai ulang sebentar untuk menerapkan versi baru dan terhubung kembali secara otomatis."
+
+msgid "Restart and install"
+msgstr "Mulai ulang dan pasang"
+
+msgid "Installing update and restarting..."
+msgstr "Memasang pembaruan dan memulai ulang..."
+
+msgid "Package verified and ready to install."
+msgstr "Paket terverifikasi dan siap dipasang."
+
+msgid "Install and restart"
+msgstr "Pasang dan mulai ulang"
+
+msgid "Detecting OS and installation method..."
+msgstr "Mendeteksi OS dan metode pemasangan..."
+
+msgid "Download and install the new version now?"
+msgstr "Unduh dan pasang versi baru sekarang?"
+
+msgid "Download and install"
+msgstr "Unduh dan pasang"
+
+msgid "Download on GitHub"
+msgstr "Unduh di GitHub"
+
+msgid "Not now"
+msgstr "Nanti saja"
+
+msgid "Translate message"
+msgstr "Terjemahkan pesan"
+
+msgid "Remind in 15 min"
+msgstr "Ingatkan 15 mnt lagi"
+
+msgid "Remind in 1 hour"
+msgstr "Ingatkan 1 jam lagi"
+
+msgid "Remind tomorrow"
+msgstr "Ingatkan besok"
+
+msgid "Copy caption"
+msgstr "Salin keterangan"
+
+msgid "Copy excerpt…"
+msgstr "Salin kutipan…"
+
+msgid "Save sticker (PNG)"
+msgstr "Simpan stiker (PNG)"
+
+msgid "Save sticker (WebP)"
+msgstr "Simpan stiker (WebP)"
+

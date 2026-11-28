@@ -3871,3 +3871,205 @@ msgstr ""
 #: src/a11y.rs:362
 msgid "not sent"
 msgstr ""
+
+msgid "Sync stickers"
+msgstr ""
+
+msgid "Syncing stickers…"
+msgstr ""
+
+msgid "Resync all your favorite and recent stickers from your phone"
+msgstr ""
+
+msgid "Create sticker"
+msgstr ""
+
+msgid "Create a static, animated, or video sticker"
+msgstr ""
+
+msgid "Create sticker (image, GIF, or video)…"
+msgstr ""
+
+msgid "Create sticker (static, animated, or video)"
+msgstr ""
+
+msgid "Captured statuses"
+msgstr ""
+
+msgid "Captured statuses ({count})"
+msgstr ""
+
+msgid "Ghost mode active (click to disable)"
+msgstr ""
+
+msgid "Enable Ghost mode"
+msgstr ""
+
+msgid "Privacy mode active (Ctrl+Shift+B)"
+msgstr ""
+
+msgid "Enable screen privacy mode (Ctrl+Shift+B)"
+msgstr ""
+
+msgid "Static"
+msgstr ""
+
+msgid "Choose static PNG, JPG, or WebP"
+msgstr ""
+
+msgid "Animated"
+msgstr ""
+
+msgid "Choose GIF or animated WebP"
+msgstr ""
+
+msgid "Choose video (MP4, WebM, MOV, MKV)"
+msgstr ""
+
+msgid "Choose a sticker type above"
+msgstr ""
+
+msgid "Create 512x512 static (PNG/JPG/WebP), animated (GIF/WebP), or video (MP4/WebM/MOV) stickers and add them straight to WhatsApp."
+msgstr ""
+
+msgid "Sticker ready · 512x512 · {kind} · {kb} KB"
+msgstr ""
+
+msgid "Saved to your Favorites and synced with WhatsApp."
+msgstr ""
+
+msgid "New"
+msgstr ""
+
+msgid "Added to WhatsApp"
+msgstr ""
+
+msgid "Add to WhatsApp"
+msgstr ""
+
+msgid "Crop"
+msgstr ""
+
+msgid "Start ({s}s)"
+msgstr ""
+
+msgid "Duration ({s}s)"
+msgstr ""
+
+msgid "Keep transparent background"
+msgstr ""
+
+msgid "Sticker emojis, e.g. 😂 ❤️ 🔥"
+msgstr ""
+
+msgid "Converting sticker…"
+msgstr ""
+
+msgid "Download all media"
+msgstr ""
+
+msgid "View-once photo"
+msgstr ""
+
+msgid "View-once video"
+msgstr ""
+
+msgid "View-once audio"
+msgstr ""
+
+msgid "View-once"
+msgstr ""
+
+msgid "Hide"
+msgstr ""
+
+msgid "Downloading and decrypting…"
+msgstr ""
+
+msgid "Download failed · Click to retry"
+msgstr ""
+
+msgid "Click to reveal"
+msgstr ""
+
+msgid "View-once compatible pairing"
+msgstr ""
+
+msgid "Sets a mobile profile (Android, iOS, or Business) at registration so WhatsApp delivers live view-once media keys."
+msgstr ""
+
+msgid "New update available"
+msgstr ""
+
+msgid "Detected system: {platform}"
+msgstr ""
+
+msgid "Your login, chats, stickers, and settings stay intact after updating."
+msgstr ""
+
+msgid "View release notes"
+msgstr ""
+
+msgid "Verifying SHA-256 checksum..."
+msgstr ""
+
+msgid "Downloading update automatically..."
+msgstr ""
+
+msgid "Update ready to install"
+msgstr ""
+
+msgid "ZapFast Plus will restart briefly to apply the new version and reconnect automatically."
+msgstr ""
+
+msgid "Restart and install"
+msgstr ""
+
+msgid "Installing update and restarting..."
+msgstr ""
+
+msgid "Package verified and ready to install."
+msgstr ""
+
+msgid "Install and restart"
+msgstr ""
+
+msgid "Detecting OS and installation method..."
+msgstr ""
+
+msgid "Download and install the new version now?"
+msgstr ""
+
+msgid "Download and install"
+msgstr ""
+
+msgid "Download on GitHub"
+msgstr ""
+
+msgid "Not now"
+msgstr ""
+
+msgid "Translate message"
+msgstr ""
+
+msgid "Remind in 15 min"
+msgstr ""
+
+msgid "Remind in 1 hour"
+msgstr ""
+
+msgid "Remind tomorrow"
+msgstr ""
+
+msgid "Copy caption"
+msgstr ""
+
+msgid "Copy excerpt…"
+msgstr ""
+
+msgid "Save sticker (PNG)"
+msgstr ""
+
+msgid "Save sticker (WebP)"
+msgstr ""
+

@@ -4045,3 +4045,205 @@ msgstr "afgespeeld"
 #: src/a11y.rs:362
 msgid "not sent"
 msgstr "niet verzonden"
+
+msgid "Sync stickers"
+msgstr "Stickers synchroniseren"
+
+msgid "Syncing stickers…"
+msgstr "Stickers synchroniseren…"
+
+msgid "Resync all your favorite and recent stickers from your phone"
+msgstr "Synchroniseer alle favoriete en recente stickers opnieuw vanaf je telefoon"
+
+msgid "Create sticker"
+msgstr "Sticker maken"
+
+msgid "Create a static, animated, or video sticker"
+msgstr "Een statische, geanimeerde of videosticker maken"
+
+msgid "Create sticker (image, GIF, or video)…"
+msgstr "Sticker maken (afbeelding, GIF of video)…"
+
+msgid "Create sticker (static, animated, or video)"
+msgstr "Sticker maken (statisch, geanimeerd of video)"
+
+msgid "Captured statuses"
+msgstr "Opgeslagen statussen"
+
+msgid "Captured statuses ({count})"
+msgstr "Opgeslagen statussen ({count})"
+
+msgid "Ghost mode active (click to disable)"
+msgstr "Spookmodus actief (klik om uit te schakelen)"
+
+msgid "Enable Ghost mode"
+msgstr "Spookmodus inschakelen"
+
+msgid "Privacy mode active (Ctrl+Shift+B)"
+msgstr "Privacymodus actief (Ctrl+Shift+B)"
+
+msgid "Enable screen privacy mode (Ctrl+Shift+B)"
+msgstr "Schermprivacymodus inschakelen (Ctrl+Shift+B)"
+
+msgid "Static"
+msgstr "Statisch"
+
+msgid "Choose static PNG, JPG, or WebP"
+msgstr "Kies statische PNG, JPG of WebP"
+
+msgid "Animated"
+msgstr "Geanimeerd"
+
+msgid "Choose GIF or animated WebP"
+msgstr "Kies GIF of geanimeerde WebP"
+
+msgid "Choose video (MP4, WebM, MOV, MKV)"
+msgstr "Kies video (MP4, WebM, MOV, MKV)"
+
+msgid "Choose a sticker type above"
+msgstr "Kies hierboven een stickertype"
+
+msgid "Create 512x512 static (PNG/JPG/WebP), animated (GIF/WebP), or video (MP4/WebM/MOV) stickers and add them straight to WhatsApp."
+msgstr "Maak 512x512 statische (PNG/JPG/WebP), geanimeerde (GIF/WebP) of video-stickers (MP4/WebM/MOV) en voeg ze direct toe aan WhatsApp."
+
+msgid "Sticker ready · 512x512 · {kind} · {kb} KB"
+msgstr "Sticker klaar · 512x512 · {kind} · {kb} KB"
+
+msgid "Saved to your Favorites and synced with WhatsApp."
+msgstr "Opgeslagen bij Favorieten en gesynchroniseerd met WhatsApp."
+
+msgid "New"
+msgstr "Nieuw"
+
+msgid "Added to WhatsApp"
+msgstr "Toegevoegd aan WhatsApp"
+
+msgid "Add to WhatsApp"
+msgstr "Toevoegen aan WhatsApp"
+
+msgid "Crop"
+msgstr "Bijsnijden"
+
+msgid "Start ({s}s)"
+msgstr "Start ({s}s)"
+
+msgid "Duration ({s}s)"
+msgstr "Duur ({s}s)"
+
+msgid "Keep transparent background"
+msgstr "Transparante achtergrond behouden"
+
+msgid "Sticker emojis, e.g. 😂 ❤️ 🔥"
+msgstr "Sticker-emoji's, bijv. 😂 ❤️ 🔥"
+
+msgid "Converting sticker…"
+msgstr "Sticker converteren…"
+
+msgid "Download all media"
+msgstr "Alle media downloaden"
+
+msgid "View-once photo"
+msgstr "Eenmalige foto"
+
+msgid "View-once video"
+msgstr "Eenmalige video"
+
+msgid "View-once audio"
+msgstr "Eenmalige audio"
+
+msgid "View-once"
+msgstr "Eenmalige weergave"
+
+msgid "Hide"
+msgstr "Verbergen"
+
+msgid "Downloading and decrypting…"
+msgstr "Downloaden en ontsleutelen…"
+
+msgid "Download failed · Click to retry"
+msgstr "Download mislukt · Klik om opnieuw te proberen"
+
+msgid "Click to reveal"
+msgstr "Klik om te tonen"
+
+msgid "View-once compatible pairing"
+msgstr "Koppeling compatibel met eenmalige weergave"
+
+msgid "Sets a mobile profile (Android, iOS, or Business) at registration so WhatsApp delivers live view-once media keys."
+msgstr "Stelt bij registratie een mobiel profiel (Android, iOS of Business) in zodat WhatsApp sleutels voor eenmalige weergave levert."
+
+msgid "New update available"
+msgstr "Nieuwe update beschikbaar"
+
+msgid "Detected system: {platform}"
+msgstr "Gedetecteerd systeem: {platform}"
+
+msgid "Your login, chats, stickers, and settings stay intact after updating."
+msgstr "Je aanmelding, chats, stickers en instellingen blijven behouden na het updaten."
+
+msgid "View release notes"
+msgstr "Release-opmerkingen bekijken"
+
+msgid "Verifying SHA-256 checksum..."
+msgstr "SHA-256-controlesom verifiëren..."
+
+msgid "Downloading update automatically..."
+msgstr "Update automatisch downloaden..."
+
+msgid "Update ready to install"
+msgstr "Update klaar om te installeren"
+
+msgid "ZapFast Plus will restart briefly to apply the new version and reconnect automatically."
+msgstr "ZapFast Plus wordt kort opnieuw opgestart om de nieuwe versie toe te passen en automatisch opnieuw te verbinden."
+
+msgid "Restart and install"
+msgstr "Opnieuw opstarten en installeren"
+
+msgid "Installing update and restarting..."
+msgstr "Update installeren en opnieuw opstarten..."
+
+msgid "Package verified and ready to install."
+msgstr "Pakket geverifieerd en klaar om te installeren."
+
+msgid "Install and restart"
+msgstr "Installeren en herstarten"
+
+msgid "Detecting OS and installation method..."
+msgstr "Besturingssysteem en installatiemethode detecteren..."
+
+msgid "Download and install the new version now?"
+msgstr "De nieuwe versie nu downloaden en installeren?"
+
+msgid "Download and install"
+msgstr "Downloaden en installeren"
+
+msgid "Download on GitHub"
+msgstr "Downloaden op GitHub"
+
+msgid "Not now"
+msgstr "Niet nu"
+
+msgid "Translate message"
+msgstr "Bericht vertalen"
+
+msgid "Remind in 15 min"
+msgstr "Herinner over 15 min"
+
+msgid "Remind in 1 hour"
+msgstr "Herinner over 1 uur"
+
+msgid "Remind tomorrow"
+msgstr "Herinner morgen"
+
+msgid "Copy caption"
+msgstr "Bijschrift kopiëren"
+
+msgid "Copy excerpt…"
+msgstr "Fragment kopiëren…"
+
+msgid "Save sticker (PNG)"
+msgstr "Sticker opslaan (PNG)"
+
+msgid "Save sticker (WebP)"
+msgstr "Sticker opslaan (WebP)"
+
