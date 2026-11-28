@@ -135,16 +135,16 @@ impl ViewOncePairingProfile {
     pub const fn hint(self) -> &'static str {
         match self {
             Self::AndroidBaileys => {
-                "Perfil Baileys Android 13 (Platform::ANDROID sem web_info, passive_login=true, QR tipo 9). Recomendado para WhatsApp pessoal."
+                "Android 13 Baileys profile (Platform::ANDROID without web_info, passive_login=true, QR type 9). Recommended for personal WhatsApp."
             }
             Self::AndroidWeb => {
-                "Perfil híbrido Android + Chrome (Platform::ANDROID com web_info, passive_login=true, QR tipo 1). Alternativa para WhatsApp pessoal."
+                "Android + Chrome hybrid profile (Platform::ANDROID with web_info, passive_login=true, QR type 1). Alternative for personal WhatsApp."
             }
             Self::Ios => {
-                "Perfil híbrido iOS + Chrome (Platform::IOS com web_info, passive_login=true, QR tipo 1). Alternativa para conta pessoal em iPhone."
+                "iOS + Chrome hybrid profile (Platform::IOS with web_info, passive_login=true, QR type 1). Alternative for personal accounts on iPhone."
             }
             Self::Business => {
-                "Perfil WhatsApp Business (Platform::SMB_ANDROID com web_info, QR tipo 1). Use quando o celular principal roda WhatsApp Business."
+                "WhatsApp Business profile (Platform::SMB_ANDROID with web_info, QR type 1). Use when your primary phone runs WhatsApp Business."
             }
         }
     }

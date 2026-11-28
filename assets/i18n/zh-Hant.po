@@ -4217,3 +4217,468 @@ msgstr "儲存貼圖 (PNG)"
 msgid "Save sticker (WebP)"
 msgstr "儲存貼圖 (WebP)"
 
+msgid "GB — Privacy & discretion"
+msgstr "GB — 隱私與隱身"
+
+msgid "Ghost mode"
+msgstr "幽靈模式"
+
+msgid "Freezes last seen, enables passive receipts (1 local tick), hides typing, pauses auto-replies, and blocks read, audio, status, and call receipts."
+msgstr "凍結最後上線時間、啟用被動回執（本地單勾）、隱藏正在輸入、暫停自動回覆，並封鎖已讀、語音、動態與通話回執。"
+
+msgid "Sync account privacy in Ghost mode"
+msgstr "在幽靈模式下同步帳號隱私"
+
+msgid "Applies on WhatsApp servers: Last seen = Nobody (keeping exceptions), Online = Same as last seen, and Read receipts = Off, preventing Online, Last seen, blue tick, and Status view leaks from your linked phone. Restores previous values when disabled."
+msgstr "在 WhatsApp 伺服器端套用：最後上線 = 沒有人（保留例外）、在線 = 與最後上線相同、已讀回執 = 關閉，防止已連結手機洩漏狀態。關閉時恢復原設定。"
+
+msgid "Freeze last seen"
+msgstr "凍結最後上線時間"
+
+msgid "Prevents ZapFast from announcing online presence while the app is open."
+msgstr "阻止 ZapFast 在應用程式開啟時廣播在線狀態。"
+
+msgid "Hide 2nd tick (1 tick)"
+msgstr "隱藏第二個勾（單勾）"
+
+msgid "ZapFast Plus sends only passive receipts (inactive) and blocks all local leaks (typing, read, played audio, status, and call receipts). Your linked primary phone still confirms delivery while online."
+msgstr "ZapFast Plus 僅傳送被動回執 (inactive) 並封鎖本地狀態洩漏（輸入、已讀、語音、動態與通話回執）。主手機在線時仍會確認送達。"
+
+msgid "Read receipts only after replying"
+msgstr "僅在回覆後傳送已讀回執"
+
+msgid "Holds blue ticks when opening a chat and only sends the receipt once you reply in that conversation."
+msgstr "開啟對話時暫不傳送藍勾，僅當你在該對話中回覆後才傳送回執。"
+
+msgid "Anti-delete messages"
+msgstr "訊息防撤回"
+
+msgid "Keeps the original content locally when the sender deletes a message for everyone, showing a notice in the bubble."
+msgstr "傳送者對所有人收回訊息時在本地保留原始內容，並在氣泡中顯示提示。"
+
+msgid "Anti-delete statuses"
+msgstr "動態防刪除"
+
+msgid "Keeps captured statuses saved locally even when the contact deletes them later."
+msgstr "即使聯絡人隨後刪除動態，仍在本地保留已擷取的內容。"
+
+msgid "View and preserve view-once media"
+msgstr "檢視並保留單次檢視媒體"
+
+msgid "Decrypts and saves view-once photos, videos, and audio locally when media keys arrive, allowing unlimited replay and saving without sending an open receipt."
+msgstr "在媒體金鑰到達時於本地解密並儲存單次檢視照片、影片和語音，支援無限次檢視與儲存且不傳送已檢視回執。"
+
+msgid "Hide preview until clicked (view-once)"
+msgstr "點擊前隱藏預覽（單次檢視）"
+
+msgid "Shows preserved view-once media as a discreet card until you click to reveal it, with an option to hide it again."
+msgstr "將保留的單次檢視媒體顯示為摺疊卡片，點擊後才顯示內容，並支援再次隱藏。"
+
+msgid "View-once compatible pairing (mobile mode)"
+msgstr "相容單次檢視的配對（行動模式）"
+
+msgid "Sets a mobile profile (Android, iOS, or Business) during registration so WhatsApp delivers live view-once media keys. Requires unlinking and scanning the QR code again."
+msgstr "在註冊時設定行動裝置設定檔（Android、iOS 或 Business），讓 WhatsApp 傳送即時單次檢視媒體金鑰。需要取消連結並重新掃描 QR 碼。"
+
+msgid "Unlink to re-pair…"
+msgstr "取消連結以重新配對…"
+
+msgid "Pairing profile (view-once)"
+msgstr "配對設定檔（單次檢視）"
+
+msgid "Choose the registration profile used when generating a new QR code. Changing it after pairing requires unlinking and re-pairing."
+msgstr "選擇產生新 QR 碼時使用的註冊設定檔。配對後變更需要取消連結並重新配對。"
+
+msgid "View statuses anonymously"
+msgstr "匿名檢視動態"
+
+msgid "Does not send a view receipt when opening statuses in ZapFast's viewer."
+msgstr "在 ZapFast 檢視器中開啟動態時不傳送已檢視回執。"
+
+msgid "Screen privacy mode"
+msgstr "螢幕隱私模式"
+
+msgid "Hides names, avatars, and previews in the chat list, revealing them only on hover (Ctrl+Shift+B)."
+msgstr "隱藏對話清單中的名稱、頭像與預覽，僅在懸停時顯示 (Ctrl+Shift+B)。"
+
+msgid "Also blur message text in privacy mode"
+msgstr "隱私模式下同時模糊訊息文字"
+
+msgid "Keeps message contents blurred until you hover over the bubble."
+msgstr "保持訊息內容模糊，直到滑鼠懸停在氣泡上。"
+
+msgid "Locked chats code active"
+msgstr "已啟用鎖定對話密碼"
+
+msgid "Set in Chats > Locked chats code"
+msgstr "在 對話 > 鎖定對話密碼 中設定"
+
+msgid "Locked chats & auto-lock"
+msgstr "鎖定對話與自動鎖定"
+
+msgid "{status} • Inactivity lock: {timeout} (includes 1, 5, 15, 30, and 60 min)."
+msgstr "{status} • 閒置鎖定：{timeout}（支援 1、5、15、30 和 60 分鐘）。"
+
+msgid "Lock now"
+msgstr "立即鎖定"
+
+msgid "Set a password in Privacy > App lock to lock the app."
+msgstr "請在 隱私 > 應用程式鎖 中設定密碼。"
+
+msgid "GB — Messaging & productivity"
+msgstr "GB — 訊息與效率"
+
+msgid "Quick message to unsaved number"
+msgstr "向未儲存號碼傳送快捷訊息"
+
+msgid "Enter country + area + number (e.g. 5511999998888) and an optional message."
+msgstr "輸入國碼+號碼（例如 5511999998888）及可選訊息。"
+
+msgid "Optional message…"
+msgstr "可選訊息…"
+
+msgid "Open / Send"
+msgstr "開啟 / 傳送"
+
+msgid "Broadcast & bulk send"
+msgstr "群發廣播"
+
+msgid "Select multiple chats at once and send the same message to all of them."
+msgstr "一次選擇多個對話並向它們傳送相同訊息。"
+
+msgid "Open broadcast…"
+msgstr "開啟群發…"
+
+msgid "Built-in message translator"
+msgstr "內建訊息翻譯器"
+
+msgid "Adds a \"Translate\" button to each message menu and displays the translation inside the bubble."
+msgstr "在每則訊息選單中加入「翻譯」按鈕，並在氣泡內顯示譯文。"
+
+msgid "Translation target language"
+msgstr "翻譯目標語言"
+
+msgid "Language used by the built-in translator."
+msgstr "內建翻譯器使用的語言。"
+
+msgid "Confirm before sending sticker"
+msgstr "傳送貼圖前確認"
+
+msgid "Asks for confirmation before sending stickers to prevent accidental sends."
+msgstr "傳送貼圖前請求確認，防止誤發。"
+
+msgid "Confirm before sending voice note"
+msgstr "傳送語音前確認"
+
+msgid "Asks for confirmation after recording a voice note before sending."
+msgstr "錄製語音結束後傳送前請求確認。"
+
+msgid "Hide call buttons in header"
+msgstr "隱藏頂部通話按鈕"
+
+msgid "Hides the voice and video call icons at the top of the chat."
+msgstr "隱藏對話頂部的語音與視訊通話圖示。"
+
+msgid "Confirm before starting call"
+msgstr "發起通話前確認"
+
+msgid "Shows a confirmation prompt before placing a voice or video call."
+msgstr "撥打語音或視訊通話前顯示確認提示。"
+
+msgid "Quick replies"
+msgstr "快捷回覆"
+
+msgid "Quick reply templates (/shortcut)"
+msgstr "快捷回覆範本 (/shortcut)"
+
+msgid "Type the shortcut followed by a space or send it directly in chat to expand automatically."
+msgstr "輸入快捷指令加空白或在對話中直接傳送即可自動展開。"
+
+msgid "Quick reply text…"
+msgstr "快捷回覆文字…"
+
+msgid "Keyword or schedule auto-reply"
+msgstr "關鍵字或時段自動回覆"
+
+msgid "Automatically replies to incoming messages matching the rules below (5-minute cooldown per chat)."
+msgstr "根據以下規則自動回覆收到的訊息（每個對話冷卻 5 分鐘）。"
+
+msgid "Auto-reply rules"
+msgstr "自動回覆規則"
+
+msgid "(any text)"
+msgstr "（任意文字）"
+
+msgid "groups+private"
+msgstr "群組+私聊"
+
+msgid "private"
+msgstr "私聊"
+
+msgid "Keyword (empty = all)"
+msgstr "關鍵字（留空 = 全部）"
+
+msgid "Auto-reply text…"
+msgstr "自動回覆文字…"
+
+msgid "Hours:"
+msgstr "時段："
+
+msgid "to"
+msgstr "至"
+
+msgid "Include groups"
+msgstr "包含群組"
+
+msgid "Add rule"
+msgstr "新增規則"
+
+msgid "Scheduled messages"
+msgstr "排程訊息"
+
+msgid "Sent automatically at the scheduled time while ZapFast is open (also available in the chat menu)."
+msgstr "ZapFast 開啟時將在預定時間自動傳送（也可在對話選單中使用）。"
+
+msgid "No scheduled messages."
+msgstr "暫無排程訊息。"
+
+msgid "Schedule in open chat…"
+msgstr "在目前對話中排程傳送…"
+
+msgid "Message reminders"
+msgstr "訊息提醒"
+
+msgid "Right-click any message to create a reminder (15 min, 1 hour, or tomorrow)."
+msgstr "右鍵點擊任意訊息即可建立提醒（15 分鐘、1 小時或明天）。"
+
+msgid "No pending reminders."
+msgstr "暫無待辦提醒。"
+
+msgid "GB — Media, audio & status"
+msgstr "GB — 媒體、語音與動態"
+
+msgid "Captured statuses (download & anonymous mode)"
+msgstr "已擷取的動態（下載與匿名模式）"
+
+msgid "{count} status(es) saved locally. View anonymously and download photos/videos in one click."
+msgstr "本地已儲存 {count} 則動態。支援匿名檢視並一鍵下載照片/影片。"
+
+msgid "Open statuses…"
+msgstr "開啟動態…"
+
+msgid "Bulk chat media download"
+msgstr "批次下載對話媒體"
+
+msgid "Downloads and exports all media from the currently open chat to your Downloads folder."
+msgstr "將目前開啟對話中的所有媒體下載並匯出至您的「下載」資料夾。"
+
+msgid "Download chat media"
+msgstr "下載對話媒體"
+
+msgid "Default voice playback speed"
+msgstr "預設語音播放速度"
+
+msgid "Choose the default speed (1x to 2.5x)."
+msgstr "選擇預設速度（1x 至 2.5x）。"
+
+msgid "Cycle all speeds on voice button"
+msgstr "點擊語音按鈕循環切換全部速度"
+
+msgid "Clicking the speed button (1x) cycles through 1x, 1.25x, 1.5x, 1.75x, 2x, and 2.5x."
+msgstr "點擊倍速按鈕 (1x) 將依序切換 1x、1.25x、1.5x、1.75x、2x 和 2.5x。"
+
+msgid "Save stickers as PNG / WebP"
+msgstr "將貼圖儲存為 PNG / WebP"
+
+msgid "Available in any sticker's context menu in chat (Save sticker PNG or WebP)."
+msgstr "在對話中任意貼圖的右鍵選單中可用（儲存為 PNG 或 WebP）。"
+
+msgid "Active in chat"
+msgstr "已在對話中啟用"
+
+msgid "High quality (JPEG 98) when converting images"
+msgstr "轉換圖片時使用高品質 (JPEG 98)"
+
+msgid "Uses JPEG quality 98 when converting PNG/WebP and pasted images; original JPEGs are sent without recompression."
+msgstr "轉換 PNG/WebP 和貼上的圖片時使用 JPEG 98 品質；原始 JPEG 不經重新壓縮直接傳送。"
+
+msgid "GB — Interface & organization"
+msgstr "GB — 介面與整理"
+
+msgid "Separate top tabs (GB style)"
+msgstr "頂部獨立分頁（GB 風格）"
+
+msgid "Shows a tab bar with unread counters for Chats, Unread, Groups, and Favorites."
+msgstr "在頂部顯示帶未讀計數的分頁列：對話、未讀、群組與最愛。"
+
+msgid "Pin more than 3 chats to top"
+msgstr "置頂超過 3 個對話"
+
+msgid "Pins extra chats locally beyond WhatsApp's 3-pin limit ({count} pinned locally)."
+msgstr "在本地置頂超過 WhatsApp 3 個限制的額外對話（本地已置頂 {count} 個）。"
+
+msgid "Contact online alerts"
+msgstr "聯絡人上線提醒"
+
+msgid "Sends a native notification when a watched contact comes online (also configurable from the chat menu or contact info)."
+msgstr "當關注的聯絡人上線時傳送系統通知（也可在對話選單或聯絡人資訊中設定）。"
+
+msgid "No watched contacts yet."
+msgstr "暫無關注的聯絡人。"
+
+msgid "Stop watching open chat"
+msgstr "停止關注目前對話"
+
+msgid "Watch open chat online"
+msgstr "關注目前對話上線狀態"
+
+msgid "Bubble corner radius"
+msgstr "氣泡圓角半徑"
+
+msgid "Adjust bubble corner rounding (0 = theme default, up to 24 px)."
+msgstr "調整訊息氣泡圓角大小（0 = 主題預設，最高 24 px）。"
+
+msgid "Message text size"
+msgstr "訊息文字大小"
+
+msgid "Dedicated scale for text inside message bubbles (80% to 150%)."
+msgstr "訊息氣泡內文字的獨立縮放比例（80% 至 150%）。"
+
+msgid "Use monospace font in messages"
+msgstr "在訊息中使用等寬字體"
+
+msgid "Applies monospace typography to message bodies."
+msgstr "為訊息正文套用等寬字體。"
+
+msgid "Per-chat wallpaper"
+msgstr "個別對話桌布"
+
+msgid "{count} chat(s) with a custom wallpaper. Also accessible from the \"More\" menu at the top of each chat."
+msgstr "{count} 個對話已設定自訂桌布。也可在每個對話頂部的「更多」選單中設定。"
+
+msgid "Customize open chat…"
+msgstr "自訂目前對話…"
+
+msgid "Reminder ({name}): {preview}"
+msgstr "提醒 ({name})：{preview}"
+
+msgid "Go to message"
+msgstr "跳轉至訊息"
+
+msgid "Send sticker?"
+msgstr "傳送貼圖？"
+
+msgid "Sticker send confirmation is enabled in GB settings."
+msgstr "GB 設定中已啟用傳送貼圖確認。"
+
+msgid "Send voice note?"
+msgstr "傳送語音訊息？"
+
+msgid "Voice note send confirmation is enabled in GB settings."
+msgstr "GB 設定中已啟用傳送語音確認。"
+
+msgid "Send voice note"
+msgstr "傳送語音"
+
+msgid "Discard"
+msgstr "捨棄"
+
+msgid "Start video call?"
+msgstr "發起視訊通話？"
+
+msgid "Start voice call?"
+msgstr "發起語音通話？"
+
+msgid "Do you really want to call {name}?"
+msgstr "確定要呼叫 {name} 嗎？"
+
+msgid "Call"
+msgstr "撥打"
+
+msgid "Copy message excerpt"
+msgstr "複製訊息片段"
+
+msgid "Select the exact part you want and copy with Ctrl+C."
+msgstr "選取所需部分並使用 Ctrl+C 複製。"
+
+msgid "Copy all"
+msgstr "全部複製"
+
+msgid "• Anonymous viewing active"
+msgstr "• 匿名檢視已啟用"
+
+msgid "New statuses received while ZapFast is connected appear here automatically."
+msgstr "ZapFast 連線期間收到的新動態將自動顯示於此。"
+
+msgid "No statuses received yet in this session."
+msgstr "本次工作階段尚未收到任何動態。"
+
+msgid "Text"
+msgstr "文字"
+
+msgid "• Deleted by sender (preserved)"
+msgstr "• 傳送者已刪除（已保留）"
+
+msgid "View"
+msgstr "檢視"
+
+msgid "Download status"
+msgstr "下載動態"
+
+msgid "Open video"
+msgstr "開啟影片"
+
+msgid "Broadcast / Bulk send"
+msgstr "廣播 / 群發"
+
+msgid "Choose the target chats and write your message once."
+msgstr "選擇目標對話並撰寫一次訊息。"
+
+msgid "Filter chats…"
+msgstr "篩選對話…"
+
+msgid "Type the message to broadcast…"
+msgstr "輸入要群發的訊息…"
+
+msgid "Send to {count}"
+msgstr "傳送給 {count} 個"
+
+msgid "Clear selection"
+msgstr "清除選擇"
+
+msgid "Schedule message for {name}"
+msgstr "為 {name} 排程傳送訊息"
+
+msgid "Message to send…"
+msgstr "要傳送的訊息…"
+
+msgid "Send in:"
+msgstr "傳送延遲："
+
+msgid "Schedule"
+msgstr "排程傳送"
+
+msgid "Wallpaper: {name}"
+msgstr "桌布：{name}"
+
+msgid "Reset to default"
+msgstr "恢復預設"
+
+msgid "Current image: {path}"
+msgstr "目前圖片：{path}"
+
+msgid "Or choose a color:"
+msgstr "或選擇顏色："
+
+
+msgid "Android 13 Baileys profile (Platform::ANDROID without web_info, passive_login=true, QR type 9). Recommended for personal WhatsApp."
+msgstr "Android 13 Baileys 設定（Platform::ANDROID，無 web_info，passive_login=true，QR 類型 9）。建議用於個人 WhatsApp。"
+
+msgid "Android + Chrome hybrid profile (Platform::ANDROID with web_info, passive_login=true, QR type 1). Alternative for personal WhatsApp."
+msgstr "Android + Chrome 混合設定（Platform::ANDROID，含 web_info，passive_login=true，QR 類型 1）。個人 WhatsApp 的替代方案。"
+
+msgid "iOS + Chrome hybrid profile (Platform::IOS with web_info, passive_login=true, QR type 1). Alternative for personal accounts on iPhone."
+msgstr "iOS + Chrome 混合設定（Platform::IOS，含 web_info，passive_login=true，QR 類型 1）。iPhone 個人帳號的替代方案。"
+
+msgid "WhatsApp Business profile (Platform::SMB_ANDROID with web_info, QR type 1). Use when your primary phone runs WhatsApp Business."
+msgstr "WhatsApp Business 設定（Platform::SMB_ANDROID，含 web_info，QR 類型 1）。當您的主手機執行 WhatsApp Business 時使用。"

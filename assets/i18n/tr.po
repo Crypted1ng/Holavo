@@ -4269,3 +4269,468 @@ msgstr "Çıkartmayı kaydet (PNG)"
 msgid "Save sticker (WebP)"
 msgstr "Çıkartmayı kaydet (WebP)"
 
+msgid "GB — Privacy & discretion"
+msgstr "GB — Gizlilik ve takdir"
+
+msgid "Ghost mode"
+msgstr "Hayalet modu"
+
+msgid "Freezes last seen, enables passive receipts (1 local tick), hides typing, pauses auto-replies, and blocks read, audio, status, and call receipts."
+msgstr "Son görülmeyi dondurur, pasif alındıları açar (1 yerel tik), yazmayı gizler, otomatik yanıtları duraklatır ve okundu, ses, durum ve arama alındılarını engeller."
+
+msgid "Sync account privacy in Ghost mode"
+msgstr "Hayalet modunda hesap gizliliğini eşitle"
+
+msgid "Applies on WhatsApp servers: Last seen = Nobody (keeping exceptions), Online = Same as last seen, and Read receipts = Off, preventing Online, Last seen, blue tick, and Status view leaks from your linked phone. Restores previous values when disabled."
+msgstr "WhatsApp sunucularında uygular: Son görülme = Hiç kimse (istisnalar korunur), Çevrimiçi = Son görülme ile aynı, Okundu bilgisi = Kapalı. Kapatıldığında eski değerleri geri yükler."
+
+msgid "Freeze last seen"
+msgstr "Son görülmeyi dondur"
+
+msgid "Prevents ZapFast from announcing online presence while the app is open."
+msgstr "Uygulama açıkken ZapFast'ın çevrimiçi durum bildirmesini engeller."
+
+msgid "Hide 2nd tick (1 tick)"
+msgstr "2. tiki gizle (1 tik)"
+
+msgid "ZapFast Plus sends only passive receipts (inactive) and blocks all local leaks (typing, read, played audio, status, and call receipts). Your linked primary phone still confirms delivery while online."
+msgstr "ZapFast Plus yalnızca pasif alındılar (inactive) gönderir ve yerel sızıntıları (yazma, okuma, ses, durum, arama) engeller. Bağlı ana telefon çevrimiçiyken teslimi onaylamaya devam eder."
+
+msgid "Read receipts only after replying"
+msgstr "Okundu bilgisi yalnızca yanıtladıktan sonra"
+
+msgid "Holds blue ticks when opening a chat and only sends the receipt once you reply in that conversation."
+msgstr "Sohbet açıldığında mavi tikleri bekletir ve yalnızca o sohbette yanıt verdiğinizde gönderir."
+
+msgid "Anti-delete messages"
+msgstr "Mesaj silme koruması"
+
+msgid "Keeps the original content locally when the sender deletes a message for everyone, showing a notice in the bubble."
+msgstr "Gönderen bir mesajı herkes için sildiğinde orijinal içeriği yerel olarak korur ve balonda uyarı gösterir."
+
+msgid "Anti-delete statuses"
+msgstr "Durum silme koruması"
+
+msgid "Keeps captured statuses saved locally even when the contact deletes them later."
+msgstr "Kişi sonradan silse bile yakalanan durumları yerel olarak saklar."
+
+msgid "View and preserve view-once media"
+msgstr "Bir kez görüntülenen medyayı gör ve sakla"
+
+msgid "Decrypts and saves view-once photos, videos, and audio locally when media keys arrive, allowing unlimited replay and saving without sending an open receipt."
+msgstr "Medya anahtarları geldiğinde tek seferlik fotoğraf, video ve sesleri yerel olarak çözer; sınır olmadan tekrar izlemenizi ve bildirim göndermeden kaydetmenizi sağlar."
+
+msgid "Hide preview until clicked (view-once)"
+msgstr "Tıklayana kadar önizlemeyi gizle (tek seferlik)"
+
+msgid "Shows preserved view-once media as a discreet card until you click to reveal it, with an option to hide it again."
+msgstr "Korunan tek seferlik medyayı tıklayıp açana kadar gizli bir kart olarak gösterir; yeniden gizleme seçeneği sunar."
+
+msgid "View-once compatible pairing (mobile mode)"
+msgstr "Tek seferlik uyumlu eşleştirme (mobil mod)"
+
+msgid "Sets a mobile profile (Android, iOS, or Business) during registration so WhatsApp delivers live view-once media keys. Requires unlinking and scanning the QR code again."
+msgstr "WhatsApp'ın canlı tek seferlik medya anahtarlarını göndermesi için kayıtta mobil profil (Android, iOS veya Business) ayarlar. Bağlantıyı kesip QR kodu yeniden taratmayı gerektirir."
+
+msgid "Unlink to re-pair…"
+msgstr "Yeniden eşleştirmek için bağlantıyı kes…"
+
+msgid "Pairing profile (view-once)"
+msgstr "Eşleştirme profili (tek seferlik)"
+
+msgid "Choose the registration profile used when generating a new QR code. Changing it after pairing requires unlinking and re-pairing."
+msgstr "Yeni QR kod oluşturulurken kullanılacak kayıt profilini seçin. Eşleştirmeden sonra değiştirmek yeniden eşleştirme gerektirir."
+
+msgid "View statuses anonymously"
+msgstr "Durumları anonim görüntüle"
+
+msgid "Does not send a view receipt when opening statuses in ZapFast's viewer."
+msgstr "ZapFast görüntüleyicide durumları açarken görüldü bilgisi göndermez."
+
+msgid "Screen privacy mode"
+msgstr "Ekran gizlilik modu"
+
+msgid "Hides names, avatars, and previews in the chat list, revealing them only on hover (Ctrl+Shift+B)."
+msgstr "Sohbet listesindeki adları, avatarları ve önizlemeleri gizler; yalnızca üzerine gelince gösterir (Ctrl+Shift+B)."
+
+msgid "Also blur message text in privacy mode"
+msgstr "Gizlilik modunda mesaj metnini de bulanıklaştır"
+
+msgid "Keeps message contents blurred until you hover over the bubble."
+msgstr "Balonun üzerine gelene kadar mesaj içeriğini bulanık tutar."
+
+msgid "Locked chats code active"
+msgstr "Kilitli sohbet kodu etkin"
+
+msgid "Set in Chats > Locked chats code"
+msgstr "Sohbetler > Kilitli sohbet kodu altından ayarlayın"
+
+msgid "Locked chats & auto-lock"
+msgstr "Kilitli sohbetler ve otomatik kilit"
+
+msgid "{status} • Inactivity lock: {timeout} (includes 1, 5, 15, 30, and 60 min)."
+msgstr "{status} • Hareketsizlik kilidi: {timeout} (1, 5, 15, 30 ve 60 dk dahil)."
+
+msgid "Lock now"
+msgstr "Şimdi kilitle"
+
+msgid "Set a password in Privacy > App lock to lock the app."
+msgstr "Uygulamayı kilitlemek için Gizlilik > Uygulama kilidi'nde parola belirleyin."
+
+msgid "GB — Messaging & productivity"
+msgstr "GB — Mesajlaşma ve üretkenlik"
+
+msgid "Quick message to unsaved number"
+msgstr "Kayıtsız numaraya hızlı mesaj"
+
+msgid "Enter country + area + number (e.g. 5511999998888) and an optional message."
+msgstr "Ülke kodu + numarayı (örn. 5511999998888) ve isteğe bağlı mesajı girin."
+
+msgid "Optional message…"
+msgstr "İsteğe bağlı mesaj…"
+
+msgid "Open / Send"
+msgstr "Aç / Gönder"
+
+msgid "Broadcast & bulk send"
+msgstr "Toplu yayın ve gönderim"
+
+msgid "Select multiple chats at once and send the same message to all of them."
+msgstr "Birden fazla sohbet seçin ve aynı mesajı hepsine gönderin."
+
+msgid "Open broadcast…"
+msgstr "Toplu yayını aç…"
+
+msgid "Built-in message translator"
+msgstr "Yerleşik mesaj çevirmeni"
+
+msgid "Adds a \"Translate\" button to each message menu and displays the translation inside the bubble."
+msgstr "Her mesaj menüsüne \"Çevir\" düğmesi ekler ve çeviriyi balon içinde gösterir."
+
+msgid "Translation target language"
+msgstr "Çeviri hedef dili"
+
+msgid "Language used by the built-in translator."
+msgstr "Yerleşik çevirmen tarafından kullanılan dil."
+
+msgid "Confirm before sending sticker"
+msgstr "Çıkartma göndermeden önce onayla"
+
+msgid "Asks for confirmation before sending stickers to prevent accidental sends."
+msgstr "Yanlışlıkla göndermeyi önlemek için çıkartma göndermeden önce onay ister."
+
+msgid "Confirm before sending voice note"
+msgstr "Sesli not göndermeden önce onayla"
+
+msgid "Asks for confirmation after recording a voice note before sending."
+msgstr "Ses kaydını bitirdikten sonra göndermeden önce onay ister."
+
+msgid "Hide call buttons in header"
+msgstr "Üst bilgide arama düğmelerini gizle"
+
+msgid "Hides the voice and video call icons at the top of the chat."
+msgstr "Sohbetin üst kısmındaki sesli ve görüntülü arama simgelerini gizler."
+
+msgid "Confirm before starting call"
+msgstr "Arama başlatmadan önce onayla"
+
+msgid "Shows a confirmation prompt before placing a voice or video call."
+msgstr "Sesli veya görüntülü arama yapmadan önce onay penceresi gösterir."
+
+msgid "Quick replies"
+msgstr "Hızlı yanıtlar"
+
+msgid "Quick reply templates (/shortcut)"
+msgstr "Hızlı yanıt şablonları (/kısayol)"
+
+msgid "Type the shortcut followed by a space or send it directly in chat to expand automatically."
+msgstr "Kısayolu yazıp boşluk bırakın veya otomatik genişletmek için doğrudan gönderin."
+
+msgid "Quick reply text…"
+msgstr "Hızlı yanıt metni…"
+
+msgid "Keyword or schedule auto-reply"
+msgstr "Anahtar kelime veya saate göre otomatik yanıt"
+
+msgid "Automatically replies to incoming messages matching the rules below (5-minute cooldown per chat)."
+msgstr "Aşağıdaki kurallara uyan gelen mesajları otomatik yanıtlar (sohbet başına 5 dk bekleme)."
+
+msgid "Auto-reply rules"
+msgstr "Otomatik yanıt kuralları"
+
+msgid "(any text)"
+msgstr "(herhangi bir metin)"
+
+msgid "groups+private"
+msgstr "gruplar+özel"
+
+msgid "private"
+msgstr "özel"
+
+msgid "Keyword (empty = all)"
+msgstr "Anahtar kelime (boş = tümü)"
+
+msgid "Auto-reply text…"
+msgstr "Otomatik yanıt metni…"
+
+msgid "Hours:"
+msgstr "Saatler:"
+
+msgid "to"
+msgstr "-"
+
+msgid "Include groups"
+msgstr "Grupları dahil et"
+
+msgid "Add rule"
+msgstr "Kural ekle"
+
+msgid "Scheduled messages"
+msgstr "Zamanlanmış mesajlar"
+
+msgid "Sent automatically at the scheduled time while ZapFast is open (also available in the chat menu)."
+msgstr "ZapFast açıkken belirlenen saatte otomatik gönderilir (sohbet menüsünde de bulunur)."
+
+msgid "No scheduled messages."
+msgstr "Zamanlanmış mesaj yok."
+
+msgid "Schedule in open chat…"
+msgstr "Açık sohbette zamanla…"
+
+msgid "Message reminders"
+msgstr "Mesaj hatırlatıcıları"
+
+msgid "Right-click any message to create a reminder (15 min, 1 hour, or tomorrow)."
+msgstr "Hatırlatıcı oluşturmak için herhangi bir mesaja sağ tıklayın (15 dk, 1 saat veya yarın)."
+
+msgid "No pending reminders."
+msgstr "Bekleyen hatırlatıcı yok."
+
+msgid "GB — Media, audio & status"
+msgstr "GB — Medya, ses ve durum"
+
+msgid "Captured statuses (download & anonymous mode)"
+msgstr "Yakalanan durumlar (indirme ve anonim mod)"
+
+msgid "{count} status(es) saved locally. View anonymously and download photos/videos in one click."
+msgstr "{count} durum yerel olarak kaydedildi. Anonim izleyin ve tek tıkla indirin."
+
+msgid "Open statuses…"
+msgstr "Durumları aç…"
+
+msgid "Bulk chat media download"
+msgstr "Sohbet medyalarını toplu indir"
+
+msgid "Downloads and exports all media from the currently open chat to your Downloads folder."
+msgstr "Açık sohbetteki tüm medyaları İndirilenler klasörüne indirir ve dışa aktarır."
+
+msgid "Download chat media"
+msgstr "Sohbet medyasını indir"
+
+msgid "Default voice playback speed"
+msgstr "Varsayılan ses oynatma hızı"
+
+msgid "Choose the default speed (1x to 2.5x)."
+msgstr "Varsayılan hızı seçin (1x - 2.5x)."
+
+msgid "Cycle all speeds on voice button"
+msgstr "Ses düğmesinde tüm hızları döndür"
+
+msgid "Clicking the speed button (1x) cycles through 1x, 1.25x, 1.5x, 1.75x, 2x, and 2.5x."
+msgstr "Hız düğmesine (1x) tıklamak 1x, 1.25x, 1.5x, 1.75x, 2x ve 2.5x arasında geçiş yapar."
+
+msgid "Save stickers as PNG / WebP"
+msgstr "Çıkartmaları PNG / WebP olarak kaydet"
+
+msgid "Available in any sticker's context menu in chat (Save sticker PNG or WebP)."
+msgstr "Sohbetteki herhangi bir çıkartmanın sağ tık menüsünde (PNG veya WebP kaydet) etkindir."
+
+msgid "Active in chat"
+msgstr "Sohbette etkin"
+
+msgid "High quality (JPEG 98) when converting images"
+msgstr "Görsel dönüştürürken yüksek kalite (JPEG 98)"
+
+msgid "Uses JPEG quality 98 when converting PNG/WebP and pasted images; original JPEGs are sent without recompression."
+msgstr "PNG/WebP ve yapıştırılan görselleri dönüştürürken JPEG 98 kalitesi kullanır; orijinal JPEG'ler yeniden sıkıştırılmaz."
+
+msgid "GB — Interface & organization"
+msgstr "GB — Arayüz ve düzen"
+
+msgid "Separate top tabs (GB style)"
+msgstr "Üstte ayrı sekmeler (GB stili)"
+
+msgid "Shows a tab bar with unread counters for Chats, Unread, Groups, and Favorites."
+msgstr "Sohbetler, Okunmamış, Gruplar ve Favoriler için sayaçlı bir sekme çubuğu gösterir."
+
+msgid "Pin more than 3 chats to top"
+msgstr "Üste 3'ten fazla sohbet sabitle"
+
+msgid "Pins extra chats locally beyond WhatsApp's 3-pin limit ({count} pinned locally)."
+msgstr "WhatsApp'ın 3 sohbet sınırının ötesinde yerel olarak sabitleme yapar (yerel: {count})."
+
+msgid "Contact online alerts"
+msgstr "Kişi çevrimiçi uyarıları"
+
+msgid "Sends a native notification when a watched contact comes online (also configurable from the chat menu or contact info)."
+msgstr "İzlenen bir kişi çevrimiçi olduğunda yerel bildirim gönderir (sohbet menüsünden de ayarlanır)."
+
+msgid "No watched contacts yet."
+msgstr "Henüz izlenen kişi yok."
+
+msgid "Stop watching open chat"
+msgstr "Açık sohbeti izlemeyi durdur"
+
+msgid "Watch open chat online"
+msgstr "Açık sohbetin çevrimiçi durumunu izle"
+
+msgid "Bubble corner radius"
+msgstr "Balon köşe yuvarlaklığı"
+
+msgid "Adjust bubble corner rounding (0 = theme default, up to 24 px)."
+msgstr "Balon köşe yuvarlaklığını ayarlayın (0 = tema varsayılanı, en fazla 24 px)."
+
+msgid "Message text size"
+msgstr "Mesaj metni boyutu"
+
+msgid "Dedicated scale for text inside message bubbles (80% to 150%)."
+msgstr "Mesaj balonları içindeki metin için özel ölçek (%80 - %150)."
+
+msgid "Use monospace font in messages"
+msgstr "Mesajlarda tek aralıklı yazı tipi kullan"
+
+msgid "Applies monospace typography to message bodies."
+msgstr "Mesaj gövdelerine tek aralıklı yazı tipi uygular."
+
+msgid "Per-chat wallpaper"
+msgstr "Sohbete özel duvar kağıdı"
+
+msgid "{count} chat(s) with a custom wallpaper. Also accessible from the \"More\" menu at the top of each chat."
+msgstr "Özel duvar kağıdına sahip {count} sohbet. Her sohbetin üstündeki \"Diğer\" menüsünden de erişilebilir."
+
+msgid "Customize open chat…"
+msgstr "Açık sohbeti özelleştir…"
+
+msgid "Reminder ({name}): {preview}"
+msgstr "Hatırlatıcı ({name}): {preview}"
+
+msgid "Go to message"
+msgstr "Mesaja git"
+
+msgid "Send sticker?"
+msgstr "Çıkartma gönderilsin mi?"
+
+msgid "Sticker send confirmation is enabled in GB settings."
+msgstr "Çıkartma gönderme onayı GB ayarlarında etkin."
+
+msgid "Send voice note?"
+msgstr "Sesli not gönderilsin mi?"
+
+msgid "Voice note send confirmation is enabled in GB settings."
+msgstr "Sesli not gönderme onayı GB ayarlarında etkin."
+
+msgid "Send voice note"
+msgstr "Sesli notu gönder"
+
+msgid "Discard"
+msgstr "Sil"
+
+msgid "Start video call?"
+msgstr "Görüntülü arama başlatılsın mı?"
+
+msgid "Start voice call?"
+msgstr "Sesli arama başlatılsın mı?"
+
+msgid "Do you really want to call {name}?"
+msgstr "{name} kişisini gerçekten aramak istiyor musunuz?"
+
+msgid "Call"
+msgstr "Ara"
+
+msgid "Copy message excerpt"
+msgstr "Mesaj bölümünü kopyala"
+
+msgid "Select the exact part you want and copy with Ctrl+C."
+msgstr "İstediğiniz bölümü seçin ve Ctrl+C ile kopyalayın."
+
+msgid "Copy all"
+msgstr "Tümünü kopyala"
+
+msgid "• Anonymous viewing active"
+msgstr "• Anonim görüntüleme etkin"
+
+msgid "New statuses received while ZapFast is connected appear here automatically."
+msgstr "ZapFast bağlıyken gelen yeni durumlar burada otomatik görünür."
+
+msgid "No statuses received yet in this session."
+msgstr "Bu oturumda henüz durum alınmadı."
+
+msgid "Text"
+msgstr "Metin"
+
+msgid "• Deleted by sender (preserved)"
+msgstr "• Gönderen tarafından silindi (korundu)"
+
+msgid "View"
+msgstr "Görüntüle"
+
+msgid "Download status"
+msgstr "Durumu indir"
+
+msgid "Open video"
+msgstr "Videoyu aç"
+
+msgid "Broadcast / Bulk send"
+msgstr "Toplu yayın / Toplu gönderim"
+
+msgid "Choose the target chats and write your message once."
+msgstr "Hedef sohbetleri seçin ve mesajınızı bir kez yazın."
+
+msgid "Filter chats…"
+msgstr "Sohbetleri filtrele…"
+
+msgid "Type the message to broadcast…"
+msgstr "Toplu gönderilecek mesajı yazın…"
+
+msgid "Send to {count}"
+msgstr "{count} kişiye gönder"
+
+msgid "Clear selection"
+msgstr "Seçimi temizle"
+
+msgid "Schedule message for {name}"
+msgstr "{name} için mesaj zamanla"
+
+msgid "Message to send…"
+msgstr "Gönderilecek mesaj…"
+
+msgid "Send in:"
+msgstr "Gönderim süresi:"
+
+msgid "Schedule"
+msgstr "Zamanla"
+
+msgid "Wallpaper: {name}"
+msgstr "Duvar kağıdı: {name}"
+
+msgid "Reset to default"
+msgstr "Varsayılana sıfırla"
+
+msgid "Current image: {path}"
+msgstr "Geçerli görsel: {path}"
+
+msgid "Or choose a color:"
+msgstr "Veya bir renk seçin:"
+
+
+msgid "Android 13 Baileys profile (Platform::ANDROID without web_info, passive_login=true, QR type 9). Recommended for personal WhatsApp."
+msgstr "Android 13 Baileys profili (Platform::ANDROID, web_info yok, passive_login=true, QR tür 9). Kişisel WhatsApp için önerilir."
+
+msgid "Android + Chrome hybrid profile (Platform::ANDROID with web_info, passive_login=true, QR type 1). Alternative for personal WhatsApp."
+msgstr "Android + Chrome hibrit profili (Platform::ANDROID, web_info ile, passive_login=true, QR tür 1). Kişisel WhatsApp için alternatif."
+
+msgid "iOS + Chrome hybrid profile (Platform::IOS with web_info, passive_login=true, QR type 1). Alternative for personal accounts on iPhone."
+msgstr "iOS + Chrome hibrit profili (Platform::IOS, web_info ile, passive_login=true, QR tür 1). iPhone'daki kişisel hesaplar için alternatif."
+
+msgid "WhatsApp Business profile (Platform::SMB_ANDROID with web_info, QR type 1). Use when your primary phone runs WhatsApp Business."
+msgstr "WhatsApp Business profili (Platform::SMB_ANDROID, web_info ile, QR tür 1). Ana telefonunuzda WhatsApp Business çalışıyorsa kullanın."

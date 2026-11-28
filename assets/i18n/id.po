@@ -4320,3 +4320,468 @@ msgstr "Simpan stiker (PNG)"
 msgid "Save sticker (WebP)"
 msgstr "Simpan stiker (WebP)"
 
+msgid "GB — Privacy & discretion"
+msgstr "GB — Privasi & diskresi"
+
+msgid "Ghost mode"
+msgstr "Mode hantu"
+
+msgid "Freezes last seen, enables passive receipts (1 local tick), hides typing, pauses auto-replies, and blocks read, audio, status, and call receipts."
+msgstr "Membekukan terakhir dilihat, mengaktifkan tanda terima pasif (1 centang lokal), menyembunyikan pengetikan, menjeda balasan otomatis, dan memblokir tanda terima baca, audio, status, dan panggilan."
+
+msgid "Sync account privacy in Ghost mode"
+msgstr "Sinkronkan privasi akun di Mode hantu"
+
+msgid "Applies on WhatsApp servers: Last seen = Nobody (keeping exceptions), Online = Same as last seen, and Read receipts = Off, preventing Online, Last seen, blue tick, and Status view leaks from your linked phone. Restores previous values when disabled."
+msgstr "Menerapkan di server WhatsApp: Terakhir dilihat = Tidak ada, Online = Sama dengan terakhir dilihat, Laporan dibaca = Mati. Memulihkan nilai sebelumnya saat dinonaktifkan."
+
+msgid "Freeze last seen"
+msgstr "Bekukan terakhir dilihat"
+
+msgid "Prevents ZapFast from announcing online presence while the app is open."
+msgstr "Mencegah ZapFast mengumumkan status online saat aplikasi terbuka."
+
+msgid "Hide 2nd tick (1 tick)"
+msgstr "Sembunyikan centang ke-2 (1 centang)"
+
+msgid "ZapFast Plus sends only passive receipts (inactive) and blocks all local leaks (typing, read, played audio, status, and call receipts). Your linked primary phone still confirms delivery while online."
+msgstr "ZapFast Plus hanya mengirim tanda terima pasif (inactive) dan memblokir kebocoran lokal (mengetik, baca, audio, status, panggilan). Ponsel utama yang tertaut tetap mengonfirmasi pengiriman saat online."
+
+msgid "Read receipts only after replying"
+msgstr "Laporan dibaca hanya setelah membalas"
+
+msgid "Holds blue ticks when opening a chat and only sends the receipt once you reply in that conversation."
+msgstr "Menahan centang biru saat membuka obrolan dan hanya mengirim laporan setelah Anda membalas."
+
+msgid "Anti-delete messages"
+msgstr "Anti-hapus pesan"
+
+msgid "Keeps the original content locally when the sender deletes a message for everyone, showing a notice in the bubble."
+msgstr "Menyimpan konten asli secara lokal saat pengirim menghapus pesan untuk semua orang, dengan tanda di gelembung."
+
+msgid "Anti-delete statuses"
+msgstr "Anti-hapus status"
+
+msgid "Keeps captured statuses saved locally even when the contact deletes them later."
+msgstr "Menyimpan status yang tertangkap secara lokal meskipun kontak menghapusnya nanti."
+
+msgid "View and preserve view-once media"
+msgstr "Lihat dan simpan media sekali lihat"
+
+msgid "Decrypts and saves view-once photos, videos, and audio locally when media keys arrive, allowing unlimited replay and saving without sending an open receipt."
+msgstr "Mendekripsi dan menyimpan foto, video, dan audio sekali lihat secara lokal sehingga dapat diputar ulang tanpa batas dan disimpan tanpa tanda baca."
+
+msgid "Hide preview until clicked (view-once)"
+msgstr "Sembunyikan pratinjau hingga diklik (sekali lihat)"
+
+msgid "Shows preserved view-once media as a discreet card until you click to reveal it, with an option to hide it again."
+msgstr "Menampilkan media sekali lihat yang tersimpan sebagai kartu tersembunyi hingga diklik, dengan opsi menyembunyikannya lagi."
+
+msgid "View-once compatible pairing (mobile mode)"
+msgstr "Penautan kompatibel sekali lihat (mode seluler)"
+
+msgid "Sets a mobile profile (Android, iOS, or Business) during registration so WhatsApp delivers live view-once media keys. Requires unlinking and scanning the QR code again."
+msgstr "Mengatur profil seluler (Android, iOS, atau Business) saat pendaftaran agar WhatsApp mengirim kunci media sekali lihat. Perlu memutus tautan dan memindai ulang kode QR."
+
+msgid "Unlink to re-pair…"
+msgstr "Putuskan tautan untuk menautkan ulang…"
+
+msgid "Pairing profile (view-once)"
+msgstr "Profil penautan (sekali lihat)"
+
+msgid "Choose the registration profile used when generating a new QR code. Changing it after pairing requires unlinking and re-pairing."
+msgstr "Pilih profil pendaftaran saat membuat kode QR baru. Mengubahnya setelah tertaut memerlukan pemutusan dan penautan ulang."
+
+msgid "View statuses anonymously"
+msgstr "Lihat status secara anonim"
+
+msgid "Does not send a view receipt when opening statuses in ZapFast's viewer."
+msgstr "Tidak mengirim tanda terima lihat saat membuka status di penampil ZapFast."
+
+msgid "Screen privacy mode"
+msgstr "Mode privasi layar"
+
+msgid "Hides names, avatars, and previews in the chat list, revealing them only on hover (Ctrl+Shift+B)."
+msgstr "Menyembunyikan nama, avatar, dan pratinjau di daftar obrolan, hanya muncul saat kursor diarahkan (Ctrl+Shift+B)."
+
+msgid "Also blur message text in privacy mode"
+msgstr "Buramkan juga teks pesan di mode privasi"
+
+msgid "Keeps message contents blurred until you hover over the bubble."
+msgstr "Membiarkan isi pesan buram hingga Anda mengarahkan kursor ke gelembung."
+
+msgid "Locked chats code active"
+msgstr "Kode obrolan terkunci aktif"
+
+msgid "Set in Chats > Locked chats code"
+msgstr "Atur di Obrolan > Kode obrolan terkunci"
+
+msgid "Locked chats & auto-lock"
+msgstr "Obrolan terkunci & kunci otomatis"
+
+msgid "{status} • Inactivity lock: {timeout} (includes 1, 5, 15, 30, and 60 min)."
+msgstr "{status} • Kunci tidak aktif: {timeout} (termasuk 1, 5, 15, 30, dan 60 mnt)."
+
+msgid "Lock now"
+msgstr "Kunci sekarang"
+
+msgid "Set a password in Privacy > App lock to lock the app."
+msgstr "Atur kata sandi di Privasi > Kunci aplikasi untuk mengunci."
+
+msgid "GB — Messaging & productivity"
+msgstr "GB — Pesan & produktivitas"
+
+msgid "Quick message to unsaved number"
+msgstr "Pesan cepat ke nomor tak tersimpan"
+
+msgid "Enter country + area + number (e.g. 5511999998888) and an optional message."
+msgstr "Masukkan kode negara + nomor (mis. 5511999998888) dan pesan opsional."
+
+msgid "Optional message…"
+msgstr "Pesan opsional…"
+
+msgid "Open / Send"
+msgstr "Buka / Kirim"
+
+msgid "Broadcast & bulk send"
+msgstr "Siaran & kirim massal"
+
+msgid "Select multiple chats at once and send the same message to all of them."
+msgstr "Pilih beberapa obrolan sekaligus dan kirim pesan yang sama ke semuanya."
+
+msgid "Open broadcast…"
+msgstr "Buka siaran…"
+
+msgid "Built-in message translator"
+msgstr "Penerjemah pesan bawaan"
+
+msgid "Adds a \"Translate\" button to each message menu and displays the translation inside the bubble."
+msgstr "Menambahkan tombol \"Terjemahkan\" di setiap menu pesan dan menampilkan terjemahan di dalam gelembung."
+
+msgid "Translation target language"
+msgstr "Bahasa target terjemahan"
+
+msgid "Language used by the built-in translator."
+msgstr "Bahasa yang digunakan penerjemah bawaan."
+
+msgid "Confirm before sending sticker"
+msgstr "Konfirmasi sebelum kirim stiker"
+
+msgid "Asks for confirmation before sending stickers to prevent accidental sends."
+msgstr "Meminta konfirmasi sebelum mengirim stiker untuk mencegah salah kirim."
+
+msgid "Confirm before sending voice note"
+msgstr "Konfirmasi sebelum kirim pesan suara"
+
+msgid "Asks for confirmation after recording a voice note before sending."
+msgstr "Meminta konfirmasi setelah merekam pesan suara sebelum mengirim."
+
+msgid "Hide call buttons in header"
+msgstr "Sembunyikan tombol panggilan di header"
+
+msgid "Hides the voice and video call icons at the top of the chat."
+msgstr "Menyembunyikan ikon panggilan suara dan video di bagian atas obrolan."
+
+msgid "Confirm before starting call"
+msgstr "Konfirmasi sebelum memulai panggilan"
+
+msgid "Shows a confirmation prompt before placing a voice or video call."
+msgstr "Menampilkan konfirmasi sebelum melakukan panggilan suara atau video."
+
+msgid "Quick replies"
+msgstr "Balasan cepat"
+
+msgid "Quick reply templates (/shortcut)"
+msgstr "Templat balasan cepat (/pintasan)"
+
+msgid "Type the shortcut followed by a space or send it directly in chat to expand automatically."
+msgstr "Ketik pintasan diikuti spasi atau kirim langsung di obrolan untuk meluaskannya."
+
+msgid "Quick reply text…"
+msgstr "Teks balasan cepat…"
+
+msgid "Keyword or schedule auto-reply"
+msgstr "Balasan otomatis kata kunci atau jadwal"
+
+msgid "Automatically replies to incoming messages matching the rules below (5-minute cooldown per chat)."
+msgstr "Membalas otomatis pesan masuk sesuai aturan di bawah (jeda 5 menit per obrolan)."
+
+msgid "Auto-reply rules"
+msgstr "Aturan balasan otomatis"
+
+msgid "(any text)"
+msgstr "(teks apa saja)"
+
+msgid "groups+private"
+msgstr "grup+pribadi"
+
+msgid "private"
+msgstr "pribadi"
+
+msgid "Keyword (empty = all)"
+msgstr "Kata kunci (kosong = semua)"
+
+msgid "Auto-reply text…"
+msgstr "Teks balasan otomatis…"
+
+msgid "Hours:"
+msgstr "Jam:"
+
+msgid "to"
+msgstr "hingga"
+
+msgid "Include groups"
+msgstr "Sertakan grup"
+
+msgid "Add rule"
+msgstr "Tambah aturan"
+
+msgid "Scheduled messages"
+msgstr "Pesan terjadwal"
+
+msgid "Sent automatically at the scheduled time while ZapFast is open (also available in the chat menu)."
+msgstr "Dikirim otomatis pada waktu terjadwal saat ZapFast terbuka (juga di menu obrolan)."
+
+msgid "No scheduled messages."
+msgstr "Tidak ada pesan terjadwal."
+
+msgid "Schedule in open chat…"
+msgstr "Jadwalkan di obrolan terbuka…"
+
+msgid "Message reminders"
+msgstr "Pengingat pesan"
+
+msgid "Right-click any message to create a reminder (15 min, 1 hour, or tomorrow)."
+msgstr "Klik kanan pesan mana saja untuk membuat pengingat (15 mnt, 1 jam, atau besok)."
+
+msgid "No pending reminders."
+msgstr "Tidak ada pengingat."
+
+msgid "GB — Media, audio & status"
+msgstr "GB — Media, audio & status"
+
+msgid "Captured statuses (download & anonymous mode)"
+msgstr "Status tersimpan (unduh & mode anonim)"
+
+msgid "{count} status(es) saved locally. View anonymously and download photos/videos in one click."
+msgstr "{count} status tersimpan lokal. Lihat secara anonim dan unduh dalam satu klik."
+
+msgid "Open statuses…"
+msgstr "Buka status…"
+
+msgid "Bulk chat media download"
+msgstr "Unduh massal media obrolan"
+
+msgid "Downloads and exports all media from the currently open chat to your Downloads folder."
+msgstr "Mengunduh dan mengekspor semua media dari obrolan terbuka ke folder Unduhan."
+
+msgid "Download chat media"
+msgstr "Unduh media obrolan"
+
+msgid "Default voice playback speed"
+msgstr "Kecepatan putar suara default"
+
+msgid "Choose the default speed (1x to 2.5x)."
+msgstr "Pilih kecepatan default (1x hingga 2.5x)."
+
+msgid "Cycle all speeds on voice button"
+msgstr "Ganti semua kecepatan di tombol suara"
+
+msgid "Clicking the speed button (1x) cycles through 1x, 1.25x, 1.5x, 1.75x, 2x, and 2.5x."
+msgstr "Mengklik tombol kecepatan (1x) berputar melalui 1x, 1.25x, 1.5x, 1.75x, 2x, dan 2.5x."
+
+msgid "Save stickers as PNG / WebP"
+msgstr "Simpan stiker sebagai PNG / WebP"
+
+msgid "Available in any sticker's context menu in chat (Save sticker PNG or WebP)."
+msgstr "Tersedia di menu konteks stiker mana saja di obrolan (Simpan PNG atau WebP)."
+
+msgid "Active in chat"
+msgstr "Aktif di obrolan"
+
+msgid "High quality (JPEG 98) when converting images"
+msgstr "Kualitas tinggi (JPEG 98) saat mengonversi gambar"
+
+msgid "Uses JPEG quality 98 when converting PNG/WebP and pasted images; original JPEGs are sent without recompression."
+msgstr "Menggunakan kualitas JPEG 98 saat mengonversi PNG/WebP dan gambar tempelan; JPEG asli dikirim tanpa kompresi ulang."
+
+msgid "GB — Interface & organization"
+msgstr "GB — Antarmuka & organisasi"
+
+msgid "Separate top tabs (GB style)"
+msgstr "Tab atas terpisah (gaya GB)"
+
+msgid "Shows a tab bar with unread counters for Chats, Unread, Groups, and Favorites."
+msgstr "Menampilkan bilah tab dengan penghitung belum dibaca untuk Obrolan, Belum dibaca, Grup, dan Favorit."
+
+msgid "Pin more than 3 chats to top"
+msgstr "Sematkan lebih dari 3 obrolan di atas"
+
+msgid "Pins extra chats locally beyond WhatsApp's 3-pin limit ({count} pinned locally)."
+msgstr "Menyematkan obrolan tambahan secara lokal melampaui batas 3 WhatsApp ({count} disematkan lokal)."
+
+msgid "Contact online alerts"
+msgstr "Peringatan kontak online"
+
+msgid "Sends a native notification when a watched contact comes online (also configurable from the chat menu or contact info)."
+msgstr "Mengirim notifikasi asli saat kontak yang dipantau online (juga dapat diatur di menu obrolan)."
+
+msgid "No watched contacts yet."
+msgstr "Belum ada kontak yang dipantau."
+
+msgid "Stop watching open chat"
+msgstr "Berhenti memantau obrolan terbuka"
+
+msgid "Watch open chat online"
+msgstr "Pantau status online obrolan terbuka"
+
+msgid "Bubble corner radius"
+msgstr "Radius sudut gelembung"
+
+msgid "Adjust bubble corner rounding (0 = theme default, up to 24 px)."
+msgstr "Atur kebulatan sudut gelembung (0 = default tema, hingga 24 px)."
+
+msgid "Message text size"
+msgstr "Ukuran teks pesan"
+
+msgid "Dedicated scale for text inside message bubbles (80% to 150%)."
+msgstr "Skala khusus untuk teks di dalam gelembung pesan (80% hingga 150%)."
+
+msgid "Use monospace font in messages"
+msgstr "Gunakan font monospace di pesan"
+
+msgid "Applies monospace typography to message bodies."
+msgstr "Menerapkan tipografi monospace pada isi pesan."
+
+msgid "Per-chat wallpaper"
+msgstr "Wallpaper per obrolan"
+
+msgid "{count} chat(s) with a custom wallpaper. Also accessible from the \"More\" menu at the top of each chat."
+msgstr "{count} obrolan dengan wallpaper khusus. Juga dapat diakses dari menu \"Lainnya\" di atas setiap obrolan."
+
+msgid "Customize open chat…"
+msgstr "Sesuaikan obrolan terbuka…"
+
+msgid "Reminder ({name}): {preview}"
+msgstr "Pengingat ({name}): {preview}"
+
+msgid "Go to message"
+msgstr "Buka pesan"
+
+msgid "Send sticker?"
+msgstr "Kirim stiker?"
+
+msgid "Sticker send confirmation is enabled in GB settings."
+msgstr "Konfirmasi kirim stiker diaktifkan di pengaturan GB."
+
+msgid "Send voice note?"
+msgstr "Kirim pesan suara?"
+
+msgid "Voice note send confirmation is enabled in GB settings."
+msgstr "Konfirmasi kirim pesan suara diaktifkan di pengaturan GB."
+
+msgid "Send voice note"
+msgstr "Kirim pesan suara"
+
+msgid "Discard"
+msgstr "Buang"
+
+msgid "Start video call?"
+msgstr "Mulai panggilan video?"
+
+msgid "Start voice call?"
+msgstr "Mulai panggilan suara?"
+
+msgid "Do you really want to call {name}?"
+msgstr "Apakah Anda yakin ingin menelepon {name}?"
+
+msgid "Call"
+msgstr "Telepon"
+
+msgid "Copy message excerpt"
+msgstr "Salin kutipan pesan"
+
+msgid "Select the exact part you want and copy with Ctrl+C."
+msgstr "Pilih bagian yang diinginkan lalu salin dengan Ctrl+C."
+
+msgid "Copy all"
+msgstr "Salin semua"
+
+msgid "• Anonymous viewing active"
+msgstr "• Tampilan anonim aktif"
+
+msgid "New statuses received while ZapFast is connected appear here automatically."
+msgstr "Status baru yang diterima saat ZapFast terhubung akan muncul di sini secara otomatis."
+
+msgid "No statuses received yet in this session."
+msgstr "Belum ada status yang diterima di sesi ini."
+
+msgid "Text"
+msgstr "Teks"
+
+msgid "• Deleted by sender (preserved)"
+msgstr "• Dihapus oleh pengirim (disimpan)"
+
+msgid "View"
+msgstr "Lihat"
+
+msgid "Download status"
+msgstr "Unduh status"
+
+msgid "Open video"
+msgstr "Buka video"
+
+msgid "Broadcast / Bulk send"
+msgstr "Siaran / Kirim massal"
+
+msgid "Choose the target chats and write your message once."
+msgstr "Pilih obrolan tujuan dan tulis pesan Anda satu kali."
+
+msgid "Filter chats…"
+msgstr "Filter obrolan…"
+
+msgid "Type the message to broadcast…"
+msgstr "Ketik pesan untuk disiarkan…"
+
+msgid "Send to {count}"
+msgstr "Kirim ke {count}"
+
+msgid "Clear selection"
+msgstr "Hapus pilihan"
+
+msgid "Schedule message for {name}"
+msgstr "Jadwalkan pesan untuk {name}"
+
+msgid "Message to send…"
+msgstr "Pesan untuk dikirim…"
+
+msgid "Send in:"
+msgstr "Kirim dalam:"
+
+msgid "Schedule"
+msgstr "Jadwalkan"
+
+msgid "Wallpaper: {name}"
+msgstr "Wallpaper: {name}"
+
+msgid "Reset to default"
+msgstr "Kembalikan ke default"
+
+msgid "Current image: {path}"
+msgstr "Gambar saat ini: {path}"
+
+msgid "Or choose a color:"
+msgstr "Atau pilih warna:"
+
+
+msgid "Android 13 Baileys profile (Platform::ANDROID without web_info, passive_login=true, QR type 9). Recommended for personal WhatsApp."
+msgstr "Profil Baileys Android 13 (Platform::ANDROID tanpa web_info, passive_login=true, QR tipe 9). Direkomendasikan untuk WhatsApp pribadi."
+
+msgid "Android + Chrome hybrid profile (Platform::ANDROID with web_info, passive_login=true, QR type 1). Alternative for personal WhatsApp."
+msgstr "Profil hibrid Android + Chrome (Platform::ANDROID dengan web_info, passive_login=true, QR tipe 1). Alternatif untuk WhatsApp pribadi."
+
+msgid "iOS + Chrome hybrid profile (Platform::IOS with web_info, passive_login=true, QR type 1). Alternative for personal accounts on iPhone."
+msgstr "Profil hibrid iOS + Chrome (Platform::IOS dengan web_info, passive_login=true, QR tipe 1). Alternatif untuk akun pribadi di iPhone."
+
+msgid "WhatsApp Business profile (Platform::SMB_ANDROID with web_info, QR type 1). Use when your primary phone runs WhatsApp Business."
+msgstr "Profil WhatsApp Business (Platform::SMB_ANDROID dengan web_info, QR tipe 1). Gunakan saat ponsel utama Anda menjalankan WhatsApp Business."

@@ -4247,3 +4247,468 @@ msgstr "Sticker opslaan (PNG)"
 msgid "Save sticker (WebP)"
 msgstr "Sticker opslaan (WebP)"
 
+msgid "GB — Privacy & discretion"
+msgstr "GB — Privacy & discretie"
+
+msgid "Ghost mode"
+msgstr "Spookmodus"
+
+msgid "Freezes last seen, enables passive receipts (1 local tick), hides typing, pauses auto-replies, and blocks read, audio, status, and call receipts."
+msgstr "Bevriest laatst gezien, schakelt passieve ontvangstbewijzen in (1 lokaal vinkje), verbergt typen, pauzeert auto-antwoorden en blokkeert lees-, audio-, status- en oproepbewijzen."
+
+msgid "Sync account privacy in Ghost mode"
+msgstr "Accountprivacy synchroniseren in Spookmodus"
+
+msgid "Applies on WhatsApp servers: Last seen = Nobody (keeping exceptions), Online = Same as last seen, and Read receipts = Off, preventing Online, Last seen, blue tick, and Status view leaks from your linked phone. Restores previous values when disabled."
+msgstr "Past op WhatsApp-servers toe: Laatst gezien = Niemand (uitzonderingen behouden), Online = Zelfde als laatst gezien en Leesbewijzen = Uit. Herstelt vorige waarden bij uitschakelen."
+
+msgid "Freeze last seen"
+msgstr "Laatst gezien bevriezen"
+
+msgid "Prevents ZapFast from announcing online presence while the app is open."
+msgstr "Voorkomt dat ZapFast je online-status meldt terwijl de app open is."
+
+msgid "Hide 2nd tick (1 tick)"
+msgstr "2e vinkje verbergen (1 vinkje)"
+
+msgid "ZapFast Plus sends only passive receipts (inactive) and blocks all local leaks (typing, read, played audio, status, and call receipts). Your linked primary phone still confirms delivery while online."
+msgstr "ZapFast Plus stuurt alleen passieve bewijzen (inactive) en blokkeert lokale lekken (typen, lezen, audio, status en oproepen). Je gekoppelde telefoon bevestigt nog steeds bezorging zolang hij online is."
+
+msgid "Read receipts only after replying"
+msgstr "Leesbewijzen pas na antwoorden"
+
+msgid "Holds blue ticks when opening a chat and only sends the receipt once you reply in that conversation."
+msgstr "Houdt blauwe vinkjes vast bij het openen van een chat en stuurt het bewijs pas als je antwoordt."
+
+msgid "Anti-delete messages"
+msgstr "Anti-verwijderen van berichten"
+
+msgid "Keeps the original content locally when the sender deletes a message for everyone, showing a notice in the bubble."
+msgstr "Bewaart de oorspronkelijke inhoud lokaal wanneer de afzender een bericht voor iedereen verwijdert, met een melding."
+
+msgid "Anti-delete statuses"
+msgstr "Anti-verwijderen van statussen"
+
+msgid "Keeps captured statuses saved locally even when the contact deletes them later."
+msgstr "Bewaart opgeslagen statussen lokaal, zelfs als het contact ze later verwijdert."
+
+msgid "View and preserve view-once media"
+msgstr "Eenmalige media bekijken & bewaren"
+
+msgid "Decrypts and saves view-once photos, videos, and audio locally when media keys arrive, allowing unlimited replay and saving without sending an open receipt."
+msgstr "Ontsleutelt en bewaart eenmalige foto's, video's en audio lokaal, zodat je ze onbeperkt kunt bekijken en opslaan zonder leesbewijs."
+
+msgid "Hide preview until clicked (view-once)"
+msgstr "Voorbeeld verbergen tot klik (eenmalig)"
+
+msgid "Shows preserved view-once media as a discreet card until you click to reveal it, with an option to hide it again."
+msgstr "Toont bewaarde eenmalige media als een discrete kaart tot je klikt om te tonen, met optie om opnieuw te verbergen."
+
+msgid "View-once compatible pairing (mobile mode)"
+msgstr "Koppeling compatibel met eenmalige weergave (mobiel)"
+
+msgid "Sets a mobile profile (Android, iOS, or Business) during registration so WhatsApp delivers live view-once media keys. Requires unlinking and scanning the QR code again."
+msgstr "Stelt een mobiel profiel (Android, iOS of Business) in bij registratie zodat WhatsApp live-sleutels levert. Vereist ontkoppelen en opnieuw scannen van de QR-code."
+
+msgid "Unlink to re-pair…"
+msgstr "Ontkoppelen om opnieuw te koppelen…"
+
+msgid "Pairing profile (view-once)"
+msgstr "Koppelingsprofiel (eenmalig)"
+
+msgid "Choose the registration profile used when generating a new QR code. Changing it after pairing requires unlinking and re-pairing."
+msgstr "Kies het registratieprofiel voor een nieuwe QR-code. Wijzigen na koppelen vereist ontkoppelen en opnieuw koppelen."
+
+msgid "View statuses anonymously"
+msgstr "Statussen anoniem bekijken"
+
+msgid "Does not send a view receipt when opening statuses in ZapFast's viewer."
+msgstr "Stuurt geen weergavebewijs bij het openen van statussen in de ZapFast-viewer."
+
+msgid "Screen privacy mode"
+msgstr "Schermprivacymodus"
+
+msgid "Hides names, avatars, and previews in the chat list, revealing them only on hover (Ctrl+Shift+B)."
+msgstr "Verbergt namen, avatars en voorbeelden in de chatlijst en toont ze alleen bij aanwijzen (Ctrl+Shift+B)."
+
+msgid "Also blur message text in privacy mode"
+msgstr "Ook berichttekst vervagen in privacymodus"
+
+msgid "Keeps message contents blurred until you hover over the bubble."
+msgstr "Houdt berichtinhoud wazig tot je met de muis over de ballon gaat."
+
+msgid "Locked chats code active"
+msgstr "Code voor vergrendelde chats actief"
+
+msgid "Set in Chats > Locked chats code"
+msgstr "Instellen bij Chats > Code voor vergrendelde chats"
+
+msgid "Locked chats & auto-lock"
+msgstr "Vergrendelde chats & automatisch vergrendelen"
+
+msgid "{status} • Inactivity lock: {timeout} (includes 1, 5, 15, 30, and 60 min)."
+msgstr "{status} • Inactiviteitsslot: {timeout} (inclusief 1, 5, 15, 30 en 60 min)."
+
+msgid "Lock now"
+msgstr "Nu vergrendelen"
+
+msgid "Set a password in Privacy > App lock to lock the app."
+msgstr "Stel een wachtwoord in bij Privacy > App-vergrendeling."
+
+msgid "GB — Messaging & productivity"
+msgstr "GB — Berichten & productiviteit"
+
+msgid "Quick message to unsaved number"
+msgstr "Snel bericht naar niet-opgeslagen nummer"
+
+msgid "Enter country + area + number (e.g. 5511999998888) and an optional message."
+msgstr "Voer landcode + nummer in (bijv. 5511999998888) en een optioneel bericht."
+
+msgid "Optional message…"
+msgstr "Optioneel bericht…"
+
+msgid "Open / Send"
+msgstr "Openen / Verzenden"
+
+msgid "Broadcast & bulk send"
+msgstr "Uitzenden & bulkverzending"
+
+msgid "Select multiple chats at once and send the same message to all of them."
+msgstr "Selecteer meerdere chats tegelijk en stuur hetzelfde bericht naar allemaal."
+
+msgid "Open broadcast…"
+msgstr "Uitzending openen…"
+
+msgid "Built-in message translator"
+msgstr "Ingebouwde berichtvertaler"
+
+msgid "Adds a \"Translate\" button to each message menu and displays the translation inside the bubble."
+msgstr "Voegt een knop \"Vertalen\" toe aan elk berichtmenu en toont de vertaling in de ballon."
+
+msgid "Translation target language"
+msgstr "Doeltaal voor vertaling"
+
+msgid "Language used by the built-in translator."
+msgstr "Taal gebruikt door de ingebouwde vertaler."
+
+msgid "Confirm before sending sticker"
+msgstr "Bevestigen voor verzenden van sticker"
+
+msgid "Asks for confirmation before sending stickers to prevent accidental sends."
+msgstr "Vraagt om bevestiging voordat stickers worden verzonden."
+
+msgid "Confirm before sending voice note"
+msgstr "Bevestigen voor verzenden van spraakbericht"
+
+msgid "Asks for confirmation after recording a voice note before sending."
+msgstr "Vraagt na het opnemen van een spraakbericht om bevestiging."
+
+msgid "Hide call buttons in header"
+msgstr "Belknoppen in koptekst verbergen"
+
+msgid "Hides the voice and video call icons at the top of the chat."
+msgstr "Verbergt de knoppen voor spraak- en videogesprekken bovenaan de chat."
+
+msgid "Confirm before starting call"
+msgstr "Bevestigen voor starten van gesprek"
+
+msgid "Shows a confirmation prompt before placing a voice or video call."
+msgstr "Toont een bevestiging voordat een spraak- of videogesprek wordt gestart."
+
+msgid "Quick replies"
+msgstr "Snelle antwoorden"
+
+msgid "Quick reply templates (/shortcut)"
+msgstr "Sjablonen voor snelle antwoorden (/snelkoppeling)"
+
+msgid "Type the shortcut followed by a space or send it directly in chat to expand automatically."
+msgstr "Typ de snelkoppeling gevolgd door een spatie of stuur hem direct in de chat."
+
+msgid "Quick reply text…"
+msgstr "Tekst van snel antwoord…"
+
+msgid "Keyword or schedule auto-reply"
+msgstr "Automatisch antwoord op trefwoord of tijdschema"
+
+msgid "Automatically replies to incoming messages matching the rules below (5-minute cooldown per chat)."
+msgstr "Beantwoordt automatisch inkomende berichten die aan de regels voldoen (5 min wachttijd per chat)."
+
+msgid "Auto-reply rules"
+msgstr "Regels voor automatisch antwoorden"
+
+msgid "(any text)"
+msgstr "(elke tekst)"
+
+msgid "groups+private"
+msgstr "groepen+privé"
+
+msgid "private"
+msgstr "privé"
+
+msgid "Keyword (empty = all)"
+msgstr "Trefwoord (leeg = alles)"
+
+msgid "Auto-reply text…"
+msgstr "Tekst van automatisch antwoord…"
+
+msgid "Hours:"
+msgstr "Uren:"
+
+msgid "to"
+msgstr "tot"
+
+msgid "Include groups"
+msgstr "Groepen opnemen"
+
+msgid "Add rule"
+msgstr "Regel toevoegen"
+
+msgid "Scheduled messages"
+msgstr "Geplande berichten"
+
+msgid "Sent automatically at the scheduled time while ZapFast is open (also available in the chat menu)."
+msgstr "Worden automatisch verzonden op het geplande tijdstip zolang ZapFast open is (ook in het chatmenu)."
+
+msgid "No scheduled messages."
+msgstr "Geen geplande berichten."
+
+msgid "Schedule in open chat…"
+msgstr "Plannen in open chat…"
+
+msgid "Message reminders"
+msgstr "Berichtherinneringen"
+
+msgid "Right-click any message to create a reminder (15 min, 1 hour, or tomorrow)."
+msgstr "Klik met rechts op een bericht om een herinnering te maken (15 min, 1 uur of morgen)."
+
+msgid "No pending reminders."
+msgstr "Geen openstaande herinneringen."
+
+msgid "GB — Media, audio & status"
+msgstr "GB — Media, audio & status"
+
+msgid "Captured statuses (download & anonymous mode)"
+msgstr "Opgeslagen statussen (download & anoniem)"
+
+msgid "{count} status(es) saved locally. View anonymously and download photos/videos in one click."
+msgstr "{count} status(sen) lokaal opgeslagen. Bekijk anoniem en download met één klik."
+
+msgid "Open statuses…"
+msgstr "Statussen openen…"
+
+msgid "Bulk chat media download"
+msgstr "Bulkdownload van chatmedia"
+
+msgid "Downloads and exports all media from the currently open chat to your Downloads folder."
+msgstr "Downloadt en exporteert alle media uit de geopende chat naar je map Downloads."
+
+msgid "Download chat media"
+msgstr "Chatmedia downloaden"
+
+msgid "Default voice playback speed"
+msgstr "Standaardsnelheid spraak"
+
+msgid "Choose the default speed (1x to 2.5x)."
+msgstr "Kies de standaardsnelheid (1x tot 2.5x)."
+
+msgid "Cycle all speeds on voice button"
+msgstr "Alle snelheden doorlopen op spraakknop"
+
+msgid "Clicking the speed button (1x) cycles through 1x, 1.25x, 1.5x, 1.75x, 2x, and 2.5x."
+msgstr "Klikken op (1x) schakelt door 1x, 1.25x, 1.5x, 1.75x, 2x en 2.5x."
+
+msgid "Save stickers as PNG / WebP"
+msgstr "Stickers opslaan als PNG / WebP"
+
+msgid "Available in any sticker's context menu in chat (Save sticker PNG or WebP)."
+msgstr "Beschikbaar in het contextmenu van elke sticker in de chat (PNG of WebP)."
+
+msgid "Active in chat"
+msgstr "Actief in chat"
+
+msgid "High quality (JPEG 98) when converting images"
+msgstr "Hoge kwaliteit (JPEG 98) bij converteren"
+
+msgid "Uses JPEG quality 98 when converting PNG/WebP and pasted images; original JPEGs are sent without recompression."
+msgstr "Gebruikt JPEG-kwaliteit 98 bij converteren van PNG/WebP en geplakte afbeeldingen; originele JPEG's blijven ongewijzigd."
+
+msgid "GB — Interface & organization"
+msgstr "GB — Interface & organisatie"
+
+msgid "Separate top tabs (GB style)"
+msgstr "Apporte tabbladen bovenaan (GB-stijl)"
+
+msgid "Shows a tab bar with unread counters for Chats, Unread, Groups, and Favorites."
+msgstr "Toont een tabbalk met tellers voor Chats, Ongelezen, Groepen en Favorieten."
+
+msgid "Pin more than 3 chats to top"
+msgstr "Meer dan 3 chats bovenaan vastzetten"
+
+msgid "Pins extra chats locally beyond WhatsApp's 3-pin limit ({count} pinned locally)."
+msgstr "Zet extra chats lokaal vast voorbij de limiet van 3 ({count} lokaal vastgezet)."
+
+msgid "Contact online alerts"
+msgstr "Meldingen wanneer contact online komt"
+
+msgid "Sends a native notification when a watched contact comes online (also configurable from the chat menu or contact info)."
+msgstr "Stuurt een melding wanneer een gevolgd contact online komt (ook instelbaar via het chatmenu)."
+
+msgid "No watched contacts yet."
+msgstr "Nog geen gevolgde contacten."
+
+msgid "Stop watching open chat"
+msgstr "Stoppen met volgen van open chat"
+
+msgid "Watch open chat online"
+msgstr "Online-status van open chat volgen"
+
+msgid "Bubble corner radius"
+msgstr "Hoekradius van tekstballonnen"
+
+msgid "Adjust bubble corner rounding (0 = theme default, up to 24 px)."
+msgstr "Pas afronding van ballonnen aan (0 = standaard, tot 24 px)."
+
+msgid "Message text size"
+msgstr "Tekstgrootte van berichten"
+
+msgid "Dedicated scale for text inside message bubbles (80% to 150%)."
+msgstr "Eigen schaal voor tekst in berichten (80% tot 150%)."
+
+msgid "Use monospace font in messages"
+msgstr "Monospace-lettertype in berichten gebruiken"
+
+msgid "Applies monospace typography to message bodies."
+msgstr "Past een monospace-lettertype toe op berichttekst."
+
+msgid "Per-chat wallpaper"
+msgstr "Achtergrond per chat"
+
+msgid "{count} chat(s) with a custom wallpaper. Also accessible from the \"More\" menu at the top of each chat."
+msgstr "{count} chat(s) met eigen achtergrond. Ook bereikbaar via het menu \"Meer\" bovenaan elke chat."
+
+msgid "Customize open chat…"
+msgstr "Open chat aanpassen…"
+
+msgid "Reminder ({name}): {preview}"
+msgstr "Herinnering ({name}): {preview}"
+
+msgid "Go to message"
+msgstr "Ga naar bericht"
+
+msgid "Send sticker?"
+msgstr "Sticker verzenden?"
+
+msgid "Sticker send confirmation is enabled in GB settings."
+msgstr "Bevestiging voor stickers verzenden is ingeschakeld in GB-instellingen."
+
+msgid "Send voice note?"
+msgstr "Spraakbericht verzenden?"
+
+msgid "Voice note send confirmation is enabled in GB settings."
+msgstr "Bevestiging voor spraakberichten verzenden is ingeschakeld in GB-instellingen."
+
+msgid "Send voice note"
+msgstr "Spraakbericht verzenden"
+
+msgid "Discard"
+msgstr "Verwijderen"
+
+msgid "Start video call?"
+msgstr "Videogesprek starten?"
+
+msgid "Start voice call?"
+msgstr "Spraakgesprek starten?"
+
+msgid "Do you really want to call {name}?"
+msgstr "Wil je {name} echt bellen?"
+
+msgid "Call"
+msgstr "Bellen"
+
+msgid "Copy message excerpt"
+msgstr "Berichtfragment kopiëren"
+
+msgid "Select the exact part you want and copy with Ctrl+C."
+msgstr "Selecteer precies het gewenste deel en kopieer met Ctrl+C."
+
+msgid "Copy all"
+msgstr "Alles kopiëren"
+
+msgid "• Anonymous viewing active"
+msgstr "• Anoniem bekijken actief"
+
+msgid "New statuses received while ZapFast is connected appear here automatically."
+msgstr "Nieuwe statussen die worden ontvangen terwijl ZapFast verbonden is, verschijnen hier automatisch."
+
+msgid "No statuses received yet in this session."
+msgstr "Nog geen statussen ontvangen in deze sessie."
+
+msgid "Text"
+msgstr "Tekst"
+
+msgid "• Deleted by sender (preserved)"
+msgstr "• Verwijderd door afzender (bewaard)"
+
+msgid "View"
+msgstr "Bekijken"
+
+msgid "Download status"
+msgstr "Status downloaden"
+
+msgid "Open video"
+msgstr "Video openen"
+
+msgid "Broadcast / Bulk send"
+msgstr "Uitzenden / Bulkverzending"
+
+msgid "Choose the target chats and write your message once."
+msgstr "Kies de doelchats en typ je bericht eenmalig."
+
+msgid "Filter chats…"
+msgstr "Chats filteren…"
+
+msgid "Type the message to broadcast…"
+msgstr "Typ het bericht om uit te zenden…"
+
+msgid "Send to {count}"
+msgstr "Verzenden naar {count}"
+
+msgid "Clear selection"
+msgstr "Selectie wissen"
+
+msgid "Schedule message for {name}"
+msgstr "Bericht plannen voor {name}"
+
+msgid "Message to send…"
+msgstr "Te verzenden bericht…"
+
+msgid "Send in:"
+msgstr "Verzenden over:"
+
+msgid "Schedule"
+msgstr "Plannen"
+
+msgid "Wallpaper: {name}"
+msgstr "Achtergrond: {name}"
+
+msgid "Reset to default"
+msgstr "Standaard herstellen"
+
+msgid "Current image: {path}"
+msgstr "Huidige afbeelding: {path}"
+
+msgid "Or choose a color:"
+msgstr "Of kies een kleur:"
+
+
+msgid "Android 13 Baileys profile (Platform::ANDROID without web_info, passive_login=true, QR type 9). Recommended for personal WhatsApp."
+msgstr "Android 13 Baileys-profiel (Platform::ANDROID zonder web_info, passive_login=true, QR-type 9). Aanbevolen voor persoonlijk WhatsApp."
+
+msgid "Android + Chrome hybrid profile (Platform::ANDROID with web_info, passive_login=true, QR type 1). Alternative for personal WhatsApp."
+msgstr "Android + Chrome hybride profiel (Platform::ANDROID met web_info, passive_login=true, QR-type 1). Alternatief voor persoonlijk WhatsApp."
+
+msgid "iOS + Chrome hybrid profile (Platform::IOS with web_info, passive_login=true, QR type 1). Alternative for personal accounts on iPhone."
+msgstr "iOS + Chrome hybride profiel (Platform::IOS met web_info, passive_login=true, QR-type 1). Alternatief voor persoonlijke accounts op iPhone."
+
+msgid "WhatsApp Business profile (Platform::SMB_ANDROID with web_info, QR type 1). Use when your primary phone runs WhatsApp Business."
+msgstr "WhatsApp Business-profiel (Platform::SMB_ANDROID met web_info, QR-type 1). Gebruik dit wanneer uw hoofdtelefoon WhatsApp Business gebruikt."

@@ -4344,3 +4344,468 @@ msgstr "Enregistrer l'autocollant (PNG)"
 msgid "Save sticker (WebP)"
 msgstr "Enregistrer l'autocollant (WebP)"
 
+msgid "GB — Privacy & discretion"
+msgstr "GB — Confidentialité et discrétion"
+
+msgid "Ghost mode"
+msgstr "Mode fantôme"
+
+msgid "Freezes last seen, enables passive receipts (1 local tick), hides typing, pauses auto-replies, and blocks read, audio, status, and call receipts."
+msgstr "Gèle la dernière connexion, active les reçus passifs (1 coche locale), masque la saisie, met en pause les réponses auto et bloque les reçus de lecture, audio, statut et appel."
+
+msgid "Sync account privacy in Ghost mode"
+msgstr "Synchroniser la confidentialité du compte en mode fantôme"
+
+msgid "Applies on WhatsApp servers: Last seen = Nobody (keeping exceptions), Online = Same as last seen, and Read receipts = Off, preventing Online, Last seen, blue tick, and Status view leaks from your linked phone. Restores previous values when disabled."
+msgstr "Applique sur WhatsApp : Vu à = Personne (exceptions conservées), En ligne = Identique à Vu à et Confirmations de lecture = Désactivées, évitant les fuites depuis le téléphone. Restaure à la désactivation."
+
+msgid "Freeze last seen"
+msgstr "Geler la dernière connexion"
+
+msgid "Prevents ZapFast from announcing online presence while the app is open."
+msgstr "Empêche ZapFast d'annoncer votre présence en ligne tant que l'application est ouverte."
+
+msgid "Hide 2nd tick (1 tick)"
+msgstr "Masquer la 2e coche (1 coche)"
+
+msgid "ZapFast Plus sends only passive receipts (inactive) and blocks all local leaks (typing, read, played audio, status, and call receipts). Your linked primary phone still confirms delivery while online."
+msgstr "ZapFast Plus envoie uniquement des reçus passifs (inactive) et bloque les fuites locales (saisie, lecture, audio, statut et appels). Le téléphone principal lié confirme toujours la livraison s'il est en ligne."
+
+msgid "Read receipts only after replying"
+msgstr "Confirmations de lecture après réponse uniquement"
+
+msgid "Holds blue ticks when opening a chat and only sends the receipt once you reply in that conversation."
+msgstr "Retient les coches bleues à l'ouverture d'une discussion et n'envoie le reçu qu'après votre réponse."
+
+msgid "Anti-delete messages"
+msgstr "Anti-suppression des messages"
+
+msgid "Keeps the original content locally when the sender deletes a message for everyone, showing a notice in the bubble."
+msgstr "Conserve localement le contenu d'origine lorsqu'un message est supprimé pour tous, avec une mention dans la bulle."
+
+msgid "Anti-delete statuses"
+msgstr "Anti-suppression des statuts"
+
+msgid "Keeps captured statuses saved locally even when the contact deletes them later."
+msgstr "Conserve localement les statuts capturés même si le contact les supprime ensuite."
+
+msgid "View and preserve view-once media"
+msgstr "Voir et conserver les médias à vue unique"
+
+msgid "Decrypts and saves view-once photos, videos, and audio locally when media keys arrive, allowing unlimited replay and saving without sending an open receipt."
+msgstr "Déchiffre et enregistre localement les photos, vidéos et audios à vue unique dès réception des clés, permettant de les revoir et enregistrer sans reçu."
+
+msgid "Hide preview until clicked (view-once)"
+msgstr "Masquer l'aperçu jusqu'au clic (vue unique)"
+
+msgid "Shows preserved view-once media as a discreet card until you click to reveal it, with an option to hide it again."
+msgstr "Affiche le média à vue unique sous forme de carte discrète jusqu'au clic, avec une option pour le masquer à nouveau."
+
+msgid "View-once compatible pairing (mobile mode)"
+msgstr "Appairage compatible vue unique (mode mobile)"
+
+msgid "Sets a mobile profile (Android, iOS, or Business) during registration so WhatsApp delivers live view-once media keys. Requires unlinking and scanning the QR code again."
+msgstr "Définit un profil mobile (Android, iOS ou Business) lors de l'enregistrement pour recevoir les clés de vue unique en direct. Nécessite de dissocier et rescanner le QR."
+
+msgid "Unlink to re-pair…"
+msgstr "Dissocier pour réappairer…"
+
+msgid "Pairing profile (view-once)"
+msgstr "Profil d'appairage (vue unique)"
+
+msgid "Choose the registration profile used when generating a new QR code. Changing it after pairing requires unlinking and re-pairing."
+msgstr "Choisissez le profil utilisé lors de la génération d'un nouveau QR code. Le modifier ensuite nécessite de dissocier et réappairer."
+
+msgid "View statuses anonymously"
+msgstr "Voir les statuts anonymement"
+
+msgid "Does not send a view receipt when opening statuses in ZapFast's viewer."
+msgstr "N'envoie pas de confirmation de vue lors de l'ouverture des statuts dans la visionneuse ZapFast."
+
+msgid "Screen privacy mode"
+msgstr "Mode confidentialité d'écran"
+
+msgid "Hides names, avatars, and previews in the chat list, revealing them only on hover (Ctrl+Shift+B)."
+msgstr "Masque noms, avatars et aperçus dans la liste des discussions, affichés uniquement au survol (Ctrl+Shift+B)."
+
+msgid "Also blur message text in privacy mode"
+msgstr "Flouter aussi le texte des bulles en mode confidentialité"
+
+msgid "Keeps message contents blurred until you hover over the bubble."
+msgstr "Garde le contenu des messages flouté jusqu'au survol de la bulle."
+
+msgid "Locked chats code active"
+msgstr "Code des discussions verrouillées actif"
+
+msgid "Set in Chats > Locked chats code"
+msgstr "Configurer dans Discussions > Code des discussions verrouillées"
+
+msgid "Locked chats & auto-lock"
+msgstr "Discussions verrouillées et verrouillage auto"
+
+msgid "{status} • Inactivity lock: {timeout} (includes 1, 5, 15, 30, and 60 min)."
+msgstr "{status} • Verrouillage d'inactivité : {timeout} (inclut 1, 5, 15, 30 et 60 min)."
+
+msgid "Lock now"
+msgstr "Verrouiller maintenant"
+
+msgid "Set a password in Privacy > App lock to lock the app."
+msgstr "Définissez un mot de passe dans Confidentialité > Verrouillage de l'app."
+
+msgid "GB — Messaging & productivity"
+msgstr "GB — Messagerie et productivité"
+
+msgid "Quick message to unsaved number"
+msgstr "Message rapide vers un numéro non enregistré"
+
+msgid "Enter country + area + number (e.g. 5511999998888) and an optional message."
+msgstr "Saisissez indicatif + numéro (ex. : 5511999998888) et un message facultatif."
+
+msgid "Optional message…"
+msgstr "Message facultatif…"
+
+msgid "Open / Send"
+msgstr "Ouvrir / Envoyer"
+
+msgid "Broadcast & bulk send"
+msgstr "Diffusion et envoi groupé"
+
+msgid "Select multiple chats at once and send the same message to all of them."
+msgstr "Sélectionnez plusieurs discussions et envoyez le même message à toutes."
+
+msgid "Open broadcast…"
+msgstr "Ouvrir la diffusion…"
+
+msgid "Built-in message translator"
+msgstr "Traducteur de messages intégré"
+
+msgid "Adds a \"Translate\" button to each message menu and displays the translation inside the bubble."
+msgstr "Ajoute un bouton \"Traduire\" au menu de chaque message et affiche la traduction dans la bulle."
+
+msgid "Translation target language"
+msgstr "Langue cible de traduction"
+
+msgid "Language used by the built-in translator."
+msgstr "Langue utilisée par le traducteur intégré."
+
+msgid "Confirm before sending sticker"
+msgstr "Confirmer avant d'envoyer un autocollant"
+
+msgid "Asks for confirmation before sending stickers to prevent accidental sends."
+msgstr "Demande confirmation avant d'envoyer des autocollants pour éviter les envois accidentels."
+
+msgid "Confirm before sending voice note"
+msgstr "Confirmer avant d'envoyer un message vocal"
+
+msgid "Asks for confirmation after recording a voice note before sending."
+msgstr "Demande confirmation après l'enregistrement vocal avant l'envoi."
+
+msgid "Hide call buttons in header"
+msgstr "Masquer les boutons d'appel dans l'en-tête"
+
+msgid "Hides the voice and video call icons at the top of the chat."
+msgstr "Masque les icônes d'appel vocal et vidéo en haut de la discussion."
+
+msgid "Confirm before starting call"
+msgstr "Confirmer avant de lancer un appel"
+
+msgid "Shows a confirmation prompt before placing a voice or video call."
+msgstr "Affiche une confirmation avant de passer un appel vocal ou vidéo."
+
+msgid "Quick replies"
+msgstr "Réponses rapides"
+
+msgid "Quick reply templates (/shortcut)"
+msgstr "Modèles de réponses rapides (/raccourci)"
+
+msgid "Type the shortcut followed by a space or send it directly in chat to expand automatically."
+msgstr "Tapez le raccourci suivi d'un espace ou envoyez-le directement dans le chat pour le développer."
+
+msgid "Quick reply text…"
+msgstr "Texte de réponse rapide…"
+
+msgid "Keyword or schedule auto-reply"
+msgstr "Réponse automatique par mot-clé ou horaire"
+
+msgid "Automatically replies to incoming messages matching the rules below (5-minute cooldown per chat)."
+msgstr "Répond automatiquement aux messages entrants correspondant aux règles (délai de 5 min par discussion)."
+
+msgid "Auto-reply rules"
+msgstr "Règles de réponse automatique"
+
+msgid "(any text)"
+msgstr "(tout texte)"
+
+msgid "groups+private"
+msgstr "groupes+privé"
+
+msgid "private"
+msgstr "privé"
+
+msgid "Keyword (empty = all)"
+msgstr "Mot-clé (vide = tout)"
+
+msgid "Auto-reply text…"
+msgstr "Texte de réponse automatique…"
+
+msgid "Hours:"
+msgstr "Heures :"
+
+msgid "to"
+msgstr "à"
+
+msgid "Include groups"
+msgstr "Inclure les groupes"
+
+msgid "Add rule"
+msgstr "Ajouter une règle"
+
+msgid "Scheduled messages"
+msgstr "Messages planifiés"
+
+msgid "Sent automatically at the scheduled time while ZapFast is open (also available in the chat menu)."
+msgstr "Envoyés automatiquement à l'heure prévue tant que ZapFast est ouvert (aussi dans le menu du chat)."
+
+msgid "No scheduled messages."
+msgstr "Aucun message planifié."
+
+msgid "Schedule in open chat…"
+msgstr "Planifier dans le chat ouvert…"
+
+msgid "Message reminders"
+msgstr "Rappels de messages"
+
+msgid "Right-click any message to create a reminder (15 min, 1 hour, or tomorrow)."
+msgstr "Faites un clic droit sur un message pour créer un rappel (15 min, 1 heure ou demain)."
+
+msgid "No pending reminders."
+msgstr "Aucun rappel en attente."
+
+msgid "GB — Media, audio & status"
+msgstr "GB — Médias, audio et statuts"
+
+msgid "Captured statuses (download & anonymous mode)"
+msgstr "Statuts capturés (téléchargement et mode anonyme)"
+
+msgid "{count} status(es) saved locally. View anonymously and download photos/videos in one click."
+msgstr "{count} statut(s) enregistré(s) localement. Consultez anonymement et téléchargez en un clic."
+
+msgid "Open statuses…"
+msgstr "Ouvrir les statuts…"
+
+msgid "Bulk chat media download"
+msgstr "Téléchargement groupé des médias"
+
+msgid "Downloads and exports all media from the currently open chat to your Downloads folder."
+msgstr "Télécharge et exporte tous les médias de la discussion ouverte vers Téléchargements."
+
+msgid "Download chat media"
+msgstr "Télécharger les médias"
+
+msgid "Default voice playback speed"
+msgstr "Vitesse vocale par défaut"
+
+msgid "Choose the default speed (1x to 2.5x)."
+msgstr "Choisissez la vitesse par défaut (1x à 2,5x)."
+
+msgid "Cycle all speeds on voice button"
+msgstr "Parcourir toutes les vitesses sur le bouton vocal"
+
+msgid "Clicking the speed button (1x) cycles through 1x, 1.25x, 1.5x, 1.75x, 2x, and 2.5x."
+msgstr "Cliquer sur le bouton de vitesse (1x) fait défiler 1x, 1.25x, 1.5x, 1.75x, 2x et 2.5x."
+
+msgid "Save stickers as PNG / WebP"
+msgstr "Enregistrer les autocollants en PNG / WebP"
+
+msgid "Available in any sticker's context menu in chat (Save sticker PNG or WebP)."
+msgstr "Disponible dans le menu contextuel de tout autocollant dans le chat (PNG ou WebP)."
+
+msgid "Active in chat"
+msgstr "Actif dans le chat"
+
+msgid "High quality (JPEG 98) when converting images"
+msgstr "Haute qualité (JPEG 98) lors de la conversion"
+
+msgid "Uses JPEG quality 98 when converting PNG/WebP and pasted images; original JPEGs are sent without recompression."
+msgstr "Utilise la qualité JPEG 98 pour convertir PNG/WebP et images collées ; les JPEG d'origine sont envoyés sans recompression."
+
+msgid "GB — Interface & organization"
+msgstr "GB — Interface et organisation"
+
+msgid "Separate top tabs (GB style)"
+msgstr "Onglets supérieurs séparés (style GB)"
+
+msgid "Shows a tab bar with unread counters for Chats, Unread, Groups, and Favorites."
+msgstr "Affiche une barre d'onglets avec compteurs pour Discussions, Non lues, Groupes et Favoris."
+
+msgid "Pin more than 3 chats to top"
+msgstr "Épingler plus de 3 discussions en haut"
+
+msgid "Pins extra chats locally beyond WhatsApp's 3-pin limit ({count} pinned locally)."
+msgstr "Épingle des discussions supplémentaires localement au-delà de la limite de 3 ({count} épinglée(s))."
+
+msgid "Contact online alerts"
+msgstr "Alertes de connexion des contacts"
+
+msgid "Sends a native notification when a watched contact comes online (also configurable from the chat menu or contact info)."
+msgstr "Envoie une notification native lorsqu'un contact surveillé passe en ligne (configurable aussi dans le menu du chat)."
+
+msgid "No watched contacts yet."
+msgstr "Aucun contact surveillé pour l'instant."
+
+msgid "Stop watching open chat"
+msgstr "Ne plus surveiller ce chat"
+
+msgid "Watch open chat online"
+msgstr "Surveiller la présence de ce chat"
+
+msgid "Bubble corner radius"
+msgstr "Arrondi des bulles"
+
+msgid "Adjust bubble corner rounding (0 = theme default, up to 24 px)."
+msgstr "Ajustez l'arrondi des bulles (0 = thème par défaut, jusqu'à 24 px)."
+
+msgid "Message text size"
+msgstr "Taille du texte des messages"
+
+msgid "Dedicated scale for text inside message bubbles (80% to 150%)."
+msgstr "Échelle dédiée pour le texte dans les bulles (80 % à 150 %)."
+
+msgid "Use monospace font in messages"
+msgstr "Utiliser une police monospace dans les messages"
+
+msgid "Applies monospace typography to message bodies."
+msgstr "Applique une typographie à chasse fixe au corps des messages."
+
+msgid "Per-chat wallpaper"
+msgstr "Fond d'écran par discussion"
+
+msgid "{count} chat(s) with a custom wallpaper. Also accessible from the \"More\" menu at the top of each chat."
+msgstr "{count} discussion(s) avec fond personnalisé. Accessible aussi depuis le menu \"Plus\" en haut de chaque chat."
+
+msgid "Customize open chat…"
+msgstr "Personnaliser le chat ouvert…"
+
+msgid "Reminder ({name}): {preview}"
+msgstr "Rappel ({name}) : {preview}"
+
+msgid "Go to message"
+msgstr "Aller au message"
+
+msgid "Send sticker?"
+msgstr "Envoyer l'autocollant ?"
+
+msgid "Sticker send confirmation is enabled in GB settings."
+msgstr "La confirmation d'envoi d'autocollant est activée dans les paramètres GB."
+
+msgid "Send voice note?"
+msgstr "Envoyer le message vocal ?"
+
+msgid "Voice note send confirmation is enabled in GB settings."
+msgstr "La confirmation d'envoi vocal est activée dans les paramètres GB."
+
+msgid "Send voice note"
+msgstr "Envoyer le vocal"
+
+msgid "Discard"
+msgstr "Supprimer"
+
+msgid "Start video call?"
+msgstr "Démarrer l'appel vidéo ?"
+
+msgid "Start voice call?"
+msgstr "Démarrer l'appel vocal ?"
+
+msgid "Do you really want to call {name}?"
+msgstr "Voulez-vous vraiment appeler {name} ?"
+
+msgid "Call"
+msgstr "Appeler"
+
+msgid "Copy message excerpt"
+msgstr "Copier un extrait du message"
+
+msgid "Select the exact part you want and copy with Ctrl+C."
+msgstr "Sélectionnez exactement la partie voulue et copiez avec Ctrl+C."
+
+msgid "Copy all"
+msgstr "Tout copier"
+
+msgid "• Anonymous viewing active"
+msgstr "• Mode anonyme actif"
+
+msgid "New statuses received while ZapFast is connected appear here automatically."
+msgstr "Les nouveaux statuts reçus tant que ZapFast est connecté apparaissent ici automatiquement."
+
+msgid "No statuses received yet in this session."
+msgstr "Aucun statut reçu durant cette session."
+
+msgid "Text"
+msgstr "Texte"
+
+msgid "• Deleted by sender (preserved)"
+msgstr "• Supprimé par l'expéditeur (conservé)"
+
+msgid "View"
+msgstr "Voir"
+
+msgid "Download status"
+msgstr "Télécharger le statut"
+
+msgid "Open video"
+msgstr "Ouvrir la vidéo"
+
+msgid "Broadcast / Bulk send"
+msgstr "Diffusion / Envoi groupé"
+
+msgid "Choose the target chats and write your message once."
+msgstr "Choisissez les discussions cibles et rédigez votre message une seule fois."
+
+msgid "Filter chats…"
+msgstr "Filtrer les discussions…"
+
+msgid "Type the message to broadcast…"
+msgstr "Tapez le message à diffuser…"
+
+msgid "Send to {count}"
+msgstr "Envoyer à {count}"
+
+msgid "Clear selection"
+msgstr "Effacer la sélection"
+
+msgid "Schedule message for {name}"
+msgstr "Planifier un message pour {name}"
+
+msgid "Message to send…"
+msgstr "Message à envoyer…"
+
+msgid "Send in:"
+msgstr "Envoyer dans :"
+
+msgid "Schedule"
+msgstr "Planifier"
+
+msgid "Wallpaper: {name}"
+msgstr "Fond d'écran : {name}"
+
+msgid "Reset to default"
+msgstr "Rétablir par défaut"
+
+msgid "Current image: {path}"
+msgstr "Image actuelle : {path}"
+
+msgid "Or choose a color:"
+msgstr "Ou choisissez une couleur :"
+
+
+msgid "Android 13 Baileys profile (Platform::ANDROID without web_info, passive_login=true, QR type 9). Recommended for personal WhatsApp."
+msgstr "Profil Baileys Android 13 (Platform::ANDROID sans web_info, passive_login=true, QR type 9). Recommandé pour WhatsApp personnel."
+
+msgid "Android + Chrome hybrid profile (Platform::ANDROID with web_info, passive_login=true, QR type 1). Alternative for personal WhatsApp."
+msgstr "Profil hybride Android + Chrome (Platform::ANDROID avec web_info, passive_login=true, QR type 1). Alternative pour WhatsApp personnel."
+
+msgid "iOS + Chrome hybrid profile (Platform::IOS with web_info, passive_login=true, QR type 1). Alternative for personal accounts on iPhone."
+msgstr "Profil hybride iOS + Chrome (Platform::IOS avec web_info, passive_login=true, QR type 1). Alternative pour les comptes personnels sur iPhone."
+
+msgid "WhatsApp Business profile (Platform::SMB_ANDROID with web_info, QR type 1). Use when your primary phone runs WhatsApp Business."
+msgstr "Profil WhatsApp Business (Platform::SMB_ANDROID avec web_info, QR type 1). À utiliser lorsque votre téléphone principal exécute WhatsApp Business."
