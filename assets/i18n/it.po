@@ -4830,3 +4830,9 @@ msgstr "Anteprima in tempo reale"
 
 msgid "Pack name (default: ZapFast Plus)"
 msgstr "Nome del pacchetto (predefinito: ZapFast Plus)"
+
+msgid "Pack name"
+msgstr "Nome del pacchetto"
+
+msgid "Pack: {name}"
+msgstr "Pacchetto: {name}"

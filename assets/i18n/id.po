@@ -4824,3 +4824,9 @@ msgstr "Pratinjau langsung"
 
 msgid "Pack name (default: ZapFast Plus)"
 msgstr "Nama paket (bawaan: ZapFast Plus)"
+
+msgid "Pack name"
+msgstr "Nama paket"
+
+msgid "Pack: {name}"
+msgstr "Paket: {name}"

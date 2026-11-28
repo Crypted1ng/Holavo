@@ -4720,3 +4720,9 @@ msgstr "实时预览"
 
 msgid "Pack name (default: ZapFast Plus)"
 msgstr "贴纸包名称（默认：ZapFast Plus）"
+
+msgid "Pack name"
+msgstr "贴纸包名称"
+
+msgid "Pack: {name}"
+msgstr "贴纸包：{name}"

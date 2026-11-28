@@ -4751,3 +4751,9 @@ msgstr "Live-voorbeeld"
 
 msgid "Pack name (default: ZapFast Plus)"
 msgstr "Pakketnaam (standaard: ZapFast Plus)"
+
+msgid "Pack name"
+msgstr "Pakketnaam"
+
+msgid "Pack: {name}"
+msgstr "Pakket: {name}"

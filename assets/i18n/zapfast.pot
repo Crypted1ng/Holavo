@@ -4577,3 +4577,9 @@ msgstr ""
 
 msgid "Pack name (default: ZapFast Plus)"
 msgstr ""
+
+msgid "Pack name"
+msgstr ""
+
+msgid "Pack: {name}"
+msgstr ""

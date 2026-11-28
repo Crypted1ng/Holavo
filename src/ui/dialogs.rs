@@ -1530,6 +1530,12 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                 });
             }
         });
+        theme::text(
+            ui,
+            gettext(locale, "Pack: {name}").replace("{name}", &created.pack_name),
+            theme::regular(12.0),
+            palette.dim,
+        );
         if created.added_to_whatsapp {
             theme::text(
                 ui,
@@ -1592,7 +1598,12 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
 
-    // Stage 2: interactive crop, video trim, real-time live preview, transparency, emojis, and create button.
+    // Stage 2: interactive crop, video trim, real-time live preview, transparency, pack name, emojis, and create button.
+    let view_height = if draft.kind == StickerSourceKind::Video {
+        220.0
+    } else {
+        MAKER_VIEW
+    };
     let live_webp = if draft.live_preview_active {
         draft.live_preview_webp.clone()
     } else {
@@ -1600,7 +1611,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
     };
     if let Some(webp_path) = live_webp {
         let (area, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), MAKER_VIEW), Sense::click());
+            ui.allocate_exact_size(vec2(ui.available_width(), view_height), Sense::click());
         if ui.is_rect_visible(area) {
             ui.painter()
                 .rect_filled(area, CornerRadius::same(theme::RADIUS), palette.surface);
@@ -1610,7 +1621,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                 Stroke::new(1.0, palette.accent.gamma_multiply(0.7)),
                 egui::StrokeKind::Inside,
             );
-            let side_px = (MAKER_VIEW - 20.0).min(area.width() - 20.0).max(120.0);
+            let side_px = (view_height - 16.0).min(area.width() - 20.0).max(120.0);
             let preview_rect = egui::Rect::from_center_size(area.center(), vec2(side_px, side_px));
             let audio_sync = draft.live_preview_audio.as_ref().and_then(|_| {
                 let status = app.player.status("sticker-maker-live");
@@ -1651,7 +1662,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
         }
     } else {
         let (area, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), MAKER_VIEW), Sense::drag());
+            ui.allocate_exact_size(vec2(ui.available_width(), view_height), Sense::drag());
         let scale = (area.width() / draft.width.max(1) as f32)
             .min(area.height() / draft.height.max(1) as f32);
         let picture = egui::Rect::from_center_size(
@@ -1868,28 +1879,39 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
         });
     }
 
-    Frame::new()
-        .fill(palette.surface)
-        .corner_radius(CornerRadius::same(theme::RADIUS))
-        .inner_margin(Margin::symmetric(10, 6))
-        .show(ui, |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut draft.pack_name)
-                    .id(egui::Id::new("sticker-maker-pack-name"))
-                    .hint_text(
-                        egui::RichText::new(gettext(
-                            locale,
-                            "Pack name (default: ZapFast Plus)",
-                        ))
-                        .color(palette.dim)
-                        .font(theme::regular(13.0)),
-                    )
-                    .font(theme::regular(13.0))
-                    .text_color(palette.text)
-                    .frame(Frame::NONE)
-                    .desired_width(f32::INFINITY),
-            );
-        });
+    ui.horizontal(|ui| {
+        theme::text(
+            ui,
+            gettext(locale, "Pack name"),
+            theme::medium(12.5),
+            palette.secondary,
+        );
+        Frame::new()
+            .fill(palette.surface)
+            .corner_radius(CornerRadius::same(theme::RADIUS))
+            .inner_margin(Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                let resp = ui.add(
+                    egui::TextEdit::singleline(&mut draft.pack_name)
+                        .id(egui::Id::new("sticker-maker-pack-name"))
+                        .hint_text(
+                            egui::RichText::new(gettext(
+                                locale,
+                                "Pack name (default: ZapFast Plus)",
+                            ))
+                            .color(palette.dim)
+                            .font(theme::regular(13.0)),
+                        )
+                        .font(theme::regular(13.0))
+                        .text_color(palette.text)
+                        .frame(Frame::NONE)
+                        .desired_width(f32::INFINITY),
+                );
+                if resp.changed() {
+                    app.last_sticker_pack_name = draft.pack_name.clone();
+                }
+            });
+    });
 
     Frame::new()
         .fill(palette.surface)

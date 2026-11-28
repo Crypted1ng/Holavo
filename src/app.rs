@@ -712,6 +712,8 @@ pub struct App {
     pub sticker_emojis: std::collections::HashMap<PathBuf, Vec<String>>,
     /// Text in the "New pack" field.
     pub sticker_pack_name: String,
+    /// Last custom pack name typed in the sticker maker, remembered across files.
+    pub last_sticker_pack_name: String,
     /// The picture being made into a sticker.
     pub sticker_draft: Option<crate::model::StickerDraft>,
     /// The staged picture being cropped, while the cropper is open.
@@ -1701,6 +1703,7 @@ impl App {
             sticker_search: String::new(),
             sticker_emojis: std::collections::HashMap::new(),
             sticker_pack_name: String::new(),
+            last_sticker_pack_name: String::new(),
             sticker_pack_created: None,
             sticker_preview: None,
             sticker_preview_pending: false,
@@ -4901,7 +4904,7 @@ impl App {
                     transparent,
                     crop: crate::model::StickerCrop::centered(width, height),
                     keep_transparent: transparent,
-                    pack_name: String::new(),
+                    pack_name: self.last_sticker_pack_name.clone(),
                     emojis: String::new(),
                     converting: false,
                     error: None,
@@ -4942,7 +4945,7 @@ impl App {
                             inspected.height,
                         ),
                         keep_transparent: inspected.transparent,
-                        pack_name: String::new(),
+                        pack_name: self.last_sticker_pack_name.clone(),
                         emojis: String::new(),
                         converting: false,
                         error: None,
@@ -4975,11 +4978,20 @@ impl App {
                         draft.error = None;
                         draft.live_preview_active = false;
                         draft.live_preview_loading = false;
+                        let effective_pack = {
+                            let trimmed = draft.pack_name.trim();
+                            if trimmed.is_empty() {
+                                "ZapFast Plus".to_owned()
+                            } else {
+                                trimmed.to_owned()
+                            }
+                        };
                         draft.created = Some(crate::model::CreatedSticker {
                             path,
                             animated,
                             bytes,
                             audio_path,
+                            pack_name: effective_pack,
                             added_to_whatsapp: false,
                         });
                     }
@@ -9665,6 +9677,9 @@ impl App {
                     }
                 });
                 if let Some(cmd) = cmd {
+                    if let Some(draft) = self.sticker_draft.as_ref() {
+                        self.last_sticker_pack_name = draft.pack_name.clone();
+                    }
                     self.backend.send(cmd);
                 }
             }

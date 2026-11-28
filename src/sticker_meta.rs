@@ -32,6 +32,12 @@ pub struct StickerInfo {
         skip_serializing_if = "String::is_empty"
     )]
     pub publisher: String,
+    #[serde(
+        rename = "sound-sha256",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sound_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub emojis: Vec<String>,
 }
@@ -137,20 +143,21 @@ fn tiff_entry(tiff: &[u8], tag: u16) -> Option<&[u8]> {
     None
 }
 
-/// A little-endian TIFF block with the sticker JSON as its only entry, laid
-/// out the way WhatsApp's own stickers are.
+/// A standard big-endian TIFF 6.0 block with the sticker JSON as its only entry,
+/// matching WhatsApp mobile's own sticker EXIF layout (`MM`, tag `0x5741` `WA`,
+/// offset `26`, 4-byte zero next-IFD terminator).
 fn tiff_block(json: &[u8]) -> Vec<u8> {
-    let mut tiff = Vec::with_capacity(22 + json.len());
-    tiff.extend_from_slice(b"II*\0");
-    tiff.extend_from_slice(&8u32.to_le_bytes());
-    tiff.extend_from_slice(&1u16.to_le_bytes());
-    tiff.extend_from_slice(&STICKER_TAG.to_le_bytes());
+    let mut tiff = Vec::with_capacity(26 + json.len());
+    tiff.extend_from_slice(b"MM\0*");
+    tiff.extend_from_slice(&8u32.to_be_bytes());
+    tiff.extend_from_slice(&1u16.to_be_bytes());
+    tiff.extend_from_slice(&STICKER_TAG.to_be_bytes());
     // Type 7 is UNDEFINED: raw bytes.
-    tiff.extend_from_slice(&7u16.to_le_bytes());
-    tiff.extend_from_slice(&(json.len() as u32).to_le_bytes());
-    // WhatsApp's own stickers put the JSON right after the entry, at 22,
-    // without the next-directory pointer.
-    tiff.extend_from_slice(&22u32.to_le_bytes());
+    tiff.extend_from_slice(&7u16.to_be_bytes());
+    tiff.extend_from_slice(&(json.len() as u32).to_be_bytes());
+    // Standard IFD: 8-byte header + 2-byte count + 12-byte entry + 4-byte next IFD (0) = 26.
+    tiff.extend_from_slice(&26u32.to_be_bytes());
+    tiff.extend_from_slice(&0u32.to_be_bytes());
     tiff.extend_from_slice(json);
     tiff
 }
@@ -259,6 +266,7 @@ mod tests {
             pack_id: "zapfast.test".into(),
             pack_name: "Ducks".into(),
             publisher: String::new(),
+            sound_sha256: None,
             emojis: vec!["🦆".into(), "😂".into()],
         }
     }

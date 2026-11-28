@@ -4848,3 +4848,9 @@ msgstr "Aperçu en direct"
 
 msgid "Pack name (default: ZapFast Plus)"
 msgstr "Nom du pack (par défaut : ZapFast Plus)"
+
+msgid "Pack name"
+msgstr "Nom du pack"
+
+msgid "Pack: {name}"
+msgstr "Pack : {name}"

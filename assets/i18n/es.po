@@ -4829,3 +4829,9 @@ msgstr "Vista previa en vivo"
 
 msgid "Pack name (default: ZapFast Plus)"
 msgstr "Nombre del paquete (predeterminado: ZapFast Plus)"
+
+msgid "Pack name"
+msgstr "Nombre del paquete"
+
+msgid "Pack: {name}"
+msgstr "Paquete: {name}"

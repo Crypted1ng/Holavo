@@ -2509,6 +2509,8 @@ pub struct CreatedSticker {
     pub bytes: usize,
     /// Optional companion OGG/Opus audio file when created as an audio sticker.
     pub audio_path: Option<PathBuf>,
+    /// Pack name embedded into the sticker's EXIF metadata.
+    pub pack_name: String,
     pub added_to_whatsapp: bool,
 }
 

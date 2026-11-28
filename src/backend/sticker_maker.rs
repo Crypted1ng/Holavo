@@ -46,8 +46,11 @@ pub fn ogg_opus_duration_secs(bytes: &[u8]) -> u32 {
 pub const SIDE: u32 = 512;
 /// WhatsApp rejects still stickers larger than this.
 const LIMIT: usize = 100 * 1024;
-/// WhatsApp rejects animated stickers larger than this.
+/// WhatsApp rejects animated stickers larger than 500 KB (512,000 bytes).
 const ANIMATED_LIMIT: usize = 500 * 1024;
+/// Target WebP payload size before appending WhatsApp EXIF metadata so the
+/// final `.webp` strictly stays under 500 KB on mobile clients.
+const ANIMATED_PAYLOAD_BUDGET: usize = 485 * 1024;
 /// Maximum animated sticker duration in milliseconds.
 const MAX_ANIMATED_MS: u64 = 6_000;
 
@@ -251,7 +254,7 @@ pub fn make_with_pack(
         .to_rgba8();
     let sticker = crop_and_scale(&picture, crop, transparent);
     let webp = encode(&sticker)?;
-    Ok(attach_metadata(&webp, pack_name, emojis))
+    Ok(attach_metadata(&webp, pack_name, emojis, None))
 }
 
 /// Creates a static, animated, or video sticker according to `kind`.
@@ -287,7 +290,7 @@ pub fn make_media(
                 ));
             }
             let webp = encode_animated_frames(&frames, crop, transparent)?;
-            Ok((attach_metadata(&webp, pack_name, emojis), true, None))
+            Ok((attach_metadata(&webp, pack_name, emojis, None), true, None))
         }
         StickerSourceKind::Video => {
             let webp = make_video_sticker(source, crop, trim_start, trim_duration)?;
@@ -296,9 +299,24 @@ pub fn make_media(
             } else {
                 None
             };
-            Ok((attach_metadata(&webp, pack_name, emojis), true, audio))
+            let sound_sha256 = audio.as_deref().map(audio_sha256_b64);
+            let final_webp = attach_metadata(&webp, pack_name, emojis, sound_sha256);
+            if final_webp.len() > ANIMATED_LIMIT {
+                return Err(format!(
+                    "Sticker is {} KB (WhatsApp's mobile limit is 500 KB). Reduce duration slightly and try again.",
+                    (final_webp.len() + 1023) / 1024
+                ));
+            }
+            Ok((final_webp, true, audio))
         }
     }
+}
+
+fn audio_sha256_b64(audio: &[u8]) -> String {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(audio);
+    base64::engine::general_purpose::STANDARD.encode(digest)
 }
 
 /// Computes hybrid seek arguments (`fast` before `-i`, `fine` after `-i`) so
@@ -483,19 +501,40 @@ pub fn make_video_preview(
     Ok((webp_path, audio_path))
 }
 
+/// Deterministic WhatsApp-style uppercase UUID pack ID derived from `pack_name`.
 fn pack_id_for_name(pack_name: &str) -> String {
-    if pack_name == "ZapFast Plus" {
-        return "zapfast-plus".to_owned();
-    }
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
+    h.update(b"zapfast-plus-pack:");
     h.update(pack_name.as_bytes());
-    let digest = h.finalize();
-    let short: String = digest[..6].iter().map(|b| format!("{b:02x}")).collect();
-    format!("zapfast-plus-{short}")
+    let d = h.finalize();
+    format!(
+        "{:02X}{:02X}{:02X}{:02X}-{:02X}{:02X}-4{:01X}{:02X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}",
+        d[0],
+        d[1],
+        d[2],
+        d[3],
+        d[4],
+        d[5],
+        d[6] & 0x0f,
+        d[7],
+        (d[8] & 0x3f) | 0x80,
+        d[9],
+        d[10],
+        d[11],
+        d[12],
+        d[13],
+        d[14],
+        d[15],
+    )
 }
 
-fn attach_metadata(webp: &[u8], pack_name: &str, emojis: &[String]) -> Vec<u8> {
+fn attach_metadata(
+    webp: &[u8],
+    pack_name: &str,
+    emojis: &[String],
+    sound_sha256: Option<String>,
+) -> Vec<u8> {
     let trimmed = pack_name.trim();
     let name = if trimmed.is_empty() {
         "ZapFast Plus"
@@ -506,6 +545,7 @@ fn attach_metadata(webp: &[u8], pack_name: &str, emojis: &[String]) -> Vec<u8> {
         pack_id: pack_id_for_name(name),
         pack_name: name.to_owned(),
         publisher: name.to_owned(),
+        sound_sha256,
         emojis: emojis.to_vec(),
     };
     crate::sticker_meta::write(webp, &info).unwrap_or_else(|| webp.to_vec())
@@ -595,18 +635,29 @@ fn encode_animated_frames(
     for (stride, quality) in [
         (1usize, 75.0f32),
         (1, 55.0),
-        (2, 50.0),
-        (2, 35.0),
-        (3, 25.0),
+        (2, 48.0),
+        (2, 32.0),
+        (3, 24.0),
+        (3, 15.0),
+        (4, 14.0),
+        (5, 10.0),
     ] {
         let webp = encode_webp_animation(&prepared, stride, quality)?;
-        if webp.len() <= ANIMATED_LIMIT {
+        if webp.len() <= ANIMATED_PAYLOAD_BUDGET {
             return Ok(webp);
         }
-        smallest = webp;
+        if smallest.is_empty() || webp.len() < smallest.len() {
+            smallest = webp;
+        }
     }
     if smallest.is_empty() {
         return Err("Não foi possível codificar a figurinha animada".to_owned());
+    }
+    if smallest.len() > ANIMATED_PAYLOAD_BUDGET {
+        return Err(format!(
+            "Animated sticker is {} KB (WhatsApp's mobile limit is 500 KB).",
+            (smallest.len() + 1023) / 1024
+        ));
     }
     Ok(smallest)
 }
@@ -676,21 +727,33 @@ fn make_video_sticker(
             crop.y
         );
         let mut smallest = Vec::new();
-        // Keep a stable 30 FPS by adapting quality first; only fall back to 24 FPS
-        // on extreme high-entropy clips that still exceed WhatsApp's 500 KB limit.
-        for (fps, quality) in [
-            (30, 75),
-            (30, 60),
-            (30, 48),
-            (30, 38),
-            (30, 28),
-            (30, 20),
-            (30, 14),
-            (30, 10),
-            (24, 18),
-            (24, 10),
+        // Start at 30 FPS for crisp motion; if a complex/long clip exceeds WhatsApp's
+        // strict 500 KB mobile limit (485 KB budget before EXIF), gracefully adapt
+        // quality and FPS (with light denoise on lower tiers) so mobile never rejects it.
+        for (fps, quality, denoise) in [
+            (30u32, 75u32, false),
+            (30, 55, false),
+            (30, 38, false),
+            (30, 24, false),
+            (30, 14, false),
+            (30, 8, false),
+            (24, 24, false),
+            (24, 12, false),
+            (20, 20, false),
+            (20, 10, false),
+            (15, 22, true),
+            (15, 10, true),
+            (12, 16, true),
+            (12, 6, true),
+            (10, 8, true),
+            (8, 5, true),
+            (6, 4, true),
         ] {
-            let vf = format!("{filter_base},fps={fps}");
+            let vf = if denoise {
+                format!("{filter_base},hqdn3d=2:2:3:3,fps={fps}")
+            } else {
+                format!("{filter_base},fps={fps}")
+            };
             static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let tmp_path = std::env::temp_dir().join(format!(
@@ -734,13 +797,18 @@ fn make_video_sticker(
                 let err = String::from_utf8_lossy(&output.stderr);
                 return Err(format!("Falha ao converter vídeo: {}", err.trim()));
             }
-            if bytes.len() <= ANIMATED_LIMIT {
+            if bytes.len() <= ANIMATED_PAYLOAD_BUDGET {
                 return Ok(bytes);
             }
-            smallest = bytes;
+            if smallest.is_empty() || bytes.len() < smallest.len() {
+                smallest = bytes;
+            }
         }
         if !smallest.is_empty() {
-            return Ok(smallest);
+            return Err(format!(
+                "Sticker is {} KB (WhatsApp's mobile limit is 500 KB). Reduce duration slightly and try again.",
+                (smallest.len() + 1023) / 1024
+            ));
         }
     }
 
@@ -1008,7 +1076,7 @@ mod tests {
             .expect("inspects video with audio");
         assert!(inspected.has_audio);
 
-        let (_webp, animated, audio) = make_media(
+        let (webp, animated, audio) = make_media(
             &mp4_path,
             StickerSourceKind::Video,
             StickerCrop::centered(160, 120),
@@ -1021,9 +1089,14 @@ mod tests {
         )
         .expect("makes audio sticker");
         assert!(animated);
+        assert!(webp.len() <= ANIMATED_LIMIT);
         let audio = audio.expect("audio bytes when include_audio=true");
         assert!(audio.starts_with(b"OggS"));
         assert!(ogg_opus_duration_secs(&audio) >= 1);
+        let meta = crate::sticker_meta::read(&webp).expect("reads audio sticker EXIF");
+        assert_eq!(meta.pack_name, "Audio Pack");
+        assert_eq!(meta.publisher, "Audio Pack");
+        assert_eq!(meta.sound_sha256, Some(audio_sha256_b64(&audio)));
 
         let (_webp2, _animated2, silent) = make_media(
             &mp4_path,
