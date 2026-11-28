@@ -89,6 +89,81 @@ pub fn updater() -> Result<Updater> {
     Ok(Updater::new(CONFIG, ReqwestTransport::new(builder)?))
 }
 
+#[derive(serde::Deserialize)]
+struct GithubLatestRelease {
+    tag_name: String,
+    html_url: String,
+    draft: bool,
+    prerelease: bool,
+    published_at: Option<String>,
+}
+
+fn parse_semver_tuple(raw: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = raw.trim().trim_start_matches('v');
+    let core = trimmed.split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
+/// Returns true when `candidate` is strictly newer than `current` (e.g. `0.23.2` > `0.23.0`).
+pub fn is_newer_version(current: &str, candidate: &str) -> bool {
+    let Some(cur) = parse_semver_tuple(current) else {
+        return false;
+    };
+    let Some(cand) = parse_semver_tuple(candidate) else {
+        return false;
+    };
+    // Ignore pre-release tags when running a stable build unless numeric core is newer.
+    if candidate.trim_start_matches('v').contains('-') && cand == cur {
+        return false;
+    }
+    cand > cur
+}
+
+/// Checks GitHub releases for a version newer than `CONFIG.current_version`.
+///
+/// Falls back to querying the GitHub Releases API directly when `CONFIG.publisher_key`
+/// is `None` (since `fastframe_update::Updater::check` rejects unsigned feeds).
+pub fn check_for_update() -> Result<Option<Release>> {
+    if CONFIG.publisher_key.is_some() {
+        return updater()?.check();
+    }
+    let client = http_client()?;
+    let url = format!(
+        "https://api.github.com/repos/{}/releases/latest",
+        CONFIG.repository
+    );
+    let body = client
+        .get(&url)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .context("Não foi possível consultar a última release no GitHub")?
+        .error_for_status()
+        .context("Falha HTTP ao consultar releases/latest no GitHub")?
+        .text()
+        .context("Falha ao ler resposta de releases/latest do GitHub")?;
+    let latest: GithubLatestRelease =
+        serde_json::from_str(&body).context("JSON inválido em releases/latest")?;
+    if latest.draft || latest.prerelease {
+        return Ok(None);
+    }
+    let clean_version = latest.tag_name.trim().trim_start_matches('v').to_owned();
+    if !is_newer_version(CONFIG.current_version, &clean_version) {
+        return Ok(None);
+    }
+    Ok(Some(Release {
+        version: clean_version,
+        url: latest.html_url,
+        published_at: latest.published_at,
+    }))
+}
+
 /// Reads the Linux distribution name from `/etc/os-release`, if available.
 #[cfg(target_os = "linux")]
 fn linux_distro_name() -> Option<String> {
@@ -649,5 +724,15 @@ mod tests {
             },
         );
         assert_eq!(bin[0], "zapfast-v0.23.0-x86_64-unknown-linux-gnu.tar.gz");
+    }
+
+    #[test]
+    fn compares_release_versions_cleanly() {
+        assert!(is_newer_version("0.23.0", "v0.23.1"));
+        assert!(is_newer_version("0.23.1", "0.24.0"));
+        assert!(is_newer_version("0.23.1", "1.0.0"));
+        assert!(!is_newer_version("0.23.1", "v0.23.1"));
+        assert!(!is_newer_version("0.23.2", "v0.23.1"));
+        assert!(!is_newer_version("0.23.1", "v0.23.1-rc1"));
     }
 }

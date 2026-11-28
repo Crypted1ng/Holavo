@@ -9708,7 +9708,7 @@ impl Worker {
                 let events = self.events.clone();
                 let waker = self.waker.clone();
                 tokio::task::spawn_blocking(move || {
-                    match crate::updates::updater().and_then(|updater| updater.check()) {
+                    match crate::updates::check_for_update() {
                         Ok(Some(release)) => {
                             let _ = events.send(Event::UpdateAvailable {
                                 version: release.version,

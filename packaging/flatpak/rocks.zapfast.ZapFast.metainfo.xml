@@ -37,6 +37,9 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.23.2" date="2026-11-28">
+      <url>https://github.com/lucasapolinarioo/zapfast-plus/releases/tag/v0.23.2</url>
+    </release>
     <release version="0.23.1" date="2026-11-28">
       <url>https://github.com/lucasapolinarioo/zapfast-plus/releases/tag/v0.23.1</url>
     </release>
