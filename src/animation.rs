@@ -16,8 +16,8 @@ use egui::{ColorImage, TextureHandle, TextureOptions};
 
 /// Maximum frame width uploaded to the GPU.
 const MAX_WIDTH: u32 = 320;
-/// Maximum frames kept per animation.
-const MAX_FRAMES: usize = 150;
+/// Maximum frames kept per animation (6s at 30 FPS = 180 frames, with headroom).
+const MAX_FRAMES: usize = 200;
 /// Time an unseen animation remains decoded.
 const IDLE: Duration = Duration::from_secs(20);
 /// A playing animation not drawn within this window has left the viewport.
@@ -30,7 +30,7 @@ const MAX_IMAGE_SIDE: u32 = 4096;
 const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Global texture-frame budget. Least-recently-used animations are removed first.
-const MAX_RESIDENT_FRAMES: usize = 450;
+const MAX_RESIDENT_FRAMES: usize = 600;
 
 static DECODING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -132,7 +132,19 @@ pub enum Frame {
 /// A visible but paused animation returns its first frame without scheduling
 /// another repaint. This keeps animated media idle until playback is wanted.
 pub fn frame(ui: &egui::Ui, path: &Path, rect: egui::Rect, animate: bool) -> Frame {
-    frame_with_cache(ui, path, rect, animate, egui::Id::new("default"))
+    frame_synced(ui, path, rect, animate, None)
+}
+
+/// Returns the current frame, optionally locked to an external playback clock
+/// (such as an audio sticker's audio position) so video and audio stay in sync.
+pub fn frame_synced(
+    ui: &egui::Ui,
+    path: &Path,
+    rect: egui::Rect,
+    animate: bool,
+    sync_position: Option<Duration>,
+) -> Frame {
+    frame_inner(ui, path, rect, animate, egui::Id::new("default"), sync_position)
 }
 
 /// Returns an animation frame from a separate cache.
@@ -143,7 +155,7 @@ pub fn frame_with_cache(
     animate: bool,
     scope: egui::Id,
 ) -> Frame {
-    frame_inner(ui, path, rect, animate, scope)
+    frame_inner(ui, path, rect, animate, scope, None)
 }
 
 fn frame_inner(
@@ -152,6 +164,7 @@ fn frame_inner(
     rect: egui::Rect,
     animate: bool,
     scope: egui::Id,
+    sync_position: Option<Duration>,
 ) -> Frame {
     // ScrollArea still lays out clipped rows. They must neither start decoders
     // nor keep the window repainting while their pixels are off screen.
@@ -284,11 +297,11 @@ fn frame_inner(
                 playing.started = now;
                 playing.animating = true;
             }
-            let elapsed = now.duration_since(playing.started);
+            let elapsed = sync_position.unwrap_or_else(|| now.duration_since(playing.started));
             let mut position =
                 Duration::from_nanos((elapsed.as_nanos() % playing.total.as_nanos()) as u64);
             let mut chosen = 0;
-            let mut until_next = Duration::from_millis(40);
+            let mut until_next = Duration::from_millis(33);
             for (index, (_, delay)) in playing.frames.iter().enumerate() {
                 if position < *delay {
                     chosen = index;
@@ -300,7 +313,12 @@ fn frame_inner(
             if playing.frames.len() > 1 {
                 // The frame shown follows the clock, so a stepped sticker or
                 // GIF skips frames rather than slowing down.
-                crate::motion::request_frame_after(ctx, until_next.max(Duration::from_millis(10)));
+                let next_delay = if sync_position.is_some() {
+                    until_next.clamp(Duration::from_millis(8), Duration::from_millis(16))
+                } else {
+                    until_next.max(Duration::from_millis(10))
+                };
+                crate::motion::request_frame_after(ctx, next_delay);
             }
             Frame::Ready(playing.frames[chosen].0.clone())
         }

@@ -10529,11 +10529,18 @@ fn picture(
                 // Every animated sticker (regular and audio) runs continuously
                 // in the chat while the window is active; audio stickers keep
                 // their sound muted until clicked.
-                match animation::frame(
+                let audio_sync = if has_sticker_audio {
+                    let status = view.player.status(&message.id);
+                    (status.state == crate::audio::State::Playing).then_some(status.position)
+                } else {
+                    None
+                };
+                match animation::frame_synced(
                     ui,
                     path,
                     rect,
                     sticker_should_animate(view.animate, has_sticker_audio, response.hovered()),
+                    audio_sync,
                 ) {
                     animation::Frame::Ready(texture) => {
                         ui.painter().image(

@@ -4812,3 +4812,15 @@ msgstr "Riproduci audio"
 
 msgid "Stop audio"
 msgstr "Ferma audio"
+
+msgid "Generating live preview…"
+msgstr "Generazione anteprima in tempo reale…"
+
+msgid "Replay preview"
+msgstr "Ripeti anteprima"
+
+msgid "Live preview (30 FPS)"
+msgstr "Anteprima in tempo reale (30 FPS)"
+
+msgid "Edit crop"
+msgstr "Modifica ritaglio"

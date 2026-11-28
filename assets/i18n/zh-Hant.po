@@ -4703,3 +4703,15 @@ msgstr "試聽音訊"
 
 msgid "Stop audio"
 msgstr "停止播放"
+
+msgid "Generating live preview…"
+msgstr "正在產生即時預覽…"
+
+msgid "Replay preview"
+msgstr "重播預覽"
+
+msgid "Live preview (30 FPS)"
+msgstr "即時預覽（30 FPS）"
+
+msgid "Edit crop"
+msgstr "編輯裁切"

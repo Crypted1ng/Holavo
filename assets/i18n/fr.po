@@ -4830,3 +4830,15 @@ msgstr "Lire l'audio"
 
 msgid "Stop audio"
 msgstr "Arrêter l'audio"
+
+msgid "Generating live preview…"
+msgstr "Génération de l'aperçu en direct…"
+
+msgid "Replay preview"
+msgstr "Rejouer l'aperçu"
+
+msgid "Live preview (30 FPS)"
+msgstr "Aperçu en direct (30 FPS)"
+
+msgid "Edit crop"
+msgstr "Modifier le recadrage"

@@ -285,7 +285,18 @@ pub fn make_media(
     }
 }
 
-/// Extracts and trims a video's audio track as WhatsApp-compatible OGG/Opus bytes.
+/// Computes hybrid seek arguments (`fast` before `-i`, `fine` after `-i`) so
+/// video and audio streams both start at the exact same millisecond without
+/// keyframe snapping drift, while staying fast on long source videos.
+fn hybrid_seek_args(start: f32) -> (String, String) {
+    let start = start.max(0.0);
+    let fast = (start - 2.0).max(0.0);
+    let fine = (start - fast).max(0.0);
+    (format!("{fast:.3}"), format!("{fine:.3}"))
+}
+
+/// Extracts and trims a video's audio track as WhatsApp-compatible OGG/Opus bytes,
+/// using the exact same hybrid seek offsets as video encoding for tight A/V sync.
 fn extract_video_audio(
     source: &Path,
     trim_start: f32,
@@ -297,23 +308,21 @@ fn extract_video_audio(
                 .to_owned(),
         );
     }
-    let start = trim_start.max(0.0);
+    let (fast, fine) = hybrid_seek_args(trim_start);
     let duration = trim_duration.clamp(0.5, 6.0);
     let output = std::process::Command::new("ffmpeg")
-        .args([
-            "-v",
-            "error",
-            "-ss",
-            &format!("{start:.2}"),
-            "-t",
-            &format!("{duration:.2}"),
-            "-i",
-        ])
+        .args(["-v", "error", "-ss", &fast, "-i"])
         .arg(source)
         .args([
+            "-ss",
+            &fine,
+            "-t",
+            &format!("{duration:.3}"),
             "-vn",
             "-map",
             "0:a:0",
+            "-af",
+            "asetpts=PTS-STARTPTS",
             "-c:a",
             "libopus",
             "-b:a",
@@ -333,6 +342,91 @@ fn extract_video_audio(
         return Err(format!("Failed to extract sticker audio: {}", err.trim()));
     }
     Ok(output.stdout)
+}
+
+/// Builds a fast 30 FPS cropped/trimmed live preview (WebP + optional OGG audio)
+/// so the user can watch and listen to the exact chosen moment before creating the sticker.
+pub fn make_video_preview(
+    source: &Path,
+    crop: StickerCrop,
+    trim_start: f32,
+    trim_duration: f32,
+    include_audio: bool,
+    cache_dir: &Path,
+) -> Result<(PathBuf, Option<PathBuf>), String> {
+    if !ffmpeg_available() {
+        return Err(
+            "ffmpeg is required for real-time video sticker preview.".to_owned(),
+        );
+    }
+    std::fs::create_dir_all(cache_dir).map_err(|error| error.to_string())?;
+    let (fast, fine) = hybrid_seek_args(trim_start);
+    let duration = trim_duration.clamp(0.5, 6.0);
+    let vf = format!(
+        "setpts=PTS-STARTPTS,crop={}:{}:{}:{},scale=320:320:flags=bilinear,fps=30",
+        crop.side.max(1),
+        crop.side.max(1),
+        crop.x,
+        crop.y
+    );
+    let output = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-ss", &fast, "-i"])
+        .arg(source)
+        .args([
+            "-ss",
+            &fine,
+            "-t",
+            &format!("{duration:.3}"),
+            "-vf",
+            &vf,
+            "-vcodec",
+            "libwebp",
+            "-compression_level",
+            "1",
+            "-loop",
+            "0",
+            "-preset",
+            "default",
+            "-an",
+            "-q:v",
+            "55",
+            "-f",
+            "webp",
+            "pipe:1",
+        ])
+        .output()
+        .map_err(|error| format!("Failed to build live preview with ffmpeg: {error}"))?;
+    if !output.status.success() || output.stdout.is_empty() {
+        let err = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("Failed to build live preview: {}", err.trim()));
+    }
+    let key = {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(source.to_string_lossy().as_bytes());
+        h.update(crop.x.to_le_bytes());
+        h.update(crop.y.to_le_bytes());
+        h.update(crop.side.to_le_bytes());
+        h.update(trim_start.to_bits().to_le_bytes());
+        h.update(trim_duration.to_bits().to_le_bytes());
+        h.update([u8::from(include_audio)]);
+        let digest = h.finalize();
+        digest[..8]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    let webp_path = cache_dir.join(format!("live-preview-{key}.webp"));
+    std::fs::write(&webp_path, &output.stdout).map_err(|error| error.to_string())?;
+    let audio_path = if include_audio {
+        let audio = extract_video_audio(source, trim_start, trim_duration)?;
+        let path = cache_dir.join(format!("live-preview-{key}.audio.ogg"));
+        std::fs::write(&path, &audio).map_err(|error| error.to_string())?;
+        Some(path)
+    } else {
+        None
+    };
+    Ok((webp_path, audio_path))
 }
 
 fn attach_metadata(webp: &[u8], emojis: &[String]) -> Vec<u8> {
@@ -501,27 +595,53 @@ fn make_video_sticker(
     let duration = trim_duration.clamp(0.5, 6.0);
 
     if ffmpeg_available() {
+        let (fast, fine) = hybrid_seek_args(start);
         let filter_base = format!(
-            "crop={}:{}:{}:{},scale={SIDE}:{SIDE}:flags=lanczos",
+            "setpts=PTS-STARTPTS,crop={}:{}:{}:{},scale={SIDE}:{SIDE}:flags=lanczos",
             crop.side.max(1),
             crop.side.max(1),
             crop.x,
             crop.y
         );
         let mut smallest = Vec::new();
-        for (fps, quality) in [(15, 75), (12, 60), (10, 45), (8, 35), (6, 25)] {
+        // Keep a stable 30 FPS by adapting quality first; only fall back to 24 FPS
+        // on extreme high-entropy clips that still exceed WhatsApp's 500 KB limit.
+        for (fps, quality) in [
+            (30, 75),
+            (30, 60),
+            (30, 48),
+            (30, 38),
+            (30, 28),
+            (30, 20),
+            (30, 14),
+            (30, 10),
+            (24, 18),
+            (24, 10),
+        ] {
             let vf = format!("{filter_base},fps={fps}");
             let output = std::process::Command::new("ffmpeg")
-                .args(["-v", "error", "-ss", &format!("{start:.2}"), "-t", &format!("{duration:.2}"), "-i"])
+                .args(["-v", "error", "-ss", &fast, "-i"])
                 .arg(source)
                 .args([
-                    "-vf", &vf,
-                    "-vcodec", "libwebp",
-                    "-loop", "0",
-                    "-preset", "default",
+                    "-ss",
+                    &fine,
+                    "-t",
+                    &format!("{duration:.3}"),
+                    "-vf",
+                    &vf,
+                    "-vcodec",
+                    "libwebp",
+                    "-compression_level",
+                    "6",
+                    "-loop",
+                    "0",
+                    "-preset",
+                    "default",
                     "-an",
-                    "-q:v", &quality.to_string(),
-                    "-f", "webp",
+                    "-q:v",
+                    &quality.to_string(),
+                    "-f",
+                    "webp",
                     "pipe:1",
                 ])
                 .output()

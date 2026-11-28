@@ -1442,7 +1442,17 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
             );
             let preview_rect = egui::Rect::from_center_size(area.center(), vec2(204.0, 204.0));
             if created.animated {
-                match crate::animation::frame(ui, &created.path, preview_rect, app.window_focused) {
+                let audio_sync = created.audio_path.as_ref().and_then(|_| {
+                    let status = app.player.status("sticker-maker-preview");
+                    (status.state == crate::audio::State::Playing).then_some(status.position)
+                });
+                match crate::animation::frame_synced(
+                    ui,
+                    &created.path,
+                    preview_rect,
+                    app.window_focused,
+                    audio_sync,
+                ) {
                     crate::animation::Frame::Ready(texture) => {
                         ui.painter().image(
                             texture.id(),
@@ -1569,78 +1579,133 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
 
-    // Stage 2: interactive crop, video trim, transparency, emojis, and create button.
-    let (area, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), MAKER_VIEW), Sense::drag());
-    let scale = (area.width() / draft.width.max(1) as f32)
-        .min(area.height() / draft.height.max(1) as f32);
-    let picture = egui::Rect::from_center_size(
-        area.center(),
-        vec2(draft.width as f32 * scale, draft.height as f32 * scale),
-    );
-    if response.dragged() && scale > 0.0 && !draft.converting {
-        let delta = response.drag_delta() / scale;
-        draft.crop = draft.crop.moved(
-            delta.x.round() as i64,
-            delta.y.round() as i64,
-            draft.width,
-            draft.height,
-        );
-    }
-    if ui.is_rect_visible(area) {
-        ui.painter()
-            .rect_filled(area, CornerRadius::same(theme::RADIUS), palette.surface);
-        if draft.kind == StickerSourceKind::Animated {
-            match crate::animation::frame(ui, &draft.preview, picture, app.window_focused) {
+    // Stage 2: interactive crop, video trim, real-time live preview, transparency, emojis, and create button.
+    let live_webp = if draft.live_preview_active {
+        draft.live_preview_webp.clone()
+    } else {
+        None
+    };
+    if let Some(webp_path) = live_webp {
+        let (area, response) =
+            ui.allocate_exact_size(vec2(ui.available_width(), MAKER_VIEW), Sense::click());
+        if ui.is_rect_visible(area) {
+            ui.painter()
+                .rect_filled(area, CornerRadius::same(theme::RADIUS), palette.surface);
+            ui.painter().rect_stroke(
+                area,
+                CornerRadius::same(theme::RADIUS),
+                Stroke::new(1.0, palette.accent.gamma_multiply(0.7)),
+                egui::StrokeKind::Inside,
+            );
+            let side_px = (MAKER_VIEW - 20.0).min(area.width() - 20.0).max(120.0);
+            let preview_rect = egui::Rect::from_center_size(area.center(), vec2(side_px, side_px));
+            let audio_sync = draft.live_preview_audio.as_ref().and_then(|_| {
+                let status = app.player.status("sticker-maker-live");
+                (status.state == crate::audio::State::Playing).then_some(status.position)
+            });
+            match crate::animation::frame_synced(
+                ui,
+                &webp_path,
+                preview_rect,
+                app.window_focused,
+                audio_sync,
+            ) {
                 crate::animation::Frame::Ready(texture) => {
                     ui.painter().image(
                         texture.id(),
-                        picture,
+                        preview_rect,
                         egui::Rect::from_min_max(egui::Pos2::ZERO, pos2(1.0, 1.0)),
                         egui::Color32::WHITE,
                     );
                 }
                 _ => {
-                    super::widgets::file_image(ui, &draft.preview)
-                        .fit_to_exact_size(picture.size())
-                        .paint_at(ui, picture);
+                    super::widgets::file_image(ui, &webp_path)
+                        .fit_to_exact_size(preview_rect.size())
+                        .paint_at(ui, preview_rect);
                 }
             }
-        } else {
-            super::widgets::file_image(ui, &draft.preview)
-                .fit_to_exact_size(picture.size())
-                .paint_at(ui, picture);
         }
-        let crop = egui::Rect::from_min_size(
-            picture.min + vec2(draft.crop.x as f32, draft.crop.y as f32) * scale,
-            egui::Vec2::splat(draft.crop.side as f32 * scale),
+        if response.clicked()
+            && let Some(audio_path) = draft.live_preview_audio.clone()
+        {
+            app.actions.push(Action::PlayStickerAudio {
+                message: "sticker-maker-live".to_owned(),
+                path: audio_path,
+            });
+        }
+    } else {
+        let (area, response) =
+            ui.allocate_exact_size(vec2(ui.available_width(), MAKER_VIEW), Sense::drag());
+        let scale = (area.width() / draft.width.max(1) as f32)
+            .min(area.height() / draft.height.max(1) as f32);
+        let picture = egui::Rect::from_center_size(
+            area.center(),
+            vec2(draft.width as f32 * scale, draft.height as f32 * scale),
         );
-        // Dim what the sticker leaves out.
-        let shade = palette.shadow.gamma_multiply(1.6);
-        for outside in [
-            egui::Rect::from_min_max(picture.min, pos2(picture.max.x, crop.min.y)),
-            egui::Rect::from_min_max(pos2(picture.min.x, crop.max.y), picture.max),
-            egui::Rect::from_min_max(
-                pos2(picture.min.x, crop.min.y),
-                pos2(crop.min.x, crop.max.y),
-            ),
-            egui::Rect::from_min_max(
-                pos2(crop.max.x, crop.min.y),
-                pos2(picture.max.x, crop.max.y),
-            ),
-        ] {
-            if outside.is_positive() {
-                ui.painter().rect_filled(outside, 0.0, shade);
+        if response.dragged() && scale > 0.0 && !draft.converting {
+            let delta = response.drag_delta() / scale;
+            draft.crop = draft.crop.moved(
+                delta.x.round() as i64,
+                delta.y.round() as i64,
+                draft.width,
+                draft.height,
+            );
+        }
+        if ui.is_rect_visible(area) {
+            ui.painter()
+                .rect_filled(area, CornerRadius::same(theme::RADIUS), palette.surface);
+            if draft.kind == StickerSourceKind::Animated {
+                match crate::animation::frame(ui, &draft.preview, picture, app.window_focused) {
+                    crate::animation::Frame::Ready(texture) => {
+                        ui.painter().image(
+                            texture.id(),
+                            picture,
+                            egui::Rect::from_min_max(egui::Pos2::ZERO, pos2(1.0, 1.0)),
+                            egui::Color32::WHITE,
+                        );
+                    }
+                    _ => {
+                        super::widgets::file_image(ui, &draft.preview)
+                            .fit_to_exact_size(picture.size())
+                            .paint_at(ui, picture);
+                    }
+                }
+            } else {
+                super::widgets::file_image(ui, &draft.preview)
+                    .fit_to_exact_size(picture.size())
+                    .paint_at(ui, picture);
             }
+            let crop = egui::Rect::from_min_size(
+                picture.min + vec2(draft.crop.x as f32, draft.crop.y as f32) * scale,
+                egui::Vec2::splat(draft.crop.side as f32 * scale),
+            );
+            // Dim what the sticker leaves out.
+            let shade = palette.shadow.gamma_multiply(1.6);
+            for outside in [
+                egui::Rect::from_min_max(picture.min, pos2(picture.max.x, crop.min.y)),
+                egui::Rect::from_min_max(pos2(picture.min.x, crop.max.y), picture.max),
+                egui::Rect::from_min_max(
+                    pos2(picture.min.x, crop.min.y),
+                    pos2(crop.min.x, crop.max.y),
+                ),
+                egui::Rect::from_min_max(
+                    pos2(crop.max.x, crop.min.y),
+                    pos2(picture.max.x, crop.max.y),
+                ),
+            ] {
+                if outside.is_positive() {
+                    ui.painter().rect_filled(outside, 0.0, shade);
+                }
+            }
+            ui.painter().rect_stroke(
+                crop,
+                0.0,
+                Stroke::new(2.0, egui::Color32::WHITE),
+                egui::StrokeKind::Inside,
+            );
         }
-        ui.painter().rect_stroke(
-            crop,
-            0.0,
-            Stroke::new(2.0, egui::Color32::WHITE),
-            egui::StrokeKind::Inside,
-        );
+        let _ = response.on_hover_cursor(egui::CursorIcon::Grab);
     }
-    let _ = response.on_hover_cursor(egui::CursorIcon::Grab);
 
     let largest = draft.width.min(draft.height).max(1);
     let smallest = (largest / 8).max(1);
@@ -1660,6 +1725,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
         draft.trim_duration = draft.trim_duration.clamp(1.0_f32.min(max_dur), max_dur);
         let max_start = (total - draft.trim_duration).max(0.0);
         draft.trim_start = draft.trim_start.clamp(0.0, max_start);
+        let mut refresh_preview = false;
         if max_start > 0.1 {
             ui.horizontal(|ui| {
                 theme::text(
@@ -1670,10 +1736,13 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                     palette.secondary,
                 );
                 ui.spacing_mut().slider_width = ui.available_width() - 8.0;
-                ui.add(
+                let resp = ui.add(
                     egui::Slider::new(&mut draft.trim_start, 0.0..=max_start)
                         .show_value(false),
                 );
+                if resp.drag_stopped() && draft.live_preview_active {
+                    refresh_preview = true;
+                }
             });
         }
         if max_dur > 1.0 {
@@ -1686,14 +1755,18 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                     palette.secondary,
                 );
                 ui.spacing_mut().slider_width = ui.available_width() - 8.0;
-                ui.add(
+                let resp = ui.add(
                     egui::Slider::new(&mut draft.trim_duration, 1.0..=max_dur)
                         .show_value(false),
                 );
+                if resp.drag_stopped() && draft.live_preview_active {
+                    refresh_preview = true;
+                }
             });
         }
         if draft.has_audio {
             ui.horizontal(|ui| {
+                let prev = draft.include_audio;
                 super::widgets::switch(ui, &palette, &mut draft.include_audio);
                 theme::text(
                     ui,
@@ -1701,6 +1774,9 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                     theme::regular(13.0),
                     palette.text,
                 );
+                if draft.include_audio != prev && draft.live_preview_active {
+                    refresh_preview = true;
+                }
             });
         } else {
             draft.include_audio = false;
@@ -1710,6 +1786,49 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                 theme::regular(12.0),
                 palette.dim,
             );
+        }
+        ui.horizontal(|ui| {
+            if draft.live_preview_loading {
+                theme::spinner(ui, 14.0, palette.accent);
+                theme::text(
+                    ui,
+                    gettext(locale, "Generating live preview…"),
+                    theme::regular(12.5),
+                    palette.secondary,
+                );
+            } else {
+                let preview_label = if draft.live_preview_active {
+                    gettext(locale, "Replay preview")
+                } else {
+                    gettext(locale, "Live preview (30 FPS)")
+                };
+                if theme::soft_button(
+                    ui,
+                    &palette,
+                    Some(Icon::Play),
+                    &preview_label,
+                    !draft.live_preview_active,
+                )
+                .clicked()
+                {
+                    app.actions.push(Action::PreviewStickerLive);
+                }
+                if draft.live_preview_active
+                    && theme::soft_button(
+                        ui,
+                        &palette,
+                        None,
+                        &gettext(locale, "Edit crop"),
+                        false,
+                    )
+                    .clicked()
+                {
+                    app.actions.push(Action::StopStickerLivePreview);
+                }
+            }
+        });
+        if refresh_preview && !draft.live_preview_loading {
+            app.actions.push(Action::PreviewStickerLive);
         }
     }
 

@@ -4755,3 +4755,15 @@ msgstr "Sesi oynat"
 
 msgid "Stop audio"
 msgstr "Sesi durdur"
+
+msgid "Generating live preview…"
+msgstr "Canlı önizleme oluşturuluyor…"
+
+msgid "Replay preview"
+msgstr "Önizlemeyi tekrar oynat"
+
+msgid "Live preview (30 FPS)"
+msgstr "Canlı önizleme (30 FPS)"
+
+msgid "Edit crop"
+msgstr "Kırpmayı düzenle"

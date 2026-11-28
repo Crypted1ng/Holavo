@@ -4806,3 +4806,15 @@ msgstr "Putar audio"
 
 msgid "Stop audio"
 msgstr "Hentikan audio"
+
+msgid "Generating live preview…"
+msgstr "Membuat pratinjau langsung…"
+
+msgid "Replay preview"
+msgstr "Putar ulang pratinjau"
+
+msgid "Live preview (30 FPS)"
+msgstr "Pratinjau langsung (30 FPS)"
+
+msgid "Edit crop"
+msgstr "Edit potongan"

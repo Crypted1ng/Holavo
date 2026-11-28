@@ -4811,3 +4811,15 @@ msgstr "Reproducir audio"
 
 msgid "Stop audio"
 msgstr "Detener audio"
+
+msgid "Generating live preview…"
+msgstr "Generando vista previa en vivo…"
+
+msgid "Replay preview"
+msgstr "Repetir vista previa"
+
+msgid "Live preview (30 FPS)"
+msgstr "Vista previa en vivo (30 FPS)"
+
+msgid "Edit crop"
+msgstr "Editar recorte"

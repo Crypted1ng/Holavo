@@ -3955,6 +3955,10 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     emojis: "🌅 🌊".into(),
                     converting: false,
                     error: None,
+                    live_preview_webp: None,
+                    live_preview_audio: None,
+                    live_preview_loading: false,
+                    live_preview_active: false,
                     created: None,
                 });
                 app.dialog = Some(Dialog::StickerMaker);

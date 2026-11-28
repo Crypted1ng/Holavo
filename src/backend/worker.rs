@@ -9705,6 +9705,30 @@ impl Worker {
             Command::StickerCreated(result) => {
                 self.emit(Event::StickerCreated(result));
             }
+            Command::PreviewStickerLive {
+                source,
+                crop,
+                trim_start,
+                trim_duration,
+                include_audio,
+            } => {
+                let commands = self.commands.clone();
+                let dir = self.dirs.sticker_cache_dir().join("preview");
+                tokio::task::spawn_blocking(move || {
+                    let result = super::sticker_maker::make_video_preview(
+                        &source,
+                        crop,
+                        trim_start,
+                        trim_duration,
+                        include_audio,
+                        &dir,
+                    );
+                    let _ = commands.send(Command::StickerLivePreview(result));
+                });
+            }
+            Command::StickerLivePreview(result) => {
+                self.emit(Event::StickerLivePreview(result));
+            }
             Command::AddCreatedStickerToWhatsApp(path) => {
                 self.favorite_sticker(&path);
                 self.emit(Event::StickerAddedToWhatsApp(path));

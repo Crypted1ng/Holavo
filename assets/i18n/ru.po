@@ -4836,3 +4836,15 @@ msgstr "Прослушать"
 
 msgid "Stop audio"
 msgstr "Остановить"
+
+msgid "Generating live preview…"
+msgstr "Создание предпросмотра…"
+
+msgid "Replay preview"
+msgstr "Повторить предпросмотр"
+
+msgid "Live preview (30 FPS)"
+msgstr "Предпросмотр (30 FPS)"
+
+msgid "Edit crop"
+msgstr "Изменить кадрирование"

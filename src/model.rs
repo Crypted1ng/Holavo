@@ -2543,6 +2543,14 @@ pub struct StickerDraft {
     pub converting: bool,
     /// Inline error message if conversion failed.
     pub error: Option<String>,
+    /// Real-time 30 FPS cropped/trimmed video preview WebP path.
+    pub live_preview_webp: Option<PathBuf>,
+    /// Real-time trimmed OGG/Opus audio preview path.
+    pub live_preview_audio: Option<PathBuf>,
+    /// True while the real-time live preview is rendering.
+    pub live_preview_loading: bool,
+    /// True while showing the real-time live preview instead of the crop box.
+    pub live_preview_active: bool,
     /// Finished 512x512 WebP ready for preview and "Add to WhatsApp".
     pub created: Option<CreatedSticker>,
 }
@@ -3311,6 +3319,10 @@ pub enum Action {
     /// Converts the active sticker draft into a 512x512 WebP and displays its
     /// preview inside the sticker maker so the user can add it to WhatsApp.
     CreateSticker,
+    /// Renders a fast 30 FPS cropped/trimmed live preview with optional audio.
+    PreviewStickerLive,
+    /// Stops the live preview and returns to the interactive crop editor.
+    StopStickerLivePreview,
     /// Adds a created sticker to the user's WhatsApp favorites (uploading and
     /// syncing via AppState) and keeps it in the Favorites shelf.
     AddCreatedStickerToWhatsApp(PathBuf),

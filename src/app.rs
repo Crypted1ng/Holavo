@@ -4904,6 +4904,10 @@ impl App {
                     emojis: String::new(),
                     converting: false,
                     error: None,
+                    live_preview_webp: None,
+                    live_preview_audio: None,
+                    live_preview_loading: false,
+                    live_preview_active: false,
                     created: None,
                 });
                 if live {
@@ -4937,6 +4941,10 @@ impl App {
                         emojis: String::new(),
                         converting: false,
                         error: None,
+                        live_preview_webp: None,
+                        live_preview_audio: None,
+                        live_preview_loading: false,
+                        live_preview_active: false,
                         created: None,
                     });
                     if live {
@@ -4957,6 +4965,8 @@ impl App {
                     if let Some(draft) = self.sticker_draft.as_mut() {
                         draft.converting = false;
                         draft.error = None;
+                        draft.live_preview_active = false;
+                        draft.live_preview_loading = false;
                         draft.created = Some(crate::model::CreatedSticker {
                             path,
                             animated,
@@ -4969,6 +4979,30 @@ impl App {
                 Err(error) => {
                     if let Some(draft) = self.sticker_draft.as_mut() {
                         draft.converting = false;
+                        draft.error = Some(error);
+                    } else {
+                        self.toast_error(error);
+                    }
+                }
+            },
+            Event::StickerLivePreview(result) => match result {
+                Ok((webp, audio)) => {
+                    if let Some(draft) = self.sticker_draft.as_mut() {
+                        draft.live_preview_loading = false;
+                        draft.error = None;
+                        draft.live_preview_webp = Some(webp);
+                        draft.live_preview_audio = audio.clone();
+                        draft.live_preview_active = true;
+                    }
+                    if let Some(audio_path) = audio {
+                        self.play_sticker_audio("sticker-maker-live".to_owned(), audio_path);
+                    } else {
+                        self.player.stop();
+                    }
+                }
+                Err(error) => {
+                    if let Some(draft) = self.sticker_draft.as_mut() {
+                        draft.live_preview_loading = false;
                         draft.error = Some(error);
                     } else {
                         self.toast_error(error);
@@ -9595,8 +9629,11 @@ impl App {
                 self.backend.send(Command::PickStickerSource(kind));
             }
             Action::CreateSticker => {
+                self.player.stop();
                 let cmd = self.sticker_draft.as_mut().map(|draft| {
                     draft.converting = true;
+                    draft.live_preview_active = false;
+                    draft.live_preview_loading = false;
                     draft.error = None;
                     draft.created = None;
                     Command::CreateSticker {
@@ -9614,6 +9651,33 @@ impl App {
                 });
                 if let Some(cmd) = cmd {
                     self.backend.send(cmd);
+                }
+            }
+            Action::PreviewStickerLive => {
+                self.player.stop();
+                let cmd = self.sticker_draft.as_mut().and_then(|draft| {
+                    if draft.kind != crate::model::StickerSourceKind::Video {
+                        return None;
+                    }
+                    draft.live_preview_loading = true;
+                    draft.error = None;
+                    Some(Command::PreviewStickerLive {
+                        source: draft.source.clone(),
+                        crop: draft.crop,
+                        trim_start: draft.trim_start,
+                        trim_duration: draft.trim_duration,
+                        include_audio: draft.has_audio && draft.include_audio,
+                    })
+                });
+                if let Some(cmd) = cmd {
+                    self.backend.send(cmd);
+                }
+            }
+            Action::StopStickerLivePreview => {
+                self.player.stop();
+                if let Some(draft) = self.sticker_draft.as_mut() {
+                    draft.live_preview_active = false;
+                    draft.live_preview_loading = false;
                 }
             }
             Action::AddCreatedStickerToWhatsApp(path) => {
@@ -24336,6 +24400,10 @@ mod tests {
                             emojis: String::new(),
                             converting: false,
                             error: None,
+                            live_preview_webp: None,
+                            live_preview_audio: None,
+                            live_preview_loading: false,
+                            live_preview_active: false,
                             created: None,
                         });
                         Action::MakeSticker { send: true }

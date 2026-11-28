@@ -1233,6 +1233,16 @@ pub enum Command {
     },
     /// Internal result of `CreateSticker`.
     StickerCreated(Result<(PathBuf, bool, usize, Option<PathBuf>), String>),
+    /// Renders a fast 30 FPS cropped/trimmed live preview with optional audio.
+    PreviewStickerLive {
+        source: PathBuf,
+        crop: crate::model::StickerCrop,
+        trim_start: f32,
+        trim_duration: f32,
+        include_audio: bool,
+    },
+    /// Internal result of `PreviewStickerLive`.
+    StickerLivePreview(Result<(PathBuf, Option<PathBuf>), String>),
     /// Saves a newly created sticker into WhatsApp favorites and syncs it.
     AddCreatedStickerToWhatsApp(PathBuf),
     /// Forces a full sticker sync with the linked phone (favorites + recent + chat stickers).
@@ -1672,6 +1682,8 @@ pub enum Event {
     StickerSourcePicked(Result<crate::model::StickerSourceInspection, String>),
     /// Created 512x512 WebP sticker ready to preview and add to WhatsApp.
     StickerCreated(Result<(PathBuf, bool, usize, Option<PathBuf>), String>),
+    /// Fast 30 FPS cropped/trimmed live preview (WebP + optional OGG audio) is ready.
+    StickerLivePreview(Result<(PathBuf, Option<PathBuf>), String>),
     /// Confirms that a created sticker was added to WhatsApp favorites.
     StickerAddedToWhatsApp(PathBuf),
     /// Whether a full sticker sync with WhatsApp is currently running.

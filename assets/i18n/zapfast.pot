@@ -4559,3 +4559,15 @@ msgstr ""
 
 msgid "Stop audio"
 msgstr ""
+
+msgid "Generating live preview…"
+msgstr ""
+
+msgid "Replay preview"
+msgstr ""
+
+msgid "Live preview (30 FPS)"
+msgstr ""
+
+msgid "Edit crop"
+msgstr ""
