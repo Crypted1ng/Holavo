@@ -4896,6 +4896,8 @@ impl App {
                     duration_secs: None,
                     trim_start: 0.0,
                     trim_duration: 5.0,
+                    has_audio: false,
+                    include_audio: false,
                     transparent,
                     crop: crate::model::StickerCrop::centered(width, height),
                     keep_transparent: transparent,
@@ -4924,6 +4926,8 @@ impl App {
                         duration_secs: inspected.duration_secs,
                         trim_start: 0.0,
                         trim_duration,
+                        has_audio: inspected.has_audio,
+                        include_audio: inspected.has_audio,
                         transparent: inspected.transparent,
                         crop: crate::model::StickerCrop::centered(
                             inspected.width,
@@ -4949,7 +4953,7 @@ impl App {
                 }
             },
             Event::StickerCreated(result) => match result {
-                Ok((path, animated, bytes)) => {
+                Ok((path, animated, bytes, audio_path)) => {
                     if let Some(draft) = self.sticker_draft.as_mut() {
                         draft.converting = false;
                         draft.error = None;
@@ -4957,6 +4961,7 @@ impl App {
                             path,
                             animated,
                             bytes,
+                            audio_path,
                             added_to_whatsapp: false,
                         });
                     }
@@ -9601,6 +9606,9 @@ impl App {
                         transparent: draft.transparent && draft.keep_transparent,
                         trim_start: draft.trim_start,
                         trim_duration: draft.trim_duration,
+                        include_audio: draft.kind == crate::model::StickerSourceKind::Video
+                            && draft.has_audio
+                            && draft.include_audio,
                         emojis: crate::sticker_meta::clean_emojis(&draft.emojis),
                     }
                 });
@@ -24320,6 +24328,8 @@ mod tests {
                             duration_secs: None,
                             trim_start: 0.0,
                             trim_duration: 5.0,
+                            has_audio: false,
+                            include_audio: false,
                             transparent: false,
                             crop: crate::model::StickerCrop::centered(1, 1),
                             keep_transparent: false,

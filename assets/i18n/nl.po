@@ -4712,3 +4712,24 @@ msgstr "iOS + Chrome hybride profiel (Platform::IOS met web_info, passive_login=
 
 msgid "WhatsApp Business profile (Platform::SMB_ANDROID with web_info, QR type 1). Use when your primary phone runs WhatsApp Business."
 msgstr "WhatsApp Business-profiel (Platform::SMB_ANDROID met web_info, QR-type 1). Gebruik dit wanneer uw hoofdtelefoon WhatsApp Business gebruikt."
+
+msgid "Video / Audio sticker"
+msgstr "Video / Audiosticker"
+
+msgid "Choose video (MP4, WebM, MOV, MKV) with or without audio"
+msgstr "Kies video (MP4, WebM, MOV, MKV) met of zonder audio"
+
+msgid "Include audio (audio sticker)"
+msgstr "Audio opnemen (audiosticker)"
+
+msgid "This video has no audio track."
+msgstr "Deze video heeft geen audiotrack."
+
+msgid "Sticker ready · 512x512 · {kind} · Audio · {kb} KB"
+msgstr "Sticker klaar · 512x512 · {kind} · Audio · {kb} KB"
+
+msgid "Play audio"
+msgstr "Audio afspelen"
+
+msgid "Stop audio"
+msgstr "Audio stoppen"

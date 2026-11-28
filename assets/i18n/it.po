@@ -4791,3 +4791,24 @@ msgstr "Profilo ibrido iOS + Chrome (Platform::IOS con web_info, passive_login=t
 
 msgid "WhatsApp Business profile (Platform::SMB_ANDROID with web_info, QR type 1). Use when your primary phone runs WhatsApp Business."
 msgstr "Profilo WhatsApp Business (Platform::SMB_ANDROID con web_info, QR tipo 1). Usalo quando il telefono principale esegue WhatsApp Business."
+
+msgid "Video / Audio sticker"
+msgstr "Video / Adesivo con audio"
+
+msgid "Choose video (MP4, WebM, MOV, MKV) with or without audio"
+msgstr "Scegli video (MP4, WebM, MOV, MKV) con o senza audio"
+
+msgid "Include audio (audio sticker)"
+msgstr "Includi audio (adesivo con audio)"
+
+msgid "This video has no audio track."
+msgstr "Questo video non ha una traccia audio."
+
+msgid "Sticker ready · 512x512 · {kind} · Audio · {kb} KB"
+msgstr "Adesivo pronto · 512x512 · {kind} · Audio · {kb} KB"
+
+msgid "Play audio"
+msgstr "Riproduci audio"
+
+msgid "Stop audio"
+msgstr "Ferma audio"

@@ -57,7 +57,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 Dialog::ConfirmRemoveStickerPack { .. } => 380.0,
                 Dialog::StickerPack => 420.0,
-                Dialog::StickerMaker => 460.0,
+                Dialog::StickerMaker => 500.0,
                 Dialog::Forward { .. } => {
                     let width = ui.ctx().content_rect().width();
                     (width * 0.6)
@@ -1375,10 +1375,13 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
             ui,
             &palette,
             Some(Icon::Play),
-            &gettext(locale, "Video"),
+            &gettext(locale, "Video / Audio sticker"),
             active_kind == Some(StickerSourceKind::Video),
         )
-        .on_hover_text(gettext(locale, "Choose video (MP4, WebM, MOV, MKV)"))
+        .on_hover_text(gettext(
+            locale,
+            "Choose video (MP4, WebM, MOV, MKV) with or without audio",
+        ))
         .clicked()
         {
             app.actions
@@ -1468,14 +1471,41 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                 gettext(locale, "Static")
             };
             let kb = format!("{:.0}", (created.bytes as f64 / 1024.0).max(1.0));
-            theme::text(
-                ui,
+            let summary = if created.audio_path.is_some() {
+                gettext(locale, "Sticker ready · 512x512 · {kind} · Audio · {kb} KB")
+                    .replace("{kind}", &kind_label)
+                    .replace("{kb}", &kb)
+            } else {
                 gettext(locale, "Sticker ready · 512x512 · {kind} · {kb} KB")
                     .replace("{kind}", &kind_label)
-                    .replace("{kb}", &kb),
-                theme::medium(12.5),
-                palette.secondary,
-            );
+                    .replace("{kb}", &kb)
+            };
+            theme::text(ui, summary, theme::medium(12.5), palette.secondary);
+            if let Some(audio_path) = &created.audio_path {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let preview_id = "sticker-maker-preview";
+                    let playing = app.player.status(preview_id).state == crate::audio::State::Playing;
+                    let label = if playing {
+                        gettext(locale, "Stop audio")
+                    } else {
+                        gettext(locale, "Play audio")
+                    };
+                    if theme::soft_button(
+                        ui,
+                        &palette,
+                        Some(if playing { Icon::Pause } else { Icon::Play }),
+                        &label,
+                        playing,
+                    )
+                    .clicked()
+                    {
+                        app.actions.push(Action::PlayStickerAudio {
+                            message: preview_id.to_owned(),
+                            path: audio_path.clone(),
+                        });
+                    }
+                });
+            }
         });
         if created.added_to_whatsapp {
             theme::text(
@@ -1661,6 +1691,25 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                         .show_value(false),
                 );
             });
+        }
+        if draft.has_audio {
+            ui.horizontal(|ui| {
+                super::widgets::switch(ui, &palette, &mut draft.include_audio);
+                theme::text(
+                    ui,
+                    gettext(locale, "Include audio (audio sticker)"),
+                    theme::regular(13.0),
+                    palette.text,
+                );
+            });
+        } else {
+            draft.include_audio = false;
+            theme::text(
+                ui,
+                gettext(locale, "This video has no audio track."),
+                theme::regular(12.0),
+                palette.dim,
+            );
         }
     }
 

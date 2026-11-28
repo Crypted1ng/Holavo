@@ -4538,3 +4538,24 @@ msgstr ""
 
 msgid "WhatsApp Business profile (Platform::SMB_ANDROID with web_info, QR type 1). Use when your primary phone runs WhatsApp Business."
 msgstr ""
+
+msgid "Video / Audio sticker"
+msgstr ""
+
+msgid "Choose video (MP4, WebM, MOV, MKV) with or without audio"
+msgstr ""
+
+msgid "Include audio (audio sticker)"
+msgstr ""
+
+msgid "This video has no audio track."
+msgstr ""
+
+msgid "Sticker ready · 512x512 · {kind} · Audio · {kb} KB"
+msgstr ""
+
+msgid "Play audio"
+msgstr ""
+
+msgid "Stop audio"
+msgstr ""

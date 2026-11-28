@@ -466,13 +466,21 @@ impl Worker {
 
     /// Makes a sticker a favorite here and on the phone.
     pub(super) fn favorite_sticker(&mut self, path: &Path) {
-        let hash = match super::super::sticker_store::save(&self.dirs.saved_sticker_dir(), path) {
+        let dir = self.dirs.saved_sticker_dir();
+        let hash = match super::super::sticker_store::save(&dir, path) {
             Ok(hash) => hash,
             Err(error) => {
                 self.emit(Event::Error(format!("Could not add to favorites: {error}")));
                 return;
             }
         };
+        let src_audio = super::super::sticker_maker::audio_sidecar(path);
+        let dst_audio = dir.join(format!("{hash}.audio.ogg"));
+        if src_audio.is_file() {
+            let _ = std::fs::copy(&src_audio, &dst_audio);
+        } else {
+            let _ = std::fs::remove_file(&dst_audio);
+        }
         self.favorite_changed_here(hash, true);
     }
 
@@ -488,6 +496,7 @@ impl Worker {
         if std::fs::remove_file(path).is_err() {
             return;
         }
+        let _ = std::fs::remove_file(super::super::sticker_maker::audio_sidecar(path));
         match hash {
             Some(hash) => self.favorite_changed_here(hash, false),
             None => self.emit_stickers(),

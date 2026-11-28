@@ -2496,6 +2496,8 @@ pub struct StickerSourceInspection {
     pub height: u32,
     pub transparent: bool,
     pub duration_secs: Option<f32>,
+    /// True when a video source contains an audio track that can be embedded.
+    pub has_audio: bool,
 }
 
 /// A finished sticker created by the built-in sticker maker, ready to preview,
@@ -2505,6 +2507,8 @@ pub struct CreatedSticker {
     pub path: PathBuf,
     pub animated: bool,
     pub bytes: usize,
+    /// Optional companion OGG/Opus audio file when created as an audio sticker.
+    pub audio_path: Option<PathBuf>,
     pub added_to_whatsapp: bool,
 }
 
@@ -2524,6 +2528,10 @@ pub struct StickerDraft {
     pub trim_start: f32,
     /// Clip length in seconds (1.0..=6.0) when trimming a video sticker.
     pub trim_duration: f32,
+    /// True when the selected video has an audio track.
+    pub has_audio: bool,
+    /// User choice: include the video's audio track to build an audio sticker.
+    pub include_audio: bool,
     /// The picture has see-through pixels.
     pub transparent: bool,
     pub crop: StickerCrop,

@@ -4734,3 +4734,24 @@ msgstr "iOS + Chrome hibrit profili (Platform::IOS, web_info ile, passive_login=
 
 msgid "WhatsApp Business profile (Platform::SMB_ANDROID with web_info, QR type 1). Use when your primary phone runs WhatsApp Business."
 msgstr "WhatsApp Business profili (Platform::SMB_ANDROID, web_info ile, QR tür 1). Ana telefonunuzda WhatsApp Business çalışıyorsa kullanın."
+
+msgid "Video / Audio sticker"
+msgstr "Video / Sesli çıkartma"
+
+msgid "Choose video (MP4, WebM, MOV, MKV) with or without audio"
+msgstr "Sesli veya sessiz video seçin (MP4, WebM, MOV, MKV)"
+
+msgid "Include audio (audio sticker)"
+msgstr "Sesi dahil et (sesli çıkartma)"
+
+msgid "This video has no audio track."
+msgstr "Bu videoda ses parçası yok."
+
+msgid "Sticker ready · 512x512 · {kind} · Audio · {kb} KB"
+msgstr "Çıkartma hazır · 512x512 · {kind} · Sesli · {kb} KB"
+
+msgid "Play audio"
+msgstr "Sesi oynat"
+
+msgid "Stop audio"
+msgstr "Sesi durdur"

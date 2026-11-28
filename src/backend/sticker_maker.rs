@@ -3,9 +3,44 @@
 //! with the chosen emojis embedded in WhatsApp's EXIF sticker metadata.
 
 use std::io::Cursor;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::model::{StickerCrop, StickerSourceInspection, StickerSourceKind};
+
+/// Sidecar OGG/Opus path associated with a locally stored audio sticker `.webp`.
+pub fn audio_sidecar(webp_path: &Path) -> PathBuf {
+    webp_path.with_extension("audio.ogg")
+}
+
+/// Estimates an OGG/Opus clip's duration in seconds from the final `OggS` page granule position.
+pub fn ogg_opus_duration_secs(bytes: &[u8]) -> u32 {
+    let mut max_granule: u64 = 0;
+    let mut i = 0usize;
+    while i + 14 <= bytes.len() {
+        if &bytes[i..i + 4] == b"OggS" {
+            let granule = u64::from_le_bytes([
+                bytes[i + 6],
+                bytes[i + 7],
+                bytes[i + 8],
+                bytes[i + 9],
+                bytes[i + 10],
+                bytes[i + 11],
+                bytes[i + 12],
+                bytes[i + 13],
+            ]);
+            if granule != u64::MAX && granule > max_granule {
+                max_granule = granule;
+            }
+            i += 4;
+        } else {
+            i += 1;
+        }
+    }
+    if max_granule == 0 {
+        return 3;
+    }
+    ((max_granule as f64 / 48_000.0).round() as u32).clamp(1, 60)
+}
 
 /// WhatsApp's sticker side, in pixels.
 pub const SIDE: u32 = 512;
@@ -60,6 +95,7 @@ pub fn inspect_media(
         height,
         transparent,
         duration_secs: None,
+        has_audio: false,
     })
 }
 
@@ -96,7 +132,8 @@ fn inspect_video(source: &Path, cache_dir: &Path) -> Result<StickerSourceInspect
     let preview_path = cache_dir.join(format!("video-preview-{hash}.png"));
 
     if ffmpeg_available() {
-        let duration = probe_video_duration_ffmpeg(source).unwrap_or(6.0).max(0.5);
+        let (probed_duration, has_audio) = probe_video_info_ffmpeg(source);
+        let duration = probed_duration.unwrap_or(6.0).max(0.5);
         let status = std::process::Command::new("ffmpeg")
             .args(["-y", "-v", "error", "-ss", "0", "-i"])
             .arg(source)
@@ -115,6 +152,7 @@ fn inspect_video(source: &Path, cache_dir: &Path) -> Result<StickerSourceInspect
                 height,
                 transparent: false,
                 duration_secs: Some(duration),
+                has_audio,
             });
         }
     }
@@ -138,6 +176,7 @@ fn inspect_video(source: &Path, cache_dir: &Path) -> Result<StickerSourceInspect
                 height: ph.max(height),
                 transparent: false,
                 duration_secs: Some(duration),
+                has_audio: false,
             });
         }
     }
@@ -157,27 +196,40 @@ fn ffmpeg_available() -> bool {
         .is_ok_and(|s| s.success())
 }
 
-fn probe_video_duration_ffmpeg(source: &Path) -> Option<f32> {
-    let out = std::process::Command::new("ffmpeg")
+fn probe_video_info_ffmpeg(source: &Path) -> (Option<f32>, bool) {
+    let Ok(out) = std::process::Command::new("ffmpeg")
         .arg("-i")
         .arg(source)
         .output()
-        .ok()?;
+    else {
+        return (None, false);
+    };
     let stderr = String::from_utf8_lossy(&out.stderr);
+    let mut duration = None;
+    let mut has_audio = false;
     for line in stderr.lines() {
-        if let Some(idx) = line.find("Duration:") {
+        if duration.is_none()
+            && let Some(idx) = line.find("Duration:")
+        {
             let rest = line[idx + "Duration:".len()..].trim();
-            let token = rest.split(',').next()?.trim();
-            let parts: Vec<&str> = token.split(':').collect();
-            if parts.len() == 3 {
-                let h: f32 = parts[0].parse().ok()?;
-                let m: f32 = parts[1].parse().ok()?;
-                let s: f32 = parts[2].parse().ok()?;
-                return Some(h * 3600.0 + m * 60.0 + s);
+            if let Some(token) = rest.split(',').next().map(str::trim) {
+                let parts: Vec<&str> = token.split(':').collect();
+                if parts.len() == 3
+                    && let (Ok(h), Ok(m), Ok(s)) = (
+                        parts[0].parse::<f32>(),
+                        parts[1].parse::<f32>(),
+                        parts[2].parse::<f32>(),
+                    )
+                {
+                    duration = Some(h * 3600.0 + m * 60.0 + s);
+                }
             }
         }
+        if line.contains("Stream #") && line.contains("Audio:") {
+            has_audio = true;
+        }
     }
-    None
+    (duration, has_audio)
 }
 
 /// Makes a still sticker from image bytes. Without `transparent`, see-through areas become white.
@@ -196,7 +248,7 @@ pub fn make(
 }
 
 /// Creates a static, animated, or video sticker according to `kind`.
-/// Returns `(webp_bytes, is_animated)`.
+/// Returns `(webp_bytes, is_animated, optional_ogg_opus_audio)`.
 pub fn make_media(
     source: &Path,
     kind: StickerSourceKind,
@@ -204,27 +256,83 @@ pub fn make_media(
     transparent: bool,
     trim_start: f32,
     trim_duration: f32,
+    include_audio: bool,
     emojis: &[String],
-) -> Result<(Vec<u8>, bool), String> {
+) -> Result<(Vec<u8>, bool, Option<Vec<u8>>), String> {
     match kind {
         StickerSourceKind::Static => {
             let bytes = std::fs::read(source).map_err(|error| error.to_string())?;
-            Ok((make(&bytes, crop, transparent, emojis)?, false))
+            Ok((make(&bytes, crop, transparent, emojis)?, false, None))
         }
         StickerSourceKind::Animated => {
             let bytes = std::fs::read(source).map_err(|error| error.to_string())?;
             let frames = decode_animated_image(&bytes)?;
             if frames.len() <= 1 {
-                return Ok((make(&bytes, crop, transparent, emojis)?, false));
+                return Ok((make(&bytes, crop, transparent, emojis)?, false, None));
             }
             let webp = encode_animated_frames(&frames, crop, transparent)?;
-            Ok((attach_metadata(&webp, emojis), true))
+            Ok((attach_metadata(&webp, emojis), true, None))
         }
         StickerSourceKind::Video => {
             let webp = make_video_sticker(source, crop, trim_start, trim_duration)?;
-            Ok((attach_metadata(&webp, emojis), true))
+            let audio = if include_audio {
+                Some(extract_video_audio(source, trim_start, trim_duration)?)
+            } else {
+                None
+            };
+            Ok((attach_metadata(&webp, emojis), true, audio))
         }
     }
+}
+
+/// Extracts and trims a video's audio track as WhatsApp-compatible OGG/Opus bytes.
+fn extract_video_audio(
+    source: &Path,
+    trim_start: f32,
+    trim_duration: f32,
+) -> Result<Vec<u8>, String> {
+    if !ffmpeg_available() {
+        return Err(
+            "ffmpeg is required to extract audio for audio stickers. Install ffmpeg or turn off audio."
+                .to_owned(),
+        );
+    }
+    let start = trim_start.max(0.0);
+    let duration = trim_duration.clamp(0.5, 6.0);
+    let output = std::process::Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-ss",
+            &format!("{start:.2}"),
+            "-t",
+            &format!("{duration:.2}"),
+            "-i",
+        ])
+        .arg(source)
+        .args([
+            "-vn",
+            "-map",
+            "0:a:0",
+            "-c:a",
+            "libopus",
+            "-b:a",
+            "64k",
+            "-ac",
+            "1",
+            "-ar",
+            "48000",
+            "-f",
+            "ogg",
+            "pipe:1",
+        ])
+        .output()
+        .map_err(|error| format!("Failed to extract audio with ffmpeg: {error}"))?;
+    if !output.status.success() || output.stdout.is_empty() {
+        let err = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("Failed to extract sticker audio: {}", err.trim()));
+    }
+    Ok(output.stdout)
 }
 
 fn attach_metadata(webp: &[u8], emojis: &[String]) -> Vec<u8> {
@@ -581,17 +689,19 @@ mod tests {
         assert_eq!(inspected.kind, StickerSourceKind::Animated);
         assert_eq!((inspected.width, inspected.height), (64, 48));
 
-        let (webp, animated) = make_media(
+        let (webp, animated, audio) = make_media(
             &gif_path,
             StickerSourceKind::Animated,
             StickerCrop::centered(64, 48),
             true,
             0.0,
             5.0,
+            false,
             &["🔥".to_owned()],
         )
         .expect("makes animated sticker");
         assert!(animated);
+        assert!(audio.is_none());
         assert!(webp.len() <= ANIMATED_LIMIT);
         let decoder =
             image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(&webp)).expect("webp");
@@ -631,22 +741,95 @@ mod tests {
         assert_eq!((inspected.width, inspected.height), (160, 120));
         assert!(inspected.duration_secs.unwrap_or(0.0) >= 1.0);
 
-        let (webp, animated) = make_media(
+        let (webp, animated, audio) = make_media(
             &mp4_path,
             StickerSourceKind::Video,
             StickerCrop::centered(160, 120),
             false,
             0.0,
             1.2,
+            false,
             &["🎬".to_owned()],
         )
         .expect("makes video sticker");
         assert!(animated);
+        assert!(audio.is_none());
         assert!(webp.len() <= ANIMATED_LIMIT);
         let decoder =
             image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(&webp)).expect("webp");
         assert!(decoder.has_animation());
         assert_eq!(image::ImageDecoder::dimensions(&decoder), (SIDE, SIDE));
         assert_eq!(crate::sticker_meta::emojis(&webp), vec!["🎬"]);
+    }
+
+    #[test]
+    fn video_with_audio_honors_include_audio_choice() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mp4_path = dir.path().join("clip_with_audio.mp4");
+        let status = std::process::Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=blue:s=160x120:d=2:r=10",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=2",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+            ])
+            .arg(&mp4_path)
+            .status()
+            .expect("ffmpeg");
+        assert!(status.success());
+
+        let inspected = inspect_media(&mp4_path, StickerSourceKind::Video, dir.path())
+            .expect("inspects video with audio");
+        assert!(inspected.has_audio);
+
+        let (_webp, animated, audio) = make_media(
+            &mp4_path,
+            StickerSourceKind::Video,
+            StickerCrop::centered(160, 120),
+            false,
+            0.0,
+            1.5,
+            true,
+            &[],
+        )
+        .expect("makes audio sticker");
+        assert!(animated);
+        let audio = audio.expect("audio bytes when include_audio=true");
+        assert!(audio.starts_with(b"OggS"));
+        assert!(ogg_opus_duration_secs(&audio) >= 1);
+
+        let (_webp2, _animated2, silent) = make_media(
+            &mp4_path,
+            StickerSourceKind::Video,
+            StickerCrop::centered(160, 120),
+            false,
+            0.0,
+            1.5,
+            false,
+            &[],
+        )
+        .expect("makes silent video sticker");
+        assert!(silent.is_none());
+        assert_eq!(
+            audio_sidecar(Path::new("/tmp/abc.webp")),
+            PathBuf::from("/tmp/abc.audio.ogg")
+        );
     }
 }

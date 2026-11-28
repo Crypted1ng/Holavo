@@ -1228,10 +1228,11 @@ pub enum Command {
         transparent: bool,
         trim_start: f32,
         trim_duration: f32,
+        include_audio: bool,
         emojis: Vec<String>,
     },
     /// Internal result of `CreateSticker`.
-    StickerCreated(Result<(PathBuf, bool, usize), String>),
+    StickerCreated(Result<(PathBuf, bool, usize, Option<PathBuf>), String>),
     /// Saves a newly created sticker into WhatsApp favorites and syncs it.
     AddCreatedStickerToWhatsApp(PathBuf),
     /// Forces a full sticker sync with the linked phone (favorites + recent + chat stickers).
@@ -1670,7 +1671,7 @@ pub enum Event {
     /// Inspected static/animated/video source ready in the sticker creator.
     StickerSourcePicked(Result<crate::model::StickerSourceInspection, String>),
     /// Created 512x512 WebP sticker ready to preview and add to WhatsApp.
-    StickerCreated(Result<(PathBuf, bool, usize), String>),
+    StickerCreated(Result<(PathBuf, bool, usize, Option<PathBuf>), String>),
     /// Confirms that a created sticker was added to WhatsApp favorites.
     StickerAddedToWhatsApp(PathBuf),
     /// Whether a full sticker sync with WhatsApp is currently running.

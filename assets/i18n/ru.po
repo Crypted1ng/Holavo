@@ -4815,3 +4815,24 @@ msgstr "Гибридный профиль iOS + Chrome (Platform::IOS с web_inf
 
 msgid "WhatsApp Business profile (Platform::SMB_ANDROID with web_info, QR type 1). Use when your primary phone runs WhatsApp Business."
 msgstr "Профиль WhatsApp Business (Platform::SMB_ANDROID с web_info, QR типа 1). Используйте, если на основном телефоне запущен WhatsApp Business."
+
+msgid "Video / Audio sticker"
+msgstr "Видео / Стикер со звуком"
+
+msgid "Choose video (MP4, WebM, MOV, MKV) with or without audio"
+msgstr "Выбрать видео (MP4, WebM, MOV, MKV) со звуком или без"
+
+msgid "Include audio (audio sticker)"
+msgstr "Включить звук (стикер со звуком)"
+
+msgid "This video has no audio track."
+msgstr "У этого видео нет аудиодорожки."
+
+msgid "Sticker ready · 512x512 · {kind} · Audio · {kb} KB"
+msgstr "Стикер готов · 512x512 · {kind} · Звук · {kb} КБ"
+
+msgid "Play audio"
+msgstr "Прослушать"
+
+msgid "Stop audio"
+msgstr "Остановить"

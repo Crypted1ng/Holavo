@@ -4681,3 +4681,24 @@ msgstr "iOS + Chrome 混合配置（Platform::IOS，含 web_info，passive_login
 
 msgid "WhatsApp Business profile (Platform::SMB_ANDROID with web_info, QR type 1). Use when your primary phone runs WhatsApp Business."
 msgstr "WhatsApp Business 配置（Platform::SMB_ANDROID，含 web_info，QR 类型 1）。当您的主手机运行 WhatsApp Business 时使用。"
+
+msgid "Video / Audio sticker"
+msgstr "视频 / 有声贴纸"
+
+msgid "Choose video (MP4, WebM, MOV, MKV) with or without audio"
+msgstr "选择有声或无声视频（MP4、WebM、MOV、MKV）"
+
+msgid "Include audio (audio sticker)"
+msgstr "包含音频（有声贴纸）"
+
+msgid "This video has no audio track."
+msgstr "此视频没有音轨。"
+
+msgid "Sticker ready · 512x512 · {kind} · Audio · {kb} KB"
+msgstr "贴纸已就绪 · 512x512 · {kind} · 含音频 · {kb} KB"
+
+msgid "Play audio"
+msgstr "试听音频"
+
+msgid "Stop audio"
+msgstr "停止播放"

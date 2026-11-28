@@ -3947,6 +3947,8 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     duration_secs: None,
                     trim_start: 0.0,
                     trim_duration: 5.0,
+                    has_audio: false,
+                    include_audio: false,
                     transparent: false,
                     crop: crop.moved(0, 130, 900, 1200),
                     keep_transparent: false,
