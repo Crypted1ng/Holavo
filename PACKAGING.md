@@ -58,6 +58,16 @@ for commands and supported formats.
 To upgrade the tool, change `tool.version` in `native-packages.yaml`, the matching immutable workflow reference, and any release-job gem installation
 pin together. Applications need no packaging Gemfile, lockfile or Ruby wrapper.
 
+## AUR (ZapFast Plus)
+
+The fork's own AUR recipes are in [`packaging/arch-plus/`](packaging/arch-plus/):
+`zapfast-plus` builds the release tag, `zapfast-plus-bin` installs the prebuilt
+release archive, and `zapfast-plus-git` tracks the development branch. They are
+published separately from the `zapfast*` packages above and conflict with them,
+because all of them install the same binary and state folder. The
+[recipe README](packaging/arch-plus/README.md) covers updating hashes,
+regenerating `.SRCINFO`, and pushing to the AUR.
+
 ## Automatic macOS notarization
 
 `packaging/macos/entitlements.plist` grants microphone access under the hardened
