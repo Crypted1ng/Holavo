@@ -12,6 +12,44 @@ pub fn audio_sidecar(webp_path: &Path) -> PathBuf {
     webp_path.with_extension("audio.ogg")
 }
 
+/// Finds a companion audio file for a sticker `.webp` across all storage layouts:
+/// 1. `<stem>.audio.ogg` next to `webp_path` (Sticker Maker, Favorites, local packs)
+/// 2. `<stem>_sticker_audio.{ogg,m4a}` next to `webp_path` (media cache / Recent shelf)
+/// 3. `<saved_dir>/<hash>.audio.ogg` and `<made_dir>/<hash>.audio.ogg` by content hash.
+pub fn find_audio_sidecar(
+    webp_path: &Path,
+    webp_bytes: &[u8],
+    saved_dir: &Path,
+    made_dir: &Path,
+) -> Option<PathBuf> {
+    let direct = audio_sidecar(webp_path);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    if let (Some(parent), Some(stem)) = (webp_path.parent(), webp_path.file_stem()) {
+        let stem = stem.to_string_lossy();
+        for suffix in [
+            "_sticker_audio.ogg",
+            "_sticker_audio.m4a",
+            "-sticker-audio.ogg",
+            "-sticker-audio.m4a",
+        ] {
+            let candidate = parent.join(format!("{stem}{suffix}"));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    let hash = super::sticker_store::content_hash(webp_bytes);
+    for dir in [saved_dir, made_dir] {
+        let candidate = dir.join(format!("{hash}.audio.ogg"));
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 /// Estimates an OGG/Opus clip's duration in seconds from the final `OggS` page granule position.
 pub fn ogg_opus_duration_secs(bytes: &[u8]) -> u32 {
     let mut max_granule: u64 = 0;

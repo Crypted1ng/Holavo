@@ -13346,16 +13346,25 @@ impl Worker {
         };
         let commands = self.commands.clone();
         let dir = self.dirs.media_cache_dir();
+        let saved_dir = self.dirs.saved_sticker_dir();
+        let made_dir = self.dirs.sticker_cache_dir().join("made");
         let me = self.me();
         tokio::spawn(async move {
             let outcome = async {
                 let bytes = tokio::fs::read(&path)
                     .await
                     .map_err(|error| error.to_string())?;
-                let sidecar = super::sticker_maker::audio_sidecar(&path);
-                let audio = match tokio::fs::read(&sidecar).await {
-                    Ok(audio_bytes) if !audio_bytes.is_empty() => Some(audio_bytes),
-                    _ => None,
+                let audio = match super::sticker_maker::find_audio_sidecar(
+                    &path,
+                    &bytes,
+                    &saved_dir,
+                    &made_dir,
+                ) {
+                    Some(sidecar) => match tokio::fs::read(&sidecar).await {
+                        Ok(audio_bytes) if !audio_bytes.is_empty() => Some(audio_bytes),
+                        _ => None,
+                    },
+                    None => None,
                 };
                 let prepared = prepare_sticker(&client, bytes, audio.clone()).await?;
                 let (mut row, raw) =

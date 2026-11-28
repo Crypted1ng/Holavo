@@ -474,10 +474,15 @@ impl Worker {
                 return;
             }
         };
-        let src_audio = super::super::sticker_maker::audio_sidecar(path);
+        let made_dir = self.dirs.sticker_cache_dir().join("made");
+        let src_audio = std::fs::read(path).ok().and_then(|bytes| {
+            super::super::sticker_maker::find_audio_sidecar(path, &bytes, &dir, &made_dir)
+        });
         let dst_audio = dir.join(format!("{hash}.audio.ogg"));
-        if src_audio.is_file() {
-            let _ = std::fs::copy(&src_audio, &dst_audio);
+        if let Some(src) = src_audio {
+            if src != dst_audio {
+                let _ = std::fs::copy(&src, &dst_audio);
+            }
         } else {
             let _ = std::fs::remove_file(&dst_audio);
         }
