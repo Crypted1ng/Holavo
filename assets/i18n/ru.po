@@ -4848,3 +4848,6 @@ msgstr "Предпросмотр (30 FPS)"
 
 msgid "Edit crop"
 msgstr "Изменить кадрирование"
+
+msgid "Live preview"
+msgstr "Предпросмотр"

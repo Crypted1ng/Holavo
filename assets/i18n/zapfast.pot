@@ -4571,3 +4571,6 @@ msgstr ""
 
 msgid "Edit crop"
 msgstr ""
+
+msgid "Live preview"
+msgstr ""

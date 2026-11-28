@@ -3960,6 +3960,8 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     live_preview_loading: false,
                     live_preview_active: false,
                     live_preview_params: None,
+                    preview_start_tenths: 0,
+                    seeking_frame: false,
                     created: None,
                 });
                 app.dialog = Some(Dialog::StickerMaker);

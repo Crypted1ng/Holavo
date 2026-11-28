@@ -1756,6 +1756,14 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                     egui::Slider::new(&mut draft.trim_start, 0.0..=max_start)
                         .show_value(false),
                 );
+                let current_tenths = (draft.trim_start * 10.0).round() as i32;
+                if !draft.live_preview_active
+                    && !draft.seeking_frame
+                    && current_tenths != draft.preview_start_tenths
+                {
+                    app.actions
+                        .push(Action::SeekStickerPreviewFrame(draft.trim_start));
+                }
                 if resp.drag_stopped() && draft.live_preview_active {
                     refresh_preview = true;
                 }
@@ -1816,7 +1824,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                 let preview_label = if draft.live_preview_active {
                     gettext(locale, "Replay preview")
                 } else {
-                    gettext(locale, "Live preview (30 FPS)")
+                    gettext(locale, "Live preview")
                 };
                 if theme::soft_button(
                     ui,

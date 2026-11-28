@@ -4824,3 +4824,6 @@ msgstr "Anteprima in tempo reale (30 FPS)"
 
 msgid "Edit crop"
 msgstr "Modifica ritaglio"
+
+msgid "Live preview"
+msgstr "Anteprima in tempo reale"

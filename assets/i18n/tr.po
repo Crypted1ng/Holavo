@@ -4767,3 +4767,6 @@ msgstr "Canlı önizleme (30 FPS)"
 
 msgid "Edit crop"
 msgstr "Kırpmayı düzenle"
+
+msgid "Live preview"
+msgstr "Canlı önizleme"

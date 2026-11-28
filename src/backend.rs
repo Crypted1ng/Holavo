@@ -1243,6 +1243,13 @@ pub enum Command {
     },
     /// Internal result of `PreviewStickerLive`.
     StickerLivePreview(Result<(PathBuf, Option<PathBuf>), String>),
+    /// Extracts a single video frame at `at` seconds for real-time Start slider scrubbing.
+    SeekStickerPreviewFrame {
+        source: PathBuf,
+        at: f32,
+    },
+    /// Internal result of `SeekStickerPreviewFrame`.
+    StickerPreviewFrame(PathBuf),
     /// Saves a newly created sticker into WhatsApp favorites and syncs it.
     AddCreatedStickerToWhatsApp(PathBuf),
     /// Forces a full sticker sync with the linked phone (favorites + recent + chat stickers).
@@ -1684,6 +1691,8 @@ pub enum Event {
     StickerCreated(Result<(PathBuf, bool, usize, Option<PathBuf>), String>),
     /// Fast 30 FPS cropped/trimmed live preview (WebP + optional OGG audio) is ready.
     StickerLivePreview(Result<(PathBuf, Option<PathBuf>), String>),
+    /// Updated poster frame at the user's chosen `Start` timestamp.
+    StickerPreviewFrame(PathBuf),
     /// Confirms that a created sticker was added to WhatsApp favorites.
     StickerAddedToWhatsApp(PathBuf),
     /// Whether a full sticker sync with WhatsApp is currently running.

@@ -2554,6 +2554,10 @@ pub struct StickerDraft {
     /// Parameters `(crop, start_tenths, duration_tenths, include_audio)` of the
     /// currently rendered live preview so Replay can restart instantly without re-encoding.
     pub live_preview_params: Option<(StickerCrop, i32, i32, bool)>,
+    /// Start timestamp (in tenths of a second) currently shown in `preview` for videos.
+    pub preview_start_tenths: i32,
+    /// True while a background frame extraction for the `Start` slider is in flight.
+    pub seeking_frame: bool,
     /// Finished 512x512 WebP ready for preview and "Add to WhatsApp".
     pub created: Option<CreatedSticker>,
 }
@@ -3326,6 +3330,8 @@ pub enum Action {
     PreviewStickerLive,
     /// Stops the live preview and returns to the interactive crop editor.
     StopStickerLivePreview,
+    /// Extracts the exact video frame at `at_secs` so dragging the Start slider updates the preview live.
+    SeekStickerPreviewFrame(f32),
     /// Adds a created sticker to the user's WhatsApp favorites (uploading and
     /// syncing via AppState) and keeps it in the Favorites shelf.
     AddCreatedStickerToWhatsApp(PathBuf),

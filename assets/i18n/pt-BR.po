@@ -4823,3 +4823,6 @@ msgstr "Prévia em tempo real (30 FPS)"
 
 msgid "Edit crop"
 msgstr "Editar recorte"
+
+msgid "Live preview"
+msgstr "Prévia ao vivo"

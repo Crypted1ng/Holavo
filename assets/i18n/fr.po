@@ -4842,3 +4842,6 @@ msgstr "Aperçu en direct (30 FPS)"
 
 msgid "Edit crop"
 msgstr "Modifier le recadrage"
+
+msgid "Live preview"
+msgstr "Aperçu en direct"

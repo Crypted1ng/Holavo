@@ -4715,3 +4715,6 @@ msgstr "即時預覽（30 FPS）"
 
 msgid "Edit crop"
 msgstr "編輯裁切"
+
+msgid "Live preview"
+msgstr "即時預覽"

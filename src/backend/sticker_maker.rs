@@ -335,6 +335,48 @@ fn extract_video_audio(
     Ok(output.stdout)
 }
 
+/// Extracts a single PNG frame at `at_secs` using hybrid seek so dragging the
+/// `Start` slider shows the exact starting frame of the video sticker in real time.
+pub fn extract_video_frame(
+    source: &Path,
+    at_secs: f32,
+    cache_dir: &Path,
+) -> Result<PathBuf, String> {
+    crate::ffmpeg::ensure_available()?;
+    std::fs::create_dir_all(cache_dir).map_err(|error| error.to_string())?;
+    let (fast, fine) = hybrid_seek_args(at_secs);
+    let tenths = (at_secs.max(0.0) * 10.0).round() as u32;
+    let key = {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(source.to_string_lossy().as_bytes());
+        h.update(tenths.to_le_bytes());
+        let digest = h.finalize();
+        digest[..8]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    let frame_path = cache_dir.join(format!("video-frame-{key}.png"));
+    if frame_path.is_file() {
+        return Ok(frame_path);
+    }
+    let tmp_path = cache_dir.join(format!("video-frame-{key}.png.tmp"));
+    let status = crate::ffmpeg::command()
+        .args(["-y", "-v", "error", "-ss", &fast, "-i"])
+        .arg(source)
+        .args(["-ss", &fine, "-frames:v", "1", "-f", "image2"])
+        .arg(&tmp_path)
+        .status()
+        .map_err(|error| format!("Failed to extract video frame: {error}"))?;
+    if !status.success() || !tmp_path.is_file() {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err("Failed to extract video frame at selected timestamp.".to_owned());
+    }
+    std::fs::rename(&tmp_path, &frame_path).map_err(|error| error.to_string())?;
+    Ok(frame_path)
+}
+
 /// Builds a fast 30 FPS cropped/trimmed live preview (WebP + optional OGG audio)
 /// so the user can watch and listen to the exact chosen moment before creating the sticker.
 pub fn make_video_preview(
@@ -356,8 +398,27 @@ pub fn make_video_preview(
         crop.x,
         crop.y
     );
+    let key = {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(source.to_string_lossy().as_bytes());
+        h.update(crop.x.to_le_bytes());
+        h.update(crop.y.to_le_bytes());
+        h.update(crop.side.to_le_bytes());
+        h.update(trim_start.to_bits().to_le_bytes());
+        h.update(trim_duration.to_bits().to_le_bytes());
+        h.update([u8::from(include_audio)]);
+        let digest = h.finalize();
+        digest[..8]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    let webp_path = cache_dir.join(format!("live-preview-{key}.webp"));
+    let webp_tmp = cache_dir.join(format!("live-preview-{key}.webp.tmp"));
+    // Write to a seekable file (not pipe:1) so ffmpeg patches the RIFF size header.
     let output = crate::ffmpeg::command()
-        .args(["-v", "error", "-ss", &fast, "-i"])
+        .args(["-y", "-v", "error", "-ss", &fast, "-i"])
         .arg(source)
         .args([
             "-ss",
@@ -379,33 +440,15 @@ pub fn make_video_preview(
             "55",
             "-f",
             "webp",
-            "pipe:1",
         ])
+        .arg(&webp_tmp)
         .output()
         .map_err(|error| format!("Failed to build live preview with ffmpeg: {error}"))?;
-    if !output.status.success() || output.stdout.is_empty() {
+    if !output.status.success() || !webp_tmp.is_file() {
+        let _ = std::fs::remove_file(&webp_tmp);
         let err = String::from_utf8_lossy(&output.stderr);
         return Err(format!("Failed to build live preview: {}", err.trim()));
     }
-    let key = {
-        use sha2::{Digest, Sha256};
-        let mut h = Sha256::new();
-        h.update(source.to_string_lossy().as_bytes());
-        h.update(crop.x.to_le_bytes());
-        h.update(crop.y.to_le_bytes());
-        h.update(crop.side.to_le_bytes());
-        h.update(trim_start.to_bits().to_le_bytes());
-        h.update(trim_duration.to_bits().to_le_bytes());
-        h.update([u8::from(include_audio)]);
-        let digest = h.finalize();
-        digest[..8]
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-    };
-    let webp_path = cache_dir.join(format!("live-preview-{key}.webp"));
-    let webp_tmp = cache_dir.join(format!("live-preview-{key}.webp.tmp"));
-    std::fs::write(&webp_tmp, &output.stdout).map_err(|error| error.to_string())?;
     std::fs::rename(&webp_tmp, &webp_path).map_err(|error| error.to_string())?;
     let audio_path = if include_audio {
         let audio = extract_video_audio(source, trim_start, trim_duration)?;
@@ -942,5 +985,30 @@ mod tests {
             audio_sidecar(Path::new("/tmp/abc.webp")),
             PathBuf::from("/tmp/abc.audio.ogg")
         );
+
+        let frame = extract_video_frame(&mp4_path, 0.8, dir.path()).expect("extracts seek frame");
+        assert!(frame.is_file());
+
+        let (preview_webp, preview_audio) = make_video_preview(
+            &mp4_path,
+            StickerCrop::centered(160, 120),
+            0.3,
+            1.2,
+            true,
+            dir.path(),
+        )
+        .expect("builds live preview");
+        let preview_bytes = std::fs::read(&preview_webp).expect("reads preview webp");
+        let riff_size = u32::from_le_bytes(preview_bytes[4..8].try_into().unwrap());
+        assert!(riff_size > 0, "RIFF chunk size must be patched (non-zero)");
+        let dims = image::ImageReader::new(std::io::Cursor::new(&preview_bytes))
+            .with_guessed_format()
+            .expect("format")
+            .into_dimensions()
+            .expect("dimensions");
+        assert_eq!(dims, (320, 320));
+        let dec = webp_animation::Decoder::new(&preview_bytes).expect("webp_animation decodes");
+        assert!(dec.into_iter().count() >= 10);
+        assert!(preview_audio.expect("preview audio").is_file());
     }
 }

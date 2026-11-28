@@ -4745,3 +4745,6 @@ msgstr "Live-voorbeeld (30 FPS)"
 
 msgid "Edit crop"
 msgstr "Uitsnede bewerken"
+
+msgid "Live preview"
+msgstr "Live-voorbeeld"

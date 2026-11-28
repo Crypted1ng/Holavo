@@ -4839,3 +4839,6 @@ msgstr "Live-Vorschau (30 FPS)"
 
 msgid "Edit crop"
 msgstr "Zuschnitt bearbeiten"
+
+msgid "Live preview"
+msgstr "Live-Vorschau"

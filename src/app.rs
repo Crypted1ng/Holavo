@@ -4909,6 +4909,8 @@ impl App {
                     live_preview_loading: false,
                     live_preview_active: false,
                     live_preview_params: None,
+                    preview_start_tenths: 0,
+                    seeking_frame: false,
                     created: None,
                 });
                 if live {
@@ -4947,6 +4949,8 @@ impl App {
                         live_preview_loading: false,
                         live_preview_active: false,
                         live_preview_params: None,
+                        preview_start_tenths: 0,
+                        seeking_frame: false,
                         created: None,
                     });
                     if live {
@@ -5011,6 +5015,12 @@ impl App {
                     }
                 }
             },
+            Event::StickerPreviewFrame(path) => {
+                if let Some(draft) = self.sticker_draft.as_mut() {
+                    draft.preview = path;
+                    draft.seeking_frame = false;
+                }
+            }
             Event::StickerAddedToWhatsApp(path) => {
                 if let Some(draft) = self.sticker_draft.as_mut()
                     && let Some(created) = draft.created.as_mut()
@@ -9704,6 +9714,26 @@ impl App {
                 if let Some(draft) = self.sticker_draft.as_mut() {
                     draft.live_preview_active = false;
                     draft.live_preview_loading = false;
+                }
+            }
+            Action::SeekStickerPreviewFrame(at) => {
+                let cmd = self.sticker_draft.as_mut().and_then(|draft| {
+                    if draft.kind != crate::model::StickerSourceKind::Video || draft.seeking_frame {
+                        return None;
+                    }
+                    let tenths = (at.max(0.0) * 10.0).round() as i32;
+                    if draft.preview_start_tenths == tenths {
+                        return None;
+                    }
+                    draft.preview_start_tenths = tenths;
+                    draft.seeking_frame = true;
+                    Some(Command::SeekStickerPreviewFrame {
+                        source: draft.source.clone(),
+                        at: tenths as f32 / 10.0,
+                    })
+                });
+                if let Some(cmd) = cmd {
+                    self.backend.send(cmd);
                 }
             }
             Action::AddCreatedStickerToWhatsApp(path) => {
@@ -24431,6 +24461,8 @@ mod tests {
                             live_preview_loading: false,
                             live_preview_active: false,
                             live_preview_params: None,
+                            preview_start_tenths: 0,
+                            seeking_frame: false,
                             created: None,
                         });
                         Action::MakeSticker { send: true }

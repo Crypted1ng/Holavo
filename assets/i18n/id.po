@@ -4818,3 +4818,6 @@ msgstr "Pratinjau langsung (30 FPS)"
 
 msgid "Edit crop"
 msgstr "Edit potongan"
+
+msgid "Live preview"
+msgstr "Pratinjau langsung"
