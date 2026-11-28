@@ -4770,3 +4770,6 @@ msgstr "Kırpmayı düzenle"
 
 msgid "Live preview"
 msgstr "Canlı önizleme"
+
+msgid "Pack name (default: ZapFast Plus)"
+msgstr "Paket adı (varsayılan: ZapFast Plus)"

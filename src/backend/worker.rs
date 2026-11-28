@@ -9664,6 +9664,7 @@ impl Worker {
                 trim_start,
                 trim_duration,
                 include_audio,
+                pack_name,
                 emojis,
             } => {
                 let commands = self.commands.clone();
@@ -9677,6 +9678,7 @@ impl Worker {
                         trim_start,
                         trim_duration,
                         include_audio,
+                        &pack_name,
                         &emojis,
                     )
                     .and_then(|(sticker, animated, audio)| {
@@ -15603,8 +15605,13 @@ async fn prepare_sticker(
     sticker_proto.is_animated = Some(animated);
     sticker_proto.width = Some(width);
     sticker_proto.height = Some(height);
+    sticker_proto.sticker_sent_ts = Some(crate::util::now().saturating_mul(1000));
+    let exif_emojis = crate::sticker_meta::emojis(&bytes);
+    if !exif_emojis.is_empty() {
+        sticker_proto.emojis = Some(exif_emojis.join(""));
+    }
 
-    let (message, content_audio) = if let Some(audio_bytes) = audio {
+    let content_audio = if let Some(audio_bytes) = audio {
         let seconds = super::sticker_maker::ogg_opus_duration_secs(&audio_bytes);
         let audio_upload = client
             .upload(audio_bytes.clone(), MediaType::Audio, UploadOptions::default())
@@ -15625,27 +15632,23 @@ async fn prepare_sticker(
             audio_proto,
         )));
 
-        let mut inner = wa::Message::default();
-        inner.sticker_message = MessageField::some(sticker_proto);
-        let mut wrapper = wa::message::FutureProofMessage::default();
-        wrapper.message = MessageField::some(inner);
-        let mut proto = wa::Message::default();
-        proto.audio_sticker_message = MessageField::some(wrapper);
-        (
-            proto,
-            Some(crate::model::StickerAudio {
-                mime: "audio/ogg; codecs=opus".to_owned(),
-                seconds: Some(seconds),
-                size: audio_bytes.len() as u64,
-                path: None,
-                state: crate::model::MediaState::Idle,
-            }),
-        )
+        Some(crate::model::StickerAudio {
+            mime: "audio/ogg; codecs=opus".to_owned(),
+            seconds: Some(seconds),
+            size: audio_bytes.len() as u64,
+            path: None,
+            state: crate::model::MediaState::Idle,
+        })
     } else {
-        let mut proto = wa::Message::default();
-        proto.sticker_message = MessageField::some(sticker_proto);
-        (proto, None)
+        None
     };
+    // Always place StickerMessage directly in `proto.sticker_message` (including
+    // when `sticker_proto.audio` is set) so whatsapp-rust classifies the outgoing
+    // stanza with `type="media"` and `mediatype="sticker"`; wrapping in
+    // `audio_sticker_message` makes wacore emit `type="text"` without mediatype,
+    // which WhatsApp drops for recipients.
+    let mut message = wa::Message::default();
+    message.sticker_message = MessageField::some(sticker_proto);
     Ok(Prepared {
         message,
         content: Content::Sticker {

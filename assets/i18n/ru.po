@@ -4851,3 +4851,6 @@ msgstr "Изменить кадрирование"
 
 msgid "Live preview"
 msgstr "Предпросмотр"
+
+msgid "Pack name (default: ZapFast Plus)"
+msgstr "Название набора (по умолчанию: ZapFast Plus)"

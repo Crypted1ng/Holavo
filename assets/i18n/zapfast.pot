@@ -4574,3 +4574,6 @@ msgstr ""
 
 msgid "Live preview"
 msgstr ""
+
+msgid "Pack name (default: ZapFast Plus)"
+msgstr ""

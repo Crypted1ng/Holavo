@@ -3952,6 +3952,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     transparent: false,
                     crop: crop.moved(0, 130, 900, 1200),
                     keep_transparent: false,
+                    pack_name: String::new(),
                     emojis: "🌅 🌊".into(),
                     converting: false,
                     error: None,

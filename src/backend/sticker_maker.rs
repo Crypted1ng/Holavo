@@ -235,12 +235,23 @@ pub fn make(
     transparent: bool,
     emojis: &[String],
 ) -> Result<Vec<u8>, String> {
+    make_with_pack(bytes, crop, transparent, "", emojis)
+}
+
+/// Makes a still sticker from image bytes with a custom sticker pack name.
+pub fn make_with_pack(
+    bytes: &[u8],
+    crop: StickerCrop,
+    transparent: bool,
+    pack_name: &str,
+    emojis: &[String],
+) -> Result<Vec<u8>, String> {
     let picture = image::load_from_memory(bytes)
         .map_err(|error| format!("This picture could not be read: {error}"))?
         .to_rgba8();
     let sticker = crop_and_scale(&picture, crop, transparent);
     let webp = encode(&sticker)?;
-    Ok(attach_metadata(&webp, emojis))
+    Ok(attach_metadata(&webp, pack_name, emojis))
 }
 
 /// Creates a static, animated, or video sticker according to `kind`.
@@ -253,21 +264,30 @@ pub fn make_media(
     trim_start: f32,
     trim_duration: f32,
     include_audio: bool,
+    pack_name: &str,
     emojis: &[String],
 ) -> Result<(Vec<u8>, bool, Option<Vec<u8>>), String> {
     match kind {
         StickerSourceKind::Static => {
             let bytes = std::fs::read(source).map_err(|error| error.to_string())?;
-            Ok((make(&bytes, crop, transparent, emojis)?, false, None))
+            Ok((
+                make_with_pack(&bytes, crop, transparent, pack_name, emojis)?,
+                false,
+                None,
+            ))
         }
         StickerSourceKind::Animated => {
             let bytes = std::fs::read(source).map_err(|error| error.to_string())?;
             let frames = decode_animated_image(&bytes)?;
             if frames.len() <= 1 {
-                return Ok((make(&bytes, crop, transparent, emojis)?, false, None));
+                return Ok((
+                    make_with_pack(&bytes, crop, transparent, pack_name, emojis)?,
+                    false,
+                    None,
+                ));
             }
             let webp = encode_animated_frames(&frames, crop, transparent)?;
-            Ok((attach_metadata(&webp, emojis), true, None))
+            Ok((attach_metadata(&webp, pack_name, emojis), true, None))
         }
         StickerSourceKind::Video => {
             let webp = make_video_sticker(source, crop, trim_start, trim_duration)?;
@@ -276,7 +296,7 @@ pub fn make_media(
             } else {
                 None
             };
-            Ok((attach_metadata(&webp, emojis), true, audio))
+            Ok((attach_metadata(&webp, pack_name, emojis), true, audio))
         }
     }
 }
@@ -463,12 +483,30 @@ pub fn make_video_preview(
     Ok((webp_path, audio_path))
 }
 
-fn attach_metadata(webp: &[u8], emojis: &[String]) -> Vec<u8> {
+fn pack_id_for_name(pack_name: &str) -> String {
+    if pack_name == "ZapFast Plus" {
+        return "zapfast-plus".to_owned();
+    }
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(pack_name.as_bytes());
+    let digest = h.finalize();
+    let short: String = digest[..6].iter().map(|b| format!("{b:02x}")).collect();
+    format!("zapfast-plus-{short}")
+}
+
+fn attach_metadata(webp: &[u8], pack_name: &str, emojis: &[String]) -> Vec<u8> {
+    let trimmed = pack_name.trim();
+    let name = if trimmed.is_empty() {
+        "ZapFast Plus"
+    } else {
+        trimmed
+    };
     let info = crate::sticker_meta::StickerInfo {
-        pack_id: "zapfast-plus".to_owned(),
-        pack_name: "ZapFast Plus".to_owned(),
+        pack_id: pack_id_for_name(name),
+        pack_name: name.to_owned(),
+        publisher: name.to_owned(),
         emojis: emojis.to_vec(),
-        ..Default::default()
     };
     crate::sticker_meta::write(webp, &info).unwrap_or_else(|| webp.to_vec())
 }
@@ -653,8 +691,14 @@ fn make_video_sticker(
             (24, 10),
         ] {
             let vf = format!("{filter_base},fps={fps}");
+            static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let tmp_path = std::env::temp_dir().join(format!(
+                "zapfast-sticker-{}-{seq}-{fps}-{quality}.webp",
+                std::process::id()
+            ));
             let output = crate::ffmpeg::command()
-                .args(["-v", "error", "-ss", &fast, "-i"])
+                .args(["-y", "-v", "error", "-ss", &fast, "-i"])
                 .arg(source)
                 .args([
                     "-ss",
@@ -676,18 +720,24 @@ fn make_video_sticker(
                     &quality.to_string(),
                     "-f",
                     "webp",
-                    "pipe:1",
                 ])
+                .arg(&tmp_path)
                 .output()
                 .map_err(|error| format!("Erro ao converter vídeo com ffmpeg: {error}"))?;
-            if !output.status.success() || output.stdout.is_empty() {
+            let encoded = std::fs::read(&tmp_path).ok();
+            let _ = std::fs::remove_file(&tmp_path);
+            let Some(bytes) = encoded.filter(|b| !b.is_empty()) else {
+                let err = String::from_utf8_lossy(&output.stderr);
+                return Err(format!("Falha ao converter vídeo: {}", err.trim()));
+            };
+            if !output.status.success() {
                 let err = String::from_utf8_lossy(&output.stderr);
                 return Err(format!("Falha ao converter vídeo: {}", err.trim()));
             }
-            if output.stdout.len() <= ANIMATED_LIMIT {
-                return Ok(output.stdout);
+            if bytes.len() <= ANIMATED_LIMIT {
+                return Ok(bytes);
             }
-            smallest = output.stdout;
+            smallest = bytes;
         }
         if !smallest.is_empty() {
             return Ok(smallest);
@@ -851,6 +901,7 @@ mod tests {
             0.0,
             5.0,
             false,
+            "My Custom Pack",
             &["🔥".to_owned()],
         )
         .expect("makes animated sticker");
@@ -862,6 +913,9 @@ mod tests {
         assert!(decoder.has_animation());
         assert_eq!(image::ImageDecoder::dimensions(&decoder), (SIDE, SIDE));
         assert_eq!(crate::sticker_meta::emojis(&webp), vec!["🔥"]);
+        let meta = crate::sticker_meta::read(&webp).expect("reads custom pack metadata");
+        assert_eq!(meta.pack_name, "My Custom Pack");
+        assert_eq!(meta.publisher, "My Custom Pack");
     }
 
     #[test]
@@ -903,6 +957,7 @@ mod tests {
             0.0,
             1.2,
             false,
+            "",
             &["🎬".to_owned()],
         )
         .expect("makes video sticker");
@@ -961,6 +1016,7 @@ mod tests {
             0.0,
             1.5,
             true,
+            "Audio Pack",
             &[],
         )
         .expect("makes audio sticker");
@@ -977,6 +1033,7 @@ mod tests {
             0.0,
             1.5,
             false,
+            "",
             &[],
         )
         .expect("makes silent video sticker");

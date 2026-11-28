@@ -2537,6 +2537,8 @@ pub struct StickerDraft {
     pub crop: StickerCrop,
     /// Keep see-through pixels instead of filling them with white.
     pub keep_transparent: bool,
+    /// Custom sticker pack name written into WhatsApp's EXIF metadata (defaults to "ZapFast Plus" when blank).
+    pub pack_name: String,
     /// Emojis typed for search, WhatsApp's suggestions, or both.
     pub emojis: String,
     /// True while background conversion is in progress.

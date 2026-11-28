@@ -4842,3 +4842,6 @@ msgstr "Zuschnitt bearbeiten"
 
 msgid "Live preview"
 msgstr "Live-Vorschau"
+
+msgid "Pack name (default: ZapFast Plus)"
+msgstr "Paketname (Standard: ZapFast Plus)"

@@ -4827,3 +4827,6 @@ msgstr "Modifica ritaglio"
 
 msgid "Live preview"
 msgstr "Anteprima in tempo reale"
+
+msgid "Pack name (default: ZapFast Plus)"
+msgstr "Nome del pacchetto (predefinito: ZapFast Plus)"

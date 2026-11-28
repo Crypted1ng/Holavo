@@ -4821,3 +4821,6 @@ msgstr "Edit potongan"
 
 msgid "Live preview"
 msgstr "Pratinjau langsung"
+
+msgid "Pack name (default: ZapFast Plus)"
+msgstr "Nama paket (bawaan: ZapFast Plus)"

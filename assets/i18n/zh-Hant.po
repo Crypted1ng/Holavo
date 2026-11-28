@@ -4718,3 +4718,6 @@ msgstr "編輯裁切"
 
 msgid "Live preview"
 msgstr "即時預覽"
+
+msgid "Pack name (default: ZapFast Plus)"
+msgstr "貼圖包名稱（預設：ZapFast Plus）"

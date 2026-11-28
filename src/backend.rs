@@ -1229,6 +1229,7 @@ pub enum Command {
         trim_start: f32,
         trim_duration: f32,
         include_audio: bool,
+        pack_name: String,
         emojis: Vec<String>,
     },
     /// Internal result of `CreateSticker`.

@@ -4826,3 +4826,6 @@ msgstr "Editar recorte"
 
 msgid "Live preview"
 msgstr "Prévia ao vivo"
+
+msgid "Pack name (default: ZapFast Plus)"
+msgstr "Nome do pacote (padrão: ZapFast Plus)"

@@ -1874,6 +1874,29 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
         .inner_margin(Margin::symmetric(10, 6))
         .show(ui, |ui| {
             ui.add(
+                egui::TextEdit::singleline(&mut draft.pack_name)
+                    .id(egui::Id::new("sticker-maker-pack-name"))
+                    .hint_text(
+                        egui::RichText::new(gettext(
+                            locale,
+                            "Pack name (default: ZapFast Plus)",
+                        ))
+                        .color(palette.dim)
+                        .font(theme::regular(13.0)),
+                    )
+                    .font(theme::regular(13.0))
+                    .text_color(palette.text)
+                    .frame(Frame::NONE)
+                    .desired_width(f32::INFINITY),
+            );
+        });
+
+    Frame::new()
+        .fill(palette.surface)
+        .corner_radius(CornerRadius::same(theme::RADIUS))
+        .inner_margin(Margin::symmetric(10, 6))
+        .show(ui, |ui| {
+            ui.add(
                 egui::TextEdit::singleline(&mut draft.emojis)
                     .id(egui::Id::new("sticker-maker-emojis"))
                     .hint_text(

@@ -4717,3 +4717,6 @@ msgstr "编辑裁剪"
 
 msgid "Live preview"
 msgstr "实时预览"
+
+msgid "Pack name (default: ZapFast Plus)"
+msgstr "贴纸包名称（默认：ZapFast Plus）"

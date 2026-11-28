@@ -4901,6 +4901,7 @@ impl App {
                     transparent,
                     crop: crate::model::StickerCrop::centered(width, height),
                     keep_transparent: transparent,
+                    pack_name: String::new(),
                     emojis: String::new(),
                     converting: false,
                     error: None,
@@ -4941,6 +4942,7 @@ impl App {
                             inspected.height,
                         ),
                         keep_transparent: inspected.transparent,
+                        pack_name: String::new(),
                         emojis: String::new(),
                         converting: false,
                         error: None,
@@ -9658,6 +9660,7 @@ impl App {
                         include_audio: draft.kind == crate::model::StickerSourceKind::Video
                             && draft.has_audio
                             && draft.include_audio,
+                        pack_name: draft.pack_name.clone(),
                         emojis: crate::sticker_meta::clean_emojis(&draft.emojis),
                     }
                 });
@@ -24453,6 +24456,7 @@ mod tests {
                             transparent: false,
                             crop: crate::model::StickerCrop::centered(1, 1),
                             keep_transparent: false,
+                            pack_name: String::new(),
                             emojis: String::new(),
                             converting: false,
                             error: None,
