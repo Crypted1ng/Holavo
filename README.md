@@ -34,7 +34,7 @@ Other platforms can use the [releases page](https://github.com/lucasapolinarioo/
 
 ## About this fork
 
-ZapFast Plus is an unofficial personal fork of [crmne/zapfast](https://github.com/crmne/zapfast), written in Rust with [egui](https://www.egui.rs), [fastframe](https://fastframe.dev), and [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust). It is not affiliated with ZapFast upstream, WhatsApp, or Meta.
+ZapFast Plus is an unofficial personal fork of [crmne/zapfast](https://github.com/crmne/zapfast) maintained by [Lucas Apolinário](https://github.com/lucasapolinarioo) (upstream ZapFast by [Carmine Paolino](https://paolino.me)), written in Rust with [egui](https://www.egui.rs), [fastframe](https://fastframe.dev), and [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust). It is not affiliated with ZapFast upstream, WhatsApp, or Meta.
 
 Original copyright, license terms, and third-party notices remain in [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The auto-updater in `src/updates.rs` points to `lucasapolinarioo/zapfast-plus` so upstream ZapFast releases do not overwrite fork builds.
 
@@ -53,6 +53,12 @@ All extra controls live under the GB sections in Settings and in chat/message co
 - Opt-in Android pairing mode for View-Once compatibility: registers fresh sessions with `ClientProfile::android("13")` (`UserAgent.platform = ANDROID`, or `ClientProfile::smb_android("13")` with `web_info` for WhatsApp Business accounts) and `DeviceProps` `PlatformType::ANDROID_PHONE` so WhatsApp delivers live View-Once media keys (requires unlinking and scanning the QR code again)
 - Anonymous status viewing (suppresses status read receipts)
 - Screen privacy blur mode (`Ctrl+Shift+B`) for the chat list, with an optional toggle to blur open message bubbles until hovered
+- Per-contact and per-group custom privacy overrides (hide blue ticks, hide second tick, hide typing/recording, hide status views, preserve view-once, and per-group Ghost mode)
+- Per-contact call blocker (reject or silence calls from specific contacts) plus optional unknown-caller blocking
+- Always-online mode (periodic `available` presence heartbeat while connected, respecting Ghost mode and DND)
+- Internal Do Not Disturb (DND) mode (pauses the WhatsApp connection cleanly and silences notifications while keeping local chats readable offline, with a quick toggle on the rail)
+- Notification protection (separate toggles to hide sender name, message preview, and caller identity across messages, calls, reminders, and status alerts)
+- App Lock and Locked Chats support Password, PIN (4–8 digits), and 3x3 Pattern lock (salted PBKDF2-HMAC-SHA256 with domain separation, numeric keypad, and interactive pattern grid with collinear midpoint insertion)
 - Additional inactivity auto-lock intervals (1, 5, 15, 30, and 60 minutes)
 
 ### Messaging and productivity
@@ -65,27 +71,39 @@ All extra controls live under the GB sections in Settings and in chat/message co
 - Confirmation dialogs before sending stickers, sending voice notes, or starting calls
 - Option to hide call buttons from the chat header
 - Message reminders (15 minutes, 1 hour, or tomorrow) with desktop notifications and in-app banners
+- Forward without the forwarded tag (globally or per dispatch) and forward audio as freshly recorded voice notes (re-encoded to clean Opus PTT without forwarded metadata)
+- Voice changer for voice notes with 8 built-in FFmpeg presets (Robot, Deep, Chipmunk, Echo, Slow, Fast, Underwater, Helium) selectable in the recording strip and previewable before sending
+- Selective message cleanup (filter archived messages by chat, media type, and age with starred/pinned exclusions, impact preview, and optional cached media removal)
+- Integrated HTTP/HTTPS link browser/reader in pure Rust with history navigation, address bar, clickable links, inline images, and open-externally control
+- Advanced group management (member search and role filters, Creator badge, copy list and CSV export, one-click `@all` and `@admins` mentions, bulk admin actions, join request approval/rejection, and inline invite QR code preview)
+- Local backup and restore via SQLCipher-safe `.zfbackup` archives and encrypted device-to-device history transfer via `.zftransfer` bundles (idempotent merge and media path remapping without ever copying `session.db`)
 
 ### Media, audio, stickers, and status
-- Built-in status viewer with anonymous viewing and one-click media download
+- Built-in status viewer with anonymous viewing, one-click media download, HD photo/1080p video status publishing, automatic 30s/60s FFmpeg splitting for long status videos, and new status notifications with per-contact watch lists
+- Native in-app full-window video viewer for videos, GIFs, video attachments, and captured status videos (with automatic background FFmpeg compatibility transcoding for HEVC/H.265, VP9, AV1, `.mov`, `.mkv`, and `.webm` using GPU `-hwaccel auto` with CPU fallback)
 - Bulk export of downloaded media from the open conversation (automatically queues missing items for download)
 - Custom voice playback speeds (`1x`, `1.25x`, `1.5x`, `1.75x`, `2x`, `2.5x`)
-- Full WhatsApp audio sticker support (`audio_sticker_message` and `StickerMessage.audio`), including automatic startup backfill of older archived `Unsupported: message` rows, continuous default animation in chats, and click-to-play audio
-- All animated stickers (regular animated WebP, Lottie, and audio stickers) play continuously by default in conversations instead of staying static until hovered
-- Built-in sticker creator accessible from the bottom-left navigation rail (and the sticker picker): supports static images (PNG, JPG, WebP), animated images (GIF, animated WebP), and video clips (MP4, WebM, MOV, MKV) with interactive square cropping, video trim controls, live preview, and a direct "Adicionar ao WhatsApp" button that uploads and syncs the sticker into your WhatsApp favorites
+- Full WhatsApp audio sticker support (`audio_sticker_message` and `StickerMessage.audio`), including automatic startup backfill of older archived `Unsupported: message` rows, continuous default animation in chats, opening the sticker modal on sticker click, and playing/pausing audio when clicking the audio badge
+- All animated stickers (regular animated WebP, Lottie, and audio stickers) play continuously by default in conversations and auto-play in the sticker picker and pack previews without requiring hover
+- Built-in Video / Audio Sticker Maker accessible from the bottom-left navigation rail and sticker picker: supports static images (PNG, JPG, WebP), animated images (GIF, animated WebP), and video clips (MP4, WebM, MOV, MKV) with interactive square cropping, real-time Start frame scrubbing, 30 FPS live preview with audio, optional audio extraction (`.audio.ogg` Opus sidecar), custom sticker pack names, strict `<= 500 KB` mobile compliance, managed FFmpeg resolution, GPU hardware decoding (`-hwaccel auto` with CPU fallback), binary search over quality tiers, and parallel audio extraction; audio sticker favorites stay local with audio and offer an optional "Save with audio on phone" send-to-self action
+- Larger videos, large files up to 2 GB, and batch sending up to 90 photos simultaneously with disk-streaming encryption/upload, smart video transcoding or document routing, bounded background thumbnails, 4-permit upload concurrency, and collapsed batch upload strips
+- Per-chat media visibility controls (click-to-reveal masking in chat and gallery, private cache routing, and media export protection)
+- Advanced download manager (per-media-type auto-download rules, configurable MB ceiling, concurrency limits, per-chat download policies, pause/resume queue, and per-item cancellation)
 - Full automatic sticker synchronization on login / QR scan (favorites via `RegularLow` AppState snapshot replay plus recent and chat stickers), along with a manual "Sincronizar figurinhas" button in the sticker menu to force a fresh resync at any time
 - Save stickers directly as PNG or original WebP from the context menu
 - High-quality JPEG (quality 98) when converting PNG, WebP, or clipboard images (original JPEGs are already sent without recompression)
 
 ### Interface, updates, and branding
 - Default AMOLED Crimson theme with pure black backgrounds (`#000000`), white text and inactive sidebar icons, crimson active controls and accents, and a full-colour black-and-red taskbar/tray icon
+- Runtime emoji style switcher (System, Noto, Monochrome, Twemoji, OpenMoji, Apple, Facebook, and custom local PNG/SVG folders) with live preview and cache management
 - Automatic update modal with a blurred fullscreen backdrop whenever a new GitHub release is published: detects the user's OS and Linux distribution/package format (Windows MSI/ZIP, macOS Universal DMG, Linux AppImage, `.deb`, `.rpm`, Flatpak, or local binary), verifies SHA-256 checksums, downloads and installs the new release in one click, and restarts while preserving the user's login, chats, stickers, and settings
 - Optional GB-style top filter tabs (Chats, Unread, Groups, Favorites) with unread counters
 - Unlimited local pinned chats (persisted locally beyond WhatsApp's 3-pin sync limit)
 - Contact online alert notifications
 - Bubble corner radius slider, message font scale multiplier, and monospace message toggle
 - Per-chat custom wallpaper overrides (color or local image)
-- Custom ZapFast Plus icon (black circular background, red message outline, red `+` mark)
+- Custom ZapFast Plus icon (black circular background, red message outline, red `+` mark) and updated About branding crediting **Lucas Apolinário** alongside **Carmine Paolino**
+- Full localization across 12 languages including complete Brazilian Portuguese (`pt-BR`) translations for all ZapFast Plus modules
 
 ## Community
 
