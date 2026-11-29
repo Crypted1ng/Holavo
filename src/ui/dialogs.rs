@@ -1552,7 +1552,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                 ui,
                 gettext(
                     locale,
-                    "Sent to yourself. Open it on your phone and add to Favorites to keep audio.",
+                    "Sent to your chat. Tap the sticker manually on your phone and save it to keep the audio.",
                 ),
                 theme::medium(12.5),
                 palette.accent,
@@ -1563,9 +1563,9 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
         {
             ui.add_space(6.0);
             let self_label = if created.sent_to_self {
-                gettext(locale, "Sent to myself")
+                gettext(locale, "Sent to your chat")
             } else {
-                gettext(locale, "Send to myself (favorite with audio on phone)")
+                gettext(locale, "Save with audio on phone")
             };
             if theme::soft_button(
                 ui,
@@ -1584,6 +1584,15 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                 app.actions
                     .push(Action::SendCreatedStickerToSelf(created.path.clone()));
             }
+            theme::text(
+                ui,
+                gettext(
+                    locale,
+                    "(The sticker is sent to your chat; tap it manually on your phone and choose Save to save it with audio)",
+                ),
+                theme::regular(11.5),
+                palette.dim,
+            );
         }
         ui.add_space(8.0);
         let can_send = app.open_chat.is_some();

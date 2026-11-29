@@ -4797,3 +4797,15 @@ msgstr "ZapFast'e kaydedildi"
 
 msgid "Save to ZapFast"
 msgstr "ZapFast'e kaydet"
+
+msgid "Sent to your chat. Tap the sticker manually on your phone and save it to keep the audio."
+msgstr "Sohbetinize gönderildi. Sesi korumak için telefonunuzda çıkartmaya manuel olarak dokunup kaydedin."
+
+msgid "Sent to your chat"
+msgstr "Sohbetinize gönderildi"
+
+msgid "Save with audio on phone"
+msgstr "Telefona sesli olarak kaydet"
+
+msgid "(The sticker is sent to your chat; tap it manually on your phone and choose Save to save it with audio)"
+msgstr "(Çıkartma sohbetinize gönderilir; sesli kaydetmek için telefonunuzda manuel olarak dokunup Kaydet'i seçin)"

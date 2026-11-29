@@ -9787,7 +9787,7 @@ impl App {
                     }
                     self.toast(crate::i18n::gettext(
                         self.locale,
-                        "Sent to yourself. Open it on your phone and add to Favorites to keep audio.",
+                        "Sent to your chat. Tap the sticker manually on your phone and save it to keep the audio.",
                     ));
                 }
             }

@@ -4601,3 +4601,15 @@ msgstr ""
 
 msgid "Save to ZapFast"
 msgstr ""
+
+msgid "Sent to your chat. Tap the sticker manually on your phone and save it to keep the audio."
+msgstr ""
+
+msgid "Sent to your chat"
+msgstr ""
+
+msgid "Save with audio on phone"
+msgstr ""
+
+msgid "(The sticker is sent to your chat; tap it manually on your phone and choose Save to save it with audio)"
+msgstr ""

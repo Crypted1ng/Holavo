@@ -4744,3 +4744,15 @@ msgstr "已保存到 ZapFast"
 
 msgid "Save to ZapFast"
 msgstr "保存到 ZapFast"
+
+msgid "Sent to your chat. Tap the sticker manually on your phone and save it to keep the audio."
+msgstr "已发送到您的聊天。请在手机上手动点击该贴纸并保存以保留音频。"
+
+msgid "Sent to your chat"
+msgstr "已发送到您的聊天"
+
+msgid "Save with audio on phone"
+msgstr "在手机上带音频保存"
+
+msgid "(The sticker is sent to your chat; tap it manually on your phone and choose Save to save it with audio)"
+msgstr "（贴纸会发送到您的聊天中；请在手机上手动点击它并选择保存，即可带音频保存）"

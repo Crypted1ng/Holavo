@@ -4872,3 +4872,15 @@ msgstr "Enregistré dans ZapFast"
 
 msgid "Save to ZapFast"
 msgstr "Enregistrer dans ZapFast"
+
+msgid "Sent to your chat. Tap the sticker manually on your phone and save it to keep the audio."
+msgstr "Envoyé dans votre discussion. Appuyez manuellement sur le sticker sur votre téléphone et enregistrez-le pour garder l'audio."
+
+msgid "Sent to your chat"
+msgstr "Envoyé dans votre discussion"
+
+msgid "Save with audio on phone"
+msgstr "Enregistrer avec audio sur le téléphone"
+
+msgid "(The sticker is sent to your chat; tap it manually on your phone and choose Save to save it with audio)"
+msgstr "(Le sticker est envoyé dans votre discussion ; appuyez dessus manuellement sur votre téléphone puis sur Enregistrer pour le garder avec l'audio)"

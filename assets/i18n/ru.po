@@ -4878,3 +4878,15 @@ msgstr "Сохранено в ZapFast"
 
 msgid "Save to ZapFast"
 msgstr "Сохранить в ZapFast"
+
+msgid "Sent to your chat. Tap the sticker manually on your phone and save it to keep the audio."
+msgstr "Отправлено в ваш чат. Нажмите на стикер вручную на телефоне и сохраните его, чтобы оставить звук."
+
+msgid "Sent to your chat"
+msgstr "Отправлено в ваш чат"
+
+msgid "Save with audio on phone"
+msgstr "Сохранить со звуком на телефоне"
+
+msgid "(The sticker is sent to your chat; tap it manually on your phone and choose Save to save it with audio)"
+msgstr "(Стикер отправляется в ваш чат; нажмите на него вручную на телефоне и выберите «Сохранить», чтобы сохранить его со звуком)"
