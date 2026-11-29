@@ -4779,3 +4779,21 @@ msgstr "Paket adı"
 
 msgid "Pack: {name}"
 msgstr "Paket: {name}"
+
+msgid "Saved to ZapFast Favorites with audio (not synced silently to phone)."
+msgstr "Sesli olarak ZapFast favorilerine kaydedildi (telefona sessiz kopya gönderilmedi)."
+
+msgid "Sent to yourself. Open it on your phone and add to Favorites to keep audio."
+msgstr "Kendinize gönderildi. Sesi korumak için telefonunuzda açıp favorilere ekleyin."
+
+msgid "Sent to myself"
+msgstr "Kendime gönderildi"
+
+msgid "Send to myself (favorite with audio on phone)"
+msgstr "Kendime gönder (telefonda sesli favorile)"
+
+msgid "Saved to ZapFast"
+msgstr "ZapFast'e kaydedildi"
+
+msgid "Save to ZapFast"
+msgstr "ZapFast'e kaydet"

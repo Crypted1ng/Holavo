@@ -8756,7 +8756,9 @@ impl Worker {
                 path,
                 quoting,
             } => self.send_sticker(chat, path, quoting),
-            Command::SaveSticker { path } => self.favorite_sticker(&path),
+            Command::SaveSticker { path } => {
+                self.favorite_sticker(&path);
+            }
             Command::RemoveRecentSticker { path } => self.remove_recent_sticker(&path),
             Command::ForgetSticker { path } => self.unfavorite_sticker(&path),
             Command::FavoritePushed {
@@ -9746,11 +9748,15 @@ impl Worker {
                 self.emit(Event::StickerPreviewFrame(path));
             }
             Command::AddCreatedStickerToWhatsApp(path) => {
-                self.favorite_sticker(&path);
-                self.emit(Event::StickerAddedToWhatsApp(path));
-                self.emit(Event::Info(
-                    "Figurinha adicionada aos seus favoritos do WhatsApp!".to_owned(),
-                ));
+                if let Some(local_audio_only) = self.favorite_sticker(&path) {
+                    self.emit(Event::StickerAddedToWhatsApp(path));
+                    let msg = if local_audio_only {
+                        "Figurinha com áudio salva nos favoritos do ZapFast (sem cópia muda no celular)."
+                    } else {
+                        "Figurinha adicionada aos seus favoritos do WhatsApp!"
+                    };
+                    self.emit(Event::Info(msg.to_owned()));
+                }
             }
             Command::SyncStickers => {
                 self.sync_all_stickers(true);

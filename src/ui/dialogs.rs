@@ -1537,12 +1537,53 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
             palette.dim,
         );
         if created.added_to_whatsapp {
+            let saved_msg = if created.audio_path.is_some() {
+                gettext(
+                    locale,
+                    "Saved to ZapFast Favorites with audio (not synced silently to phone).",
+                )
+            } else {
+                gettext(locale, "Saved to your Favorites and synced with WhatsApp.")
+            };
+            theme::text(ui, saved_msg, theme::medium(12.5), palette.accent);
+        }
+        if created.sent_to_self {
             theme::text(
                 ui,
-                gettext(locale, "Saved to your Favorites and synced with WhatsApp."),
+                gettext(
+                    locale,
+                    "Sent to yourself. Open it on your phone and add to Favorites to keep audio.",
+                ),
                 theme::medium(12.5),
                 palette.accent,
             );
+        }
+        if created.audio_path.is_some()
+            && app.me.as_deref().is_some_and(|id| !id.is_empty())
+        {
+            ui.add_space(6.0);
+            let self_label = if created.sent_to_self {
+                gettext(locale, "Sent to myself")
+            } else {
+                gettext(locale, "Send to myself (favorite with audio on phone)")
+            };
+            if theme::soft_button(
+                ui,
+                &palette,
+                Some(if created.sent_to_self {
+                    Icon::Check
+                } else {
+                    Icon::Send
+                }),
+                &self_label,
+                false,
+            )
+            .clicked()
+                && !created.sent_to_self
+            {
+                app.actions
+                    .push(Action::SendCreatedStickerToSelf(created.path.clone()));
+            }
         }
         ui.add_space(8.0);
         let can_send = app.open_chat.is_some();
@@ -1558,7 +1599,13 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                 reset_draft = true;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let add_label = if created.added_to_whatsapp {
+                let add_label = if created.audio_path.is_some() {
+                    if created.added_to_whatsapp {
+                        gettext(locale, "Saved to ZapFast")
+                    } else {
+                        gettext(locale, "Save to ZapFast")
+                    }
+                } else if created.added_to_whatsapp {
                     gettext(locale, "Added to WhatsApp")
                 } else {
                     gettext(locale, "Add to WhatsApp")

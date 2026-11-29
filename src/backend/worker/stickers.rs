@@ -464,14 +464,21 @@ impl Worker {
         });
     }
 
-    /// Makes a sticker a favorite here and on the phone.
-    pub(super) fn favorite_sticker(&mut self, path: &Path) {
+    /// Makes a sticker a favorite here, and on the phone when it has no audio.
+    ///
+    /// WhatsApp's AppState `StickerAction` protocol carries only the WebP image
+    /// (never the companion `.ogg` audio track), so syncing an audio sticker via
+    /// AppState creates a silent copy in mobile Favorites. Keeping audio
+    /// favorites local avoids polluting mobile Favorites with silent duplicates.
+    /// Returns `Some(true)` for a local-only audio favorite, `Some(false)` when
+    /// synced to the phone, or `None` on error.
+    pub(super) fn favorite_sticker(&mut self, path: &Path) -> Option<bool> {
         let dir = self.dirs.saved_sticker_dir();
         let hash = match super::super::sticker_store::save(&dir, path) {
             Ok(hash) => hash,
             Err(error) => {
                 self.emit(Event::Error(format!("Could not add to favorites: {error}")));
-                return;
+                return None;
             }
         };
         let made_dir = self.dirs.sticker_cache_dir().join("made");
@@ -479,31 +486,52 @@ impl Worker {
             super::super::sticker_maker::find_audio_sidecar(path, &bytes, &dir, &made_dir)
         });
         let dst_audio = dir.join(format!("{hash}.audio.ogg"));
-        if let Some(src) = src_audio {
+        let has_audio = if let Some(src) = src_audio {
             if src != dst_audio {
                 let _ = std::fs::copy(&src, &dst_audio);
             }
+            dst_audio.is_file()
         } else {
             let _ = std::fs::remove_file(&dst_audio);
+            false
+        };
+        if has_audio {
+            self.emit_stickers();
+            Some(true)
+        } else {
+            self.favorite_changed_here(hash, true);
+            Some(false)
         }
-        self.favorite_changed_here(hash, true);
     }
 
-    /// Removes a favorite here and on the phone.
+    /// Removes a favorite here and on the phone (unless it was a local-only
+    /// audio favorite that was never synced with the phone).
     pub(super) fn unfavorite_sticker(&mut self, path: &Path) {
         // Restrict deletion to files in the favorites directory.
         if !path.starts_with(self.dirs.saved_sticker_dir()) {
             return;
         }
+        let audio_path = super::super::sticker_maker::audio_sidecar(path);
+        let had_audio = audio_path.is_file();
         let hash = std::fs::read(path)
             .ok()
             .map(|bytes| super::super::sticker_store::content_hash(&bytes));
         if std::fs::remove_file(path).is_err() {
             return;
         }
-        let _ = std::fs::remove_file(super::super::sticker_maker::audio_sidecar(path));
+        let _ = std::fs::remove_file(audio_path);
         match hash {
-            Some(hash) => self.favorite_changed_here(hash, false),
+            Some(hash) => {
+                let synced_on_phone = matches!(
+                    self.archive.favorite_sticker(&hash),
+                    Ok(Some(known)) if known.favorite
+                );
+                if had_audio && !synced_on_phone {
+                    self.emit_stickers();
+                } else {
+                    self.favorite_changed_here(hash, false);
+                }
+            }
             None => self.emit_stickers(),
         }
     }
@@ -532,8 +560,12 @@ impl Worker {
             return;
         }
         let dir = self.dirs.saved_sticker_dir();
-        // Saved files the sync table has never seen are favorites to send.
+        // Saved files the sync table has never seen are favorites to send,
+        // except local audio stickers (WhatsApp's AppState carries no audio).
         for path in super::super::sticker_store::saved(&dir) {
+            if super::super::sticker_maker::audio_sidecar(&path).is_file() {
+                continue;
+            }
             let Some(hash) = path
                 .file_stem()
                 .map(|stem| stem.to_string_lossy().into_owned())
@@ -565,6 +597,9 @@ impl Worker {
         }
         let pushes: Vec<FavoritePush> = waiting
             .into_iter()
+            .filter(|(hash, state)| {
+                !(state.favorite && dir.join(format!("{hash}.audio.ogg")).is_file())
+            })
             .map(|(hash, state)| {
                 let action = state
                     .action
@@ -581,6 +616,9 @@ impl Worker {
                 }
             })
             .collect();
+        if pushes.is_empty() {
+            return;
+        }
         self.favorites_pushing = true;
         let commands = self.commands.clone();
         tokio::spawn(async move {
@@ -693,6 +731,7 @@ impl Worker {
         );
         if !favorite {
             let path = self.dirs.saved_sticker_dir().join(format!("{hash}.webp"));
+            let _ = std::fs::remove_file(super::super::sticker_maker::audio_sidecar(&path));
             if std::fs::remove_file(&path).is_ok() {
                 self.emit_stickers();
             }
@@ -767,8 +806,20 @@ impl Worker {
         let Some(source) = self.local_sticker_copy(hash) else {
             return false;
         };
-        match super::super::sticker_store::save(&self.dirs.saved_sticker_dir(), &source) {
-            Ok(_) => {
+        let dir = self.dirs.saved_sticker_dir();
+        match super::super::sticker_store::save(&dir, &source) {
+            Ok(saved_hash) => {
+                let made_dir = self.dirs.sticker_cache_dir().join("made");
+                if let Ok(bytes) = std::fs::read(&source)
+                    && let Some(src_audio) = super::super::sticker_maker::find_audio_sidecar(
+                        &source, &bytes, &dir, &made_dir,
+                    )
+                {
+                    let dst_audio = dir.join(format!("{saved_hash}.audio.ogg"));
+                    if src_audio != dst_audio {
+                        let _ = std::fs::copy(&src_audio, &dst_audio);
+                    }
+                }
                 log::info!("favorite sticker copied from a local copy");
                 self.emit_stickers();
                 true
@@ -2068,5 +2119,79 @@ mod tests {
             redacted("HTTP 410 for https://mmg.whatsapp.net/v/t62/x?oh=1"),
             "HTTP 410 for <link>"
         );
+    }
+
+    #[test]
+    fn audio_sticker_favorite_stays_local_without_syncing_silent_copy() {
+        let (mut worker, root, events, _commands) = sticker_worker();
+        let bytes = sticker_bytes("made audio sticker");
+        let audio = b"OggS-fake-opus-payload".to_vec();
+        let file = root.path().join("made.webp");
+        let audio_file = crate::backend::sticker_maker::audio_sidecar(&file);
+        std::fs::write(&file, &bytes).expect("writes webp");
+        std::fs::write(&audio_file, &audio).expect("writes audio");
+
+        assert_eq!(worker.favorite_sticker(&file), Some(true));
+
+        let hash = crate::backend::sticker_store::content_hash(&bytes);
+        let saved = worker.dirs.saved_sticker_dir().join(format!("{hash}.webp"));
+        let saved_audio = crate::backend::sticker_maker::audio_sidecar(&saved);
+        assert_eq!(std::fs::read(&saved).ok(), Some(bytes));
+        assert_eq!(std::fs::read(&saved_audio).ok(), Some(audio));
+        assert_eq!(favorites_listed(&events), Some(vec![saved.clone()]));
+        assert!(
+            worker.archive.favorite_sticker(&hash).expect("reads").is_none(),
+            "local-only audio favorite must not queue a silent phone sync"
+        );
+        assert!(
+            worker
+                .archive
+                .unpushed_favorite_stickers()
+                .expect("lists")
+                .is_empty()
+        );
+
+        worker.unfavorite_sticker(&saved);
+        assert!(!saved.exists());
+        assert!(!saved_audio.exists());
+        assert!(
+            worker
+                .archive
+                .unpushed_favorite_stickers()
+                .expect("lists")
+                .is_empty(),
+            "removing a local-only audio favorite should not push an app-state mutation"
+        );
+    }
+
+    #[test]
+    fn phone_favorite_copies_local_audio_sidecar_and_removal_cleans_it() {
+        let (mut worker, root, _events, _commands) = sticker_worker();
+        let bytes = sticker_bytes("received audio sticker");
+        let audio = b"OggS-cached-audio".to_vec();
+        let hash = crate::backend::sticker_store::content_hash(&bytes);
+        let cached = root.path().join("chat_3AD9.webp");
+        let cached_audio = root.path().join("chat_3AD9_sticker_audio.ogg");
+        std::fs::write(&cached, &bytes).expect("writes webp");
+        std::fs::write(&cached_audio, &audio).expect("writes sidecar");
+        worker
+            .archive
+            .upsert_phone_sticker(&hash, b"meta", 100, 1.0)
+            .expect("stores");
+        worker
+            .archive
+            .set_sticker_path(&hash, &cached)
+            .expect("stores");
+
+        worker.favorite_sticker_update(&phone_favorite(&bytes, true, now_millis()));
+
+        let saved = worker.dirs.saved_sticker_dir().join(format!("{hash}.webp"));
+        let saved_audio = crate::backend::sticker_maker::audio_sidecar(&saved);
+        assert_eq!(std::fs::read(&saved).ok(), Some(bytes.clone()));
+        assert_eq!(std::fs::read(&saved_audio).ok(), Some(audio));
+
+        worker.favorite_sticker_update(&phone_favorite(&bytes, false, now_millis() + 1000));
+        assert!(!saved.exists());
+        assert!(!saved_audio.exists(), "orphan .audio.ogg must be cleaned up");
     }
 }

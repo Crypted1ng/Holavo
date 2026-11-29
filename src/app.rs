@@ -4993,6 +4993,7 @@ impl App {
                             audio_path,
                             pack_name: effective_pack,
                             added_to_whatsapp: false,
+                            sent_to_self: false,
                         });
                     }
                 }
@@ -9768,6 +9769,26 @@ impl App {
                         quoting,
                     });
                     self.dialog = None;
+                }
+            }
+            Action::SendCreatedStickerToSelf(path) => {
+                if let Some(chat) = self.me.clone().filter(|id| !id.is_empty()) {
+                    self.flush_deferred_receipts(&chat);
+                    self.backend.send(Command::SendSticker {
+                        chat,
+                        path: path.clone(),
+                        quoting: None,
+                    });
+                    if let Some(draft) = self.sticker_draft.as_mut()
+                        && let Some(created) = draft.created.as_mut()
+                        && created.path == path
+                    {
+                        created.sent_to_self = true;
+                    }
+                    self.toast(crate::i18n::gettext(
+                        self.locale,
+                        "Sent to yourself. Open it on your phone and add to Favorites to keep audio.",
+                    ));
                 }
             }
             Action::SyncStickers => {

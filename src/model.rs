@@ -2512,6 +2512,8 @@ pub struct CreatedSticker {
     /// Pack name embedded into the sticker's EXIF metadata.
     pub pack_name: String,
     pub added_to_whatsapp: bool,
+    /// True after the user explicitly sends this sticker to "Message yourself".
+    pub sent_to_self: bool,
 }
 
 /// A picture, animated GIF/WebP, or video on its way to becoming a sticker.
@@ -3341,6 +3343,9 @@ pub enum Action {
     AddCreatedStickerToWhatsApp(PathBuf),
     /// Sends a created sticker directly to the currently open chat.
     SendCreatedSticker(PathBuf),
+    /// Explicitly sends a created audio sticker to "Message yourself" so the
+    /// user can favorite it with audio on their phone.
+    SendCreatedStickerToSelf(PathBuf),
     /// Forces a full sticker sync with the phone (favorites + recent + chat stickers).
     SyncStickers,
     /// Makes the drafted sticker, then sends it to the open chat or adds it

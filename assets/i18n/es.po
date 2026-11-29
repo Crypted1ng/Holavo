@@ -4835,3 +4835,21 @@ msgstr "Nombre del paquete"
 
 msgid "Pack: {name}"
 msgstr "Paquete: {name}"
+
+msgid "Saved to ZapFast Favorites with audio (not synced silently to phone)."
+msgstr "Guardada con audio en los favoritos de ZapFast (sin copia muda en el teléfono)."
+
+msgid "Sent to yourself. Open it on your phone and add to Favorites to keep audio."
+msgstr "Enviada a ti mismo. Ábrela en tu teléfono y agrégala a favoritos para conservar el audio."
+
+msgid "Sent to myself"
+msgstr "Enviada a mí mismo"
+
+msgid "Send to myself (favorite with audio on phone)"
+msgstr "Enviarme a mí mismo (guardar con audio en el teléfono)"
+
+msgid "Saved to ZapFast"
+msgstr "Guardada en ZapFast"
+
+msgid "Save to ZapFast"
+msgstr "Guardar en ZapFast"
