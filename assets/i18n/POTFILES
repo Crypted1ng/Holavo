@@ -33,3 +33,7 @@ src/group_admin.rs
 src/ui/polls.rs
 src/ui/update.rs
 src/a11y.rs
+src/ui/attachment_preview.rs
+src/ui/browser.rs
+src/ui/gb.rs
+src/ui/lock_widgets.rs

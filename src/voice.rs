@@ -277,6 +277,190 @@ pub fn mono_at_rate(interleaved: &[f32], channels: u16, rate: u32) -> Vec<f32> {
         .collect()
 }
 
+/// Real-time voice changer presets applied via built-in FFmpeg audio filters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum VoiceEffect {
+    #[default]
+    None,
+    Robot,
+    Deep,
+    Chipmunk,
+    Echo,
+    Slow,
+    Fast,
+    Underwater,
+    Helium,
+}
+
+impl VoiceEffect {
+    const ALL: [Self; 9] = [
+        Self::None,
+        Self::Robot,
+        Self::Deep,
+        Self::Chipmunk,
+        Self::Echo,
+        Self::Slow,
+        Self::Fast,
+        Self::Underwater,
+        Self::Helium,
+    ];
+
+    /// All available voice presets in display order.
+    pub fn all() -> &'static [Self] {
+        &Self::ALL
+    }
+
+    /// English source label for `gettext`.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "Normal",
+            Self::Robot => "Robot",
+            Self::Deep => "Deep",
+            Self::Chipmunk => "Chipmunk",
+            Self::Echo => "Echo",
+            Self::Slow => "Slow",
+            Self::Fast => "Fast",
+            Self::Underwater => "Underwater",
+            Self::Helium => "Helium",
+        }
+    }
+
+    /// Built-in FFmpeg `-af` filter graph for this preset, or `None` for passthrough.
+    pub fn filter_graph(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Robot => Some(
+                "flanger=delay=2:depth=2:regen=40:speed=4,aeval=val(0)*(0.7+0.3*sin(2*PI*55*t)),highpass=f=200,lowpass=f=3400",
+            ),
+            Self::Deep => Some("asetrate=48000*0.76,aresample=48000,atempo=1.3158"),
+            Self::Chipmunk => Some("asetrate=48000*1.45,aresample=48000,atempo=0.6897"),
+            Self::Helium => Some("asetrate=48000*1.75,aresample=48000,atempo=0.5714"),
+            Self::Echo => Some("aecho=0.8:0.88:180|360:0.45|0.25"),
+            Self::Slow => Some("atempo=0.72"),
+            Self::Fast => Some("atempo=1.45"),
+            Self::Underwater => Some("lowpass=f=450,aecho=0.8:0.7:60:0.3,tremolo=f=4.5:d=0.4"),
+        }
+    }
+}
+
+/// Applies `effect` to mono 48 kHz PCM samples using the managed FFmpeg pipeline.
+pub fn apply_effect(samples: &[f32], effect: VoiceEffect) -> Result<Vec<f32>, String> {
+    if effect == VoiceEffect::None || samples.is_empty() {
+        return Ok(samples.to_vec());
+    }
+    let Some(graph) = effect.filter_graph() else {
+        return Ok(samples.to_vec());
+    };
+
+    crate::ffmpeg::ensure_available()?;
+
+    let filter = format!("{graph},alimiter=limit=0.95");
+    let mut child = crate::ffmpeg::command()
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "f32le",
+            "-ar",
+            "48000",
+            "-ac",
+            "1",
+            "-i",
+            "pipe:0",
+            "-af",
+            &filter,
+            "-f",
+            "f32le",
+            "-ar",
+            "48000",
+            "-ac",
+            "1",
+            "pipe:1",
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("Failed to start FFmpeg for voice effect: {error}"))?;
+
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "Failed to open FFmpeg stdin pipe".to_owned())?;
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "Failed to open FFmpeg stdout pipe".to_owned())?;
+    let mut stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| "Failed to open FFmpeg stderr pipe".to_owned())?;
+
+    let mut pcm_in = Vec::with_capacity(samples.len() * 4);
+    for &sample in samples {
+        let clean = if sample.is_finite() { sample } else { 0.0 };
+        pcm_in.extend_from_slice(&clean.to_le_bytes());
+    }
+
+    // Write PCM on a dedicated thread and drain stderr concurrently so pipe buffers never deadlock.
+    let writer = std::thread::spawn(move || -> std::io::Result<()> {
+        use std::io::Write;
+        let result = stdin.write_all(&pcm_in);
+        drop(stdin);
+        match result {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+            Err(error) => Err(error),
+        }
+    });
+
+    let err_reader = std::thread::spawn(move || -> Vec<u8> {
+        use std::io::Read;
+        let mut buf = Vec::new();
+        let _ = stderr.read_to_end(&mut buf);
+        buf
+    });
+
+    let mut pcm_out = Vec::new();
+    let read_result = {
+        use std::io::Read;
+        stdout.read_to_end(&mut pcm_out)
+    };
+    drop(stdout);
+
+    let write_result = writer
+        .join()
+        .map_err(|_| "Voice effect writer thread panicked".to_owned())?;
+    let stderr_bytes = err_reader
+        .join()
+        .map_err(|_| "Voice effect stderr thread panicked".to_owned())?;
+    let status = child
+        .wait()
+        .map_err(|error| format!("Failed while waiting for FFmpeg: {error}"))?;
+
+    if !status.success() {
+        let message = String::from_utf8_lossy(&stderr_bytes).trim().to_owned();
+        return Err(if message.is_empty() {
+            format!("FFmpeg voice effect failed with status {status}")
+        } else {
+            format!("FFmpeg voice effect failed: {message}")
+        });
+    }
+    write_result.map_err(|error| format!("Failed writing audio to FFmpeg: {error}"))?;
+    read_result.map_err(|error| format!("Failed reading audio from FFmpeg: {error}"))?;
+
+    let mut out = Vec::with_capacity(pcm_out.len() / 4);
+    for chunk in pcm_out.chunks_exact(4) {
+        let sample = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        out.push(if sample.is_finite() { sample } else { 0.0 });
+    }
+    if out.is_empty() {
+        return Err("FFmpeg voice effect produced no audio samples".to_owned());
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -429,6 +613,104 @@ mod tests {
     fn what_is_not_opus_is_refused() {
         assert!(decode(b"not an ogg file at all").is_err());
         assert!(decode(&[]).is_err());
+    }
+
+    #[test]
+    fn voice_effect_metadata_and_passthrough() {
+        assert_eq!(VoiceEffect::default(), VoiceEffect::None);
+        let all = VoiceEffect::all();
+        assert_eq!(all.len(), 9);
+        let labels: Vec<&str> = all.iter().map(|effect| effect.label()).collect();
+        assert_eq!(
+            labels,
+            vec![
+                "Normal",
+                "Robot",
+                "Deep",
+                "Chipmunk",
+                "Echo",
+                "Slow",
+                "Fast",
+                "Underwater",
+                "Helium",
+            ]
+        );
+        for &effect in all {
+            assert_eq!(effect.filter_graph().is_none(), effect == VoiceEffect::None);
+            let encoded = serde_json::to_string(&effect).expect("serializes");
+            let decoded: VoiceEffect = serde_json::from_str(&encoded).expect("deserializes");
+            assert_eq!(decoded, effect);
+        }
+
+        let input = tone(0.1);
+        let out = apply_effect(&input, VoiceEffect::None).expect("passthrough");
+        assert_eq!(out, input);
+
+        // Empty slices return cleanly without spawning FFmpeg.
+        for &effect in all {
+            let empty = apply_effect(&[], effect).expect("empty passthrough");
+            assert!(empty.is_empty());
+        }
+    }
+
+    #[test]
+    fn voice_effects_process_sine_wave_with_ffmpeg() {
+        if !crate::ffmpeg::available() {
+            return;
+        }
+        let input = tone(1.0);
+        let input_len = input.len() as f32;
+        for effect in [
+            VoiceEffect::Robot,
+            VoiceEffect::Deep,
+            VoiceEffect::Chipmunk,
+            VoiceEffect::Echo,
+            VoiceEffect::Slow,
+            VoiceEffect::Fast,
+            VoiceEffect::Underwater,
+            VoiceEffect::Helium,
+        ] {
+            let out = apply_effect(&input, effect)
+                .unwrap_or_else(|error| panic!("{effect:?} failed: {error}"));
+            assert!(!out.is_empty(), "{effect:?} produced empty output");
+            assert!(
+                out.iter().all(|sample| sample.is_finite()),
+                "{effect:?} produced non-finite sample"
+            );
+            let loudness = rms(&out);
+            assert!(
+                loudness > 0.01,
+                "{effect:?} output too quiet (rms={loudness})"
+            );
+            let ratio = out.len() as f32 / input_len;
+            match effect {
+                VoiceEffect::Slow => {
+                    assert!(
+                        (1.25..=1.55).contains(&ratio),
+                        "Slow ratio out of range: {ratio}"
+                    );
+                }
+                VoiceEffect::Fast => {
+                    assert!(
+                        (0.55..=0.80).contains(&ratio),
+                        "Fast ratio out of range: {ratio}"
+                    );
+                }
+                VoiceEffect::Robot
+                | VoiceEffect::Deep
+                | VoiceEffect::Chipmunk
+                | VoiceEffect::Helium => {
+                    assert!(
+                        (0.80..=1.20).contains(&ratio),
+                        "{effect:?} ratio out of range: {ratio}"
+                    );
+                }
+                VoiceEffect::Echo | VoiceEffect::Underwater => {
+                    assert!(ratio >= 0.95, "{effect:?} unexpectedly truncated: {ratio}");
+                }
+                VoiceEffect::None => unreachable!(),
+            }
+        }
     }
 
     /// Decodes the file in `ZAPFAST_OGG_PROBE`:

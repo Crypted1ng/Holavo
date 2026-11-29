@@ -40,7 +40,14 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::PairWithPhone => 380.0,
                 Dialog::NewContact => 380.0,
                 Dialog::NewChat => 420.0,
-                Dialog::UnlockLockedChats | Dialog::ConfirmLockChat(_) => 380.0,
+                Dialog::UnlockLockedChats => {
+                    let setup = app.settings.chat_lock_code_hash.is_none();
+                    let wide = setup
+                        && app.settings.chat_lock_method != crate::app_lock::LockMethod::Password;
+                    let desired: f32 = if wide { 500.0 } else { 380.0 };
+                    desired.min((ui.ctx().content_rect().width() - 48.0).max(260.0))
+                }
+                Dialog::ConfirmLockChat(_) => 380.0,
                 Dialog::ConfirmDeleteChat(_) | Dialog::JoinGroup | Dialog::ConfirmStartOver => {
                     380.0
                 }
@@ -74,7 +81,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::Labels => 460.0,
                 Dialog::AddGroupMembers(_) => 420.0,
                 Dialog::ConfirmResetInviteLink(_) | Dialog::ConfirmRemoveMember { .. } => 380.0,
-                other => super::gb::dialog_width(other).unwrap_or(420.0),
+                other => {
+                    super::gb::dialog_width(other, ui.ctx().content_rect().width()).unwrap_or(420.0)
+                }
             });
             ui.spacing_mut().item_spacing.y = 8.0;
             match dialog {
@@ -125,7 +134,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 } => {
                     confirm_delete_messages(app, ui, &chat, &messages, for_everyone, true);
                 }
-                Dialog::Forward { messages, .. } => forward(app, ui, &messages),
+                Dialog::Forward { chat, messages } => forward(app, ui, &chat, &messages),
                 Dialog::JoinGroup => join_group(app, ui),
                 Dialog::ConfirmStartOver => confirm_start_over(app, ui),
                 Dialog::StickerPack => sticker_pack(app, ui),
@@ -348,69 +357,254 @@ fn interactive_option(
 }
 
 fn unlock_locked_chats(app: &mut App, ui: &mut egui::Ui) {
+    use crate::app_lock::{
+        LockMethod, MIN_PATTERN_NODES, normalize_pattern, parse_pattern, pattern_string,
+        validate_pin,
+    };
+    use crate::i18n::gettext;
+
     let palette = app.palette;
+    let locale = app.locale;
     let setup = app.settings.chat_lock_code_hash.is_none();
+    let mut method = app.settings.chat_lock_method;
+
     let title_text = if setup {
-        crate::i18n::gettext(app.locale, "Set up locked chats")
+        gettext(locale, "Set up locked chats")
     } else {
-        crate::i18n::gettext(app.locale, "Locked chats")
+        gettext(locale, "Locked chats")
     };
     title(ui, app, &title_text);
+
     let desc_text = if setup {
-        crate::i18n::gettext(
-            app.locale,
-            "Choose a local code to open the Locked tab. It is separate from your phone's code. This hides chats in ZapFast, it does not add another encryption layer.",
+        gettext(
+            locale,
+            "Choose a local lock method to open the Locked tab. It is separate from your phone's code. This hides chats in ZapFast, it does not add another encryption layer.",
         )
     } else {
-        crate::i18n::gettext(
-            app.locale,
-            "Enter your local ZapFast code. Leaving the Locked tab or closing the window locks it again.",
-        )
+        match method {
+            LockMethod::Password => gettext(
+                locale,
+                "Enter your local ZapFast code. Leaving the Locked tab or closing the window locks it again.",
+            ),
+            LockMethod::Pin => gettext(
+                locale,
+                "Enter your local ZapFast PIN. Leaving the Locked tab or closing the window locks it again.",
+            ),
+            LockMethod::Pattern => gettext(
+                locale,
+                "Draw your local ZapFast pattern. Leaving the Locked tab or closing the window locks it again.",
+            ),
+        }
     };
     theme::paragraph(ui, desc_text, theme::regular(13.0), palette.secondary);
-    let entry_id = ui.make_persistent_id("locked-code");
-    let confirm_id = ui.make_persistent_id("locked-code-confirm");
-    // TextEdit consumes Enter while surrendering focus. Capture and consume
-    // it before drawing either editor instead of looking for it afterwards.
-    let mut submit = ui
-        .memory(|memory| memory.has_focus(entry_id) || (setup && memory.has_focus(confirm_id)))
-        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-    let local_code_hint = crate::i18n::gettext(app.locale, "Local code");
-    let entry = ui.add(
-        egui::TextEdit::singleline(&mut app.chat_lock_entry)
-            .id(entry_id)
-            .password(true)
-            .hint_text(local_code_hint)
-            .desired_width(f32::INFINITY),
-    );
-    if ui.memory(|memory| memory.focused().is_none()) {
-        entry.request_focus();
-    }
+
     if setup {
-        let confirm_code_hint = crate::i18n::gettext(app.locale, "Confirm code");
-        ui.add(
-            egui::TextEdit::singleline(&mut app.chat_lock_confirm)
-                .id(confirm_id)
-                .password(true)
-                .hint_text(confirm_code_hint)
-                .desired_width(f32::INFINITY),
-        );
+        if super::lock_widgets::show_method_selector(ui, &palette, locale, &mut method, true) {
+            app.chat_lock_entry.clear();
+            app.chat_lock_confirm.clear();
+            app.chat_lock_error = false;
+            app.actions.push(Action::SetChatLockMethod(method));
+        }
+        ui.add_space(4.0);
     }
-    if app.chat_lock_error {
-        theme::paragraph(
-            ui,
-            crate::i18n::gettext(app.locale, "That code did not match. Try again."),
-            theme::regular(13.0),
-            palette.danger,
-        );
+
+    let mut submit = false;
+    let mut validation_hint: Option<String> = None;
+
+    match method {
+        LockMethod::Password => {
+            let entry_id = ui.make_persistent_id("locked-code");
+            let confirm_id = ui.make_persistent_id("locked-code-confirm");
+            // TextEdit consumes Enter while surrendering focus. Capture and consume
+            // it before drawing either editor instead of looking for it afterwards.
+            submit |= ui.memory(|memory| {
+                memory.has_focus(entry_id) || (setup && memory.has_focus(confirm_id))
+            }) && ui
+                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+            let local_code_hint = gettext(locale, "Local code");
+            let entry = ui.add(
+                egui::TextEdit::singleline(&mut app.chat_lock_entry)
+                    .id(entry_id)
+                    .password(true)
+                    .hint_text(local_code_hint)
+                    .desired_width(f32::INFINITY),
+            );
+            if ui.memory(|memory| memory.focused().is_none()) {
+                entry.request_focus();
+            }
+            if setup {
+                let confirm_code_hint = gettext(locale, "Confirm code");
+                ui.add(
+                    egui::TextEdit::singleline(&mut app.chat_lock_confirm)
+                        .id(confirm_id)
+                        .password(true)
+                        .hint_text(confirm_code_hint)
+                        .desired_width(f32::INFINITY),
+                );
+            }
+        }
+        LockMethod::Pin => {
+            if setup {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 14.0;
+                    ui.vertical(|ui| {
+                        theme::text(
+                            ui,
+                            gettext(locale, "New PIN (4–8 digits)"),
+                            theme::medium(12.5),
+                            palette.secondary,
+                        );
+                        super::lock_widgets::show_pin_pad(
+                            ui,
+                            &palette,
+                            locale,
+                            ui.make_persistent_id("locked-pin-entry"),
+                            &mut app.chat_lock_entry,
+                            true,
+                            app.chat_lock_error,
+                        );
+                    });
+                    ui.vertical(|ui| {
+                        theme::text(
+                            ui,
+                            gettext(locale, "Confirm PIN"),
+                            theme::medium(12.5),
+                            palette.secondary,
+                        );
+                        let confirm = super::lock_widgets::show_pin_pad(
+                            ui,
+                            &palette,
+                            locale,
+                            ui.make_persistent_id("locked-pin-confirm"),
+                            &mut app.chat_lock_confirm,
+                            true,
+                            app.chat_lock_error,
+                        );
+                        submit |= confirm.submitted;
+                    });
+                });
+                if !app.chat_lock_entry.is_empty() && !validate_pin(&app.chat_lock_entry) {
+                    validation_hint =
+                        Some(gettext(locale, "PIN must be 4 to 8 digits").into_owned());
+                } else if !app.chat_lock_confirm.is_empty()
+                    && app.chat_lock_entry != app.chat_lock_confirm
+                {
+                    validation_hint =
+                        Some(gettext(locale, "The two PINs do not match.").into_owned());
+                }
+            } else {
+                let pad = super::lock_widgets::show_pin_pad(
+                    ui,
+                    &palette,
+                    locale,
+                    ui.make_persistent_id("locked-pin-unlock"),
+                    &mut app.chat_lock_entry,
+                    true,
+                    app.chat_lock_error,
+                );
+                submit |= pad.submitted;
+            }
+        }
+        LockMethod::Pattern => {
+            let mut entry_nodes = parse_pattern(&app.chat_lock_entry).unwrap_or_default();
+            if setup {
+                let mut confirm_nodes = parse_pattern(&app.chat_lock_confirm).unwrap_or_default();
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 14.0;
+                    ui.vertical(|ui| {
+                        theme::text(
+                            ui,
+                            gettext(locale, "New pattern (at least 4 dots)"),
+                            theme::medium(12.5),
+                            palette.secondary,
+                        );
+                        super::lock_widgets::show_pattern_grid_localized(
+                            ui,
+                            &palette,
+                            locale,
+                            ui.make_persistent_id("locked-pattern-entry"),
+                            &mut entry_nodes,
+                            true,
+                            app.chat_lock_error,
+                        );
+                    });
+                    ui.vertical(|ui| {
+                        theme::text(
+                            ui,
+                            gettext(locale, "Confirm pattern"),
+                            theme::medium(12.5),
+                            palette.secondary,
+                        );
+                        let confirm = super::lock_widgets::show_pattern_grid_localized(
+                            ui,
+                            &palette,
+                            locale,
+                            ui.make_persistent_id("locked-pattern-confirm"),
+                            &mut confirm_nodes,
+                            true,
+                            app.chat_lock_error,
+                        );
+                        submit |= confirm.completed;
+                    });
+                });
+                app.chat_lock_entry = pattern_string(&normalize_pattern(&entry_nodes));
+                app.chat_lock_confirm = pattern_string(&normalize_pattern(&confirm_nodes));
+                let norm_entry = normalize_pattern(&entry_nodes);
+                let norm_confirm = normalize_pattern(&confirm_nodes);
+                if !norm_entry.is_empty() && norm_entry.len() < MIN_PATTERN_NODES {
+                    validation_hint = Some(gettext(locale, "Connect at least 4 dots").into_owned());
+                } else if !norm_confirm.is_empty() && norm_entry != norm_confirm {
+                    validation_hint =
+                        Some(gettext(locale, "The two patterns do not match.").into_owned());
+                }
+            } else {
+                let pat = super::lock_widgets::show_pattern_grid_localized(
+                    ui,
+                    &palette,
+                    locale,
+                    ui.make_persistent_id("locked-pattern-unlock"),
+                    &mut entry_nodes,
+                    true,
+                    app.chat_lock_error,
+                );
+                app.chat_lock_entry = pattern_string(&normalize_pattern(&entry_nodes));
+                submit |= pat.completed;
+            }
+        }
     }
-    let ready = !app.chat_lock_entry.trim().is_empty()
-        && (!setup || app.chat_lock_entry.trim() == app.chat_lock_confirm.trim());
+
+    if let Some(hint) = validation_hint {
+        theme::paragraph(ui, hint, theme::regular(12.5), palette.danger);
+    } else if app.chat_lock_error {
+        let err_msg = match method {
+            LockMethod::Password => gettext(locale, "That code did not match. Try again."),
+            LockMethod::Pin => gettext(locale, "Wrong PIN. Try again."),
+            LockMethod::Pattern => gettext(locale, "Wrong pattern. Try again."),
+        };
+        theme::paragraph(ui, err_msg, theme::regular(13.0), palette.danger);
+    }
+
+    let ready = match method {
+        LockMethod::Password => {
+            !app.chat_lock_entry.trim().is_empty()
+                && (!setup || app.chat_lock_entry.trim() == app.chat_lock_confirm.trim())
+        }
+        LockMethod::Pin => {
+            validate_pin(&app.chat_lock_entry)
+                && (!setup || app.chat_lock_entry == app.chat_lock_confirm)
+        }
+        LockMethod::Pattern => {
+            let entry_ok = parse_pattern(&app.chat_lock_entry)
+                .is_some_and(|nodes| nodes.len() >= MIN_PATTERN_NODES);
+            entry_ok && (!setup || app.chat_lock_entry == app.chat_lock_confirm)
+        }
+    };
+
     ui.horizontal(|ui| {
         let button_label = if setup {
-            crate::i18n::gettext(app.locale, "Set code and open")
+            gettext(locale, "Set lock and open")
         } else {
-            crate::i18n::gettext(app.locale, "Open locked chats")
+            gettext(locale, "Open locked chats")
         };
         submit |= ui
             .add_enabled_ui(ready, |ui| {
@@ -418,24 +612,27 @@ fn unlock_locked_chats(app: &mut App, ui: &mut egui::Ui) {
             })
             .inner
             .clicked();
-        if theme::pill_button(
-            ui,
-            &palette,
-            &crate::i18n::gettext(app.locale, "Cancel"),
-            false,
-        )
-        .clicked()
-        {
+        if theme::pill_button(ui, &palette, &gettext(locale, "Cancel"), false).clicked() {
             app.actions.push(Action::CloseDialog);
         }
     });
+
     if submit && ready {
         let code = std::mem::take(&mut app.chat_lock_entry);
-        app.actions.push(if setup {
-            Action::CreateChatLockCode(code)
+        app.chat_lock_confirm.clear();
+        if setup {
+            if method == LockMethod::Password {
+                app.actions.push(Action::CreateChatLockCode(code));
+            } else {
+                app.actions.push(Action::SetChatLockWithMethod {
+                    method,
+                    code: Some(code.clone()),
+                });
+                app.actions.push(Action::UnlockLockedFolder(code));
+            }
         } else {
-            Action::UnlockLockedFolder(code)
-        });
+            app.actions.push(Action::UnlockLockedFolder(code));
+        }
     }
 }
 
@@ -614,8 +811,14 @@ pub(super) fn contact_choices(app: &App, needle: &str) -> Vec<crate::model::Cont
 
 /// Draws recipient selection or, for two or more recipients, their
 /// confirmation. A single recipient is forwarded to without one.
-fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
+fn forward(app: &mut App, ui: &mut egui::Ui, chat: &str, messages: &[String]) {
     let palette = app.palette;
+    let has_audio = app.conversations.get(chat).is_some_and(|conv| {
+        messages.iter().any(|id| {
+            conv.message(id)
+                .is_some_and(|msg| matches!(msg.content, crate::model::Content::Audio { .. }))
+        })
+    });
     ui.spacing_mut().item_spacing.y = 4.0;
     let height = ui.ctx().content_rect().height();
     ui.set_height(
@@ -644,7 +847,7 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
             .max_rect(ui.available_rect_before_wrap())
             .layout(Layout::bottom_up(Align::Min)),
     );
-    forward_footer(app, &mut footer);
+    forward_footer(app, &mut footer, has_audio);
     let footer_rect = footer.min_rect();
     #[cfg(any(test, feature = "demo"))]
     ui.ctx().data_mut(|data| {
@@ -811,43 +1014,47 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
     let _ = list;
 }
 
-fn forward_footer(app: &mut App, ui: &mut egui::Ui) {
+fn forward_footer(app: &mut App, ui: &mut egui::Ui, has_audio: bool) {
     let palette = app.palette;
+    let locale = app.locale;
+    let show_gb_options = ui.ctx().content_rect().height() >= 320.0;
     if app.forward_reviewing {
         ui.horizontal(|ui| {
-            if theme::pill_button(
-                ui,
-                &palette,
-                &crate::i18n::gettext(app.locale, "Back"),
-                false,
-            )
-            .clicked()
+            if theme::pill_button(ui, &palette, &crate::i18n::gettext(locale, "Back"), false)
+                .clicked()
             {
                 app.actions.push(Action::BackToForwardSelection);
             }
-            if theme::pill_button(
-                ui,
-                &palette,
-                &crate::i18n::gettext(app.locale, "Forward"),
-                true,
-            )
-            .clicked()
+            if theme::pill_button(ui, &palette, &crate::i18n::gettext(locale, "Forward"), true)
+                .clicked()
             {
                 app.actions.push(Action::ConfirmForward);
             }
         });
+        if show_gb_options {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                let strip_label = crate::i18n::gettext(locale, "Forward without tag");
+                ui.checkbox(&mut app.gb.forward_strip_tag, strip_label.as_ref());
+                if has_audio {
+                    let voice_label =
+                        crate::i18n::gettext(locale, "Forward audio as recorded voice note");
+                    ui.checkbox(&mut app.gb.forward_audio_as_voice, voice_label.as_ref());
+                }
+            });
+        }
         return;
     }
     let count = app.forward_recipients.len();
     // Keep the action visible even when the translated count needs truncation.
     let (label, action) = if count > 1 {
         (
-            crate::i18n::gettext(app.locale, "Review recipients"),
+            crate::i18n::gettext(locale, "Review recipients"),
             Action::ReviewForward,
         )
     } else {
         (
-            crate::i18n::gettext(app.locale, "Forward"),
+            crate::i18n::gettext(locale, "Forward"),
             Action::ConfirmForward,
         )
     };
@@ -864,7 +1071,7 @@ fn forward_footer(app: &mut App, ui: &mut egui::Ui) {
             theme::text(
                 ui,
                 crate::i18n::ngettext(
-                    app.locale,
+                    locale,
                     "{count} recipient selected",
                     "{count} recipients selected",
                     count as u32,
@@ -883,6 +1090,19 @@ fn forward_footer(app: &mut App, ui: &mut egui::Ui) {
             app.actions.push(action);
         }
     });
+    // This UI lays out bottom-up: checkboxes sit directly above the action row.
+    if show_gb_options {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let strip_label = crate::i18n::gettext(locale, "Forward without tag");
+            ui.checkbox(&mut app.gb.forward_strip_tag, strip_label.as_ref());
+            if has_audio {
+                let voice_label =
+                    crate::i18n::gettext(locale, "Forward audio as recorded voice note");
+                ui.checkbox(&mut app.gb.forward_audio_as_voice, voice_label.as_ref());
+            }
+        });
+    }
     // This UI lays out bottom-up: the note sits above the action row.
     let full = app.forward_limit > 1 && app.forward_recipients.len() >= app.forward_limit;
     let limit = if app.forward_limit == 1 {
@@ -1068,7 +1288,7 @@ fn about(app: &mut App, ui: &mut egui::Ui) {
         let (logo, _) = ui.allocate_exact_size(egui::Vec2::splat(44.0), egui::Sense::hover());
         theme::mark(ui, logo.center(), 44.0);
         ui.vertical(|ui| {
-            theme::text(ui, "ZapFast", theme::bold(17.0), palette.text);
+            theme::text(ui, "ZapFast Plus", theme::bold(17.0), palette.text);
             let version_label = crate::i18n::gettext(app.locale, "Version {version}")
                 .replace("{version}", env!("CARGO_PKG_VERSION"));
             theme::text(ui, version_label, theme::regular(13.0), palette.secondary);
@@ -1094,7 +1314,7 @@ fn about(app: &mut App, ui: &mut egui::Ui) {
         palette.secondary,
     );
     ui.add_space(6.0);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if theme::link(
             ui,
             crate::i18n::gettext(app.locale, "Source code"),
@@ -1103,20 +1323,33 @@ fn about(app: &mut App, ui: &mut egui::Ui) {
         )
         .clicked()
         {
-            app.actions
-                .push(Action::OpenUrl(env!("CARGO_PKG_REPOSITORY").to_owned()));
+            app.actions.push(Action::OpenUrlExternal(
+                env!("CARGO_PKG_REPOSITORY").to_owned(),
+            ));
+        }
+        theme::text(ui, "·", theme::regular(13.0), palette.dim);
+        if theme::link(
+            ui,
+            crate::i18n::gettext(app.locale, "Upstream ZapFast"),
+            theme::medium(13.0),
+            palette.link,
+        )
+        .clicked()
+        {
+            app.actions.push(Action::OpenUrlExternal(
+                super::widgets::UPSTREAM_URL.to_owned(),
+            ));
         }
         theme::text(ui, "·", theme::regular(13.0), palette.dim);
         if theme::link(ui, "whatsapp-rust", theme::medium(13.0), palette.link).clicked() {
-            app.actions.push(Action::OpenUrl(
+            app.actions.push(Action::OpenUrlExternal(
                 "https://github.com/oxidezap/whatsapp-rust".to_owned(),
             ));
         }
     });
     ui.add_space(4.0);
-    if super::widgets::credit(ui, &palette, app.locale) {
-        app.actions
-            .push(Action::OpenUrl(super::widgets::AUTHOR_URL.to_owned()));
+    if let Some(url) = super::widgets::credit(ui, &palette, app.locale) {
+        app.actions.push(Action::OpenUrlExternal(url.to_owned()));
     }
 }
 
@@ -1429,8 +1662,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
     // Stage 3: sticker created — show live preview + "Add to WhatsApp".
     if let Some(created) = draft.created.clone() {
         ui.add_space(6.0);
-        let (area, _) =
-            ui.allocate_exact_size(vec2(ui.available_width(), 240.0), Sense::hover());
+        let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 240.0), Sense::hover());
         if ui.is_rect_visible(area) {
             ui.painter()
                 .rect_filled(area, CornerRadius::same(theme::RADIUS), palette.surface);
@@ -1462,22 +1694,10 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                         );
                     }
                     crate::animation::Frame::Pending => {
-                        theme::paint_icon(
-                            ui,
-                            Icon::Sticker,
-                            preview_rect,
-                            40.0,
-                            palette.secondary,
-                        );
+                        theme::paint_icon(ui, Icon::Sticker, preview_rect, 40.0, palette.secondary);
                     }
                     crate::animation::Frame::Unavailable => {
-                        theme::paint_icon(
-                            ui,
-                            Icon::Sticker,
-                            preview_rect,
-                            40.0,
-                            palette.dim,
-                        );
+                        theme::paint_icon(ui, Icon::Sticker, preview_rect, 40.0, palette.dim);
                     }
                 }
             } else {
@@ -1507,7 +1727,8 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
             if let Some(audio_path) = &created.audio_path {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let preview_id = "sticker-maker-preview";
-                    let playing = app.player.status(preview_id).state == crate::audio::State::Playing;
+                    let playing =
+                        app.player.status(preview_id).state == crate::audio::State::Playing;
                     let label = if playing {
                         gettext(locale, "Stop audio")
                     } else {
@@ -1558,9 +1779,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                 palette.accent,
             );
         }
-        if created.audio_path.is_some()
-            && app.me.as_deref().is_some_and(|id| !id.is_empty())
-        {
+        if created.audio_path.is_some() && app.me.as_deref().is_some_and(|id| !id.is_empty()) {
             ui.add_space(6.0);
             let self_label = if created.sent_to_self {
                 gettext(locale, "Sent to your chat")
@@ -1599,8 +1818,14 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
         let mut back_to_edit = false;
         let mut reset_draft = false;
         ui.horizontal(|ui| {
-            if theme::soft_button(ui, &palette, Some(Icon::ArrowLeft), &gettext(locale, "Edit"), false)
-                .clicked()
+            if theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::ArrowLeft),
+                &gettext(locale, "Edit"),
+                false,
+            )
+            .clicked()
             {
                 back_to_edit = true;
             }
@@ -1637,8 +1862,14 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                         .push(Action::AddCreatedStickerToWhatsApp(created.path.clone()));
                 }
                 if can_send
-                    && theme::soft_button(ui, &palette, Some(Icon::Send), &gettext(locale, "Send"), false)
-                        .clicked()
+                    && theme::soft_button(
+                        ui,
+                        &palette,
+                        Some(Icon::Send),
+                        &gettext(locale, "Send"),
+                        false,
+                    )
+                    .clicked()
                 {
                     app.actions
                         .push(Action::SendCreatedSticker(created.path.clone()));
@@ -1794,7 +2025,12 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
     let smallest = (largest / 8).max(1);
     let mut side = draft.crop.side;
     ui.horizontal(|ui| {
-        theme::text(ui, gettext(locale, "Crop"), theme::regular(13.0), palette.secondary);
+        theme::text(
+            ui,
+            gettext(locale, "Crop"),
+            theme::regular(13.0),
+            palette.secondary,
+        );
         ui.spacing_mut().slider_width = ui.available_width() - 8.0;
         ui.add(egui::Slider::new(&mut side, smallest..=largest).show_value(false));
     });
@@ -1820,8 +2056,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                 );
                 ui.spacing_mut().slider_width = ui.available_width() - 8.0;
                 let resp = ui.add(
-                    egui::Slider::new(&mut draft.trim_start, 0.0..=max_start)
-                        .show_value(false),
+                    egui::Slider::new(&mut draft.trim_start, 0.0..=max_start).show_value(false),
                 );
                 let current_tenths = (draft.trim_start * 10.0).round() as i32;
                 if !draft.live_preview_active
@@ -1847,8 +2082,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                 );
                 ui.spacing_mut().slider_width = ui.available_width() - 8.0;
                 let resp = ui.add(
-                    egui::Slider::new(&mut draft.trim_duration, 1.0..=max_dur)
-                        .show_value(false),
+                    egui::Slider::new(&mut draft.trim_duration, 1.0..=max_dur).show_value(false),
                 );
                 if resp.drag_stopped() && draft.live_preview_active {
                     refresh_preview = true;
@@ -1905,14 +2139,8 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                     app.actions.push(Action::PreviewStickerLive);
                 }
                 if draft.live_preview_active
-                    && theme::soft_button(
-                        ui,
-                        &palette,
-                        None,
-                        &gettext(locale, "Edit crop"),
-                        false,
-                    )
-                    .clicked()
+                    && theme::soft_button(ui, &palette, None, &gettext(locale, "Edit crop"), false)
+                        .clicked()
                 {
                     app.actions.push(Action::StopStickerLivePreview);
                 }
@@ -1978,12 +2206,9 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                 egui::TextEdit::singleline(&mut draft.emojis)
                     .id(egui::Id::new("sticker-maker-emojis"))
                     .hint_text(
-                        egui::RichText::new(gettext(
-                            locale,
-                            "Sticker emojis, e.g. 😂 ❤️ 🔥",
-                        ))
-                        .color(palette.dim)
-                        .font(theme::regular(13.0)),
+                        egui::RichText::new(gettext(locale, "Sticker emojis, e.g. 😂 ❤️ 🔥"))
+                            .color(palette.dim)
+                            .font(theme::regular(13.0)),
                     )
                     .font(theme::regular(13.0))
                     .text_color(palette.text)

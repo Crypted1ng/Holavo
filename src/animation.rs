@@ -743,15 +743,29 @@ pub(crate) fn decode_mp4_rgba(
     Some((width, height, duration_secs, frames))
 }
 
-/// What an MP4 says about itself, with a picture from its start: what the
-/// message sending it carries, so it shows as a video before it is downloaded.
-pub(crate) struct Poster {
-    /// A frame about a second in (openings are often black), scaled down.
-    /// `None` when the codec is not one decoded in-process.
+/// What an MP4 or video file says about itself, with a picture from its start:
+/// what the message sending it carries, so it shows as a video before it is downloaded.
+#[derive(Clone, Debug)]
+pub struct Poster {
+    /// A frame from the start of the video, scaled down.
+    /// `None` when the codec is not decoded in-process and FFmpeg is unavailable.
     pub picture: Option<image::RgbImage>,
     pub width: u32,
     pub height: u32,
     pub seconds: u32,
+}
+
+fn color_image_to_rgb(frame: ColorImage) -> Option<image::RgbImage> {
+    let [frame_width, frame_height] = frame.size;
+    let rgb = frame
+        .pixels
+        .iter()
+        .flat_map(|pixel| {
+            let [r, g, b, _] = pixel.to_srgba_unmultiplied();
+            [r, g, b]
+        })
+        .collect();
+    image::RgbImage::from_raw(frame_width as u32, frame_height as u32, rgb)
 }
 
 /// Reads the size, length, and a poster frame of the MP4 in `bytes`.
@@ -768,24 +782,516 @@ pub(crate) fn poster(bytes: &[u8]) -> Option<Poster> {
     let frames = (track.frame_rate().round() as usize).clamp(1, 60);
     let picture = decode_mp4_from(std::io::Cursor::new(bytes), size, frames)
         .and_then(|decoded| decoded.frames.into_iter().last())
-        .and_then(|(frame, _)| {
-            let [frame_width, frame_height] = frame.size;
-            let rgb = frame
-                .pixels
-                .iter()
-                .flat_map(|pixel| {
-                    let [r, g, b, _] = pixel.to_srgba_unmultiplied();
-                    [r, g, b]
-                })
-                .collect();
-            image::RgbImage::from_raw(frame_width as u32, frame_height as u32, rgb)
-        });
+        .and_then(|(frame, _)| color_image_to_rgb(frame));
     (width > 0 && height > 0).then_some(Poster {
         picture,
         width,
         height,
         seconds,
     })
+}
+
+/// Probed video stream metadata extracted from `ffmpeg -i` stderr.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct VideoProbe {
+    pub duration_secs: Option<f64>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub has_audio: bool,
+}
+
+/// Parses duration, dimensions (respecting display rotation), and audio stream
+/// presence from `ffmpeg -hide_banner -i <file>` stderr output.
+fn parse_ffmpeg_probe_output(stderr: &str) -> VideoProbe {
+    let mut probe = VideoProbe::default();
+    let mut in_video_stream = false;
+    let mut rotated_quarter_turn = false;
+
+    for line in stderr.lines() {
+        if probe.duration_secs.is_none()
+            && let Some(idx) = line.find("Duration:")
+        {
+            let rest = line[idx + "Duration:".len()..].trim();
+            if let Some(token) = rest.split(',').next().map(str::trim)
+                && !token.eq_ignore_ascii_case("N/A")
+            {
+                let parts: Vec<&str> = token.split(':').collect();
+                if parts.len() == 3
+                    && let (Ok(h), Ok(m), Ok(s)) = (
+                        parts[0].parse::<f64>(),
+                        parts[1].parse::<f64>(),
+                        parts[2].parse::<f64>(),
+                    )
+                    && h.is_finite()
+                    && m.is_finite()
+                    && s.is_finite()
+                    && h >= 0.0
+                    && m >= 0.0
+                    && s >= 0.0
+                {
+                    probe.duration_secs = Some(h * 3600.0 + m * 60.0 + s);
+                }
+            }
+        }
+
+        if line.contains("Stream #") {
+            if let Some(idx) = line.find("Video:") {
+                in_video_stream = true;
+                if probe.width.is_none() {
+                    let rest = &line[idx + "Video:".len()..];
+                    'segments: for segment in rest.split(',') {
+                        for raw_token in segment.split_whitespace() {
+                            let token = raw_token.trim_matches(|c: char| {
+                                matches!(c, '[' | ']' | '(' | ')' | ',' | ';')
+                            });
+                            if token.starts_with("0x") || token.contains(':') {
+                                continue;
+                            }
+                            if let Some((w_str, h_str)) = token.split_once('x')
+                                && !w_str.is_empty()
+                                && !h_str.is_empty()
+                                && w_str.bytes().all(|b| b.is_ascii_digit())
+                                && h_str.bytes().all(|b| b.is_ascii_digit())
+                                && let (Ok(w), Ok(h)) = (w_str.parse::<u32>(), h_str.parse::<u32>())
+                                && (2..=32_768).contains(&w)
+                                && (2..=32_768).contains(&h)
+                            {
+                                probe.width = Some(w);
+                                probe.height = Some(h);
+                                break 'segments;
+                            }
+                        }
+                    }
+                }
+            } else {
+                in_video_stream = false;
+                if line.contains("Audio:") {
+                    probe.has_audio = true;
+                }
+            }
+        } else if in_video_stream {
+            if let Some(idx) = line.find("displaymatrix: rotation of") {
+                let rest = line[idx + "displaymatrix: rotation of".len()..].trim();
+                if let Some(tok) = rest.split_whitespace().next()
+                    && let Ok(angle) = tok.parse::<f64>()
+                {
+                    let a = angle.abs();
+                    if (a - 90.0).abs() < 1.0 || (a - 270.0).abs() < 1.0 {
+                        rotated_quarter_turn = true;
+                    }
+                }
+            } else {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed.strip_prefix("rotate")
+                    && let Some(val) = rest.split_once(':').map(|(_, rhs)| rhs.trim())
+                    && let Ok(deg) = val.parse::<i32>()
+                    && deg.abs() % 180 == 90
+                {
+                    rotated_quarter_turn = true;
+                }
+            }
+        }
+    }
+
+    if rotated_quarter_turn {
+        std::mem::swap(&mut probe.width, &mut probe.height);
+    }
+    probe
+}
+
+/// Probes duration, dimensions, and audio presence using the managed `ffmpeg` binary.
+pub(crate) fn probe_video_ffmpeg(path: &Path) -> Option<VideoProbe> {
+    let out = crate::ffmpeg::command()
+        .args(["-hide_banner", "-i"])
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .ok()?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let probe = parse_ffmpeg_probe_output(&stderr);
+    (probe.duration_secs.is_some() || (probe.width.is_some() && probe.height.is_some()))
+        .then_some(probe)
+}
+
+/// Decodes only the first displayable H.264 frame directly from an open MP4 reader
+/// without loading the whole file into memory.
+fn decode_mp4_first_frame<R: std::io::Read + std::io::Seek>(
+    mp4: &mut mp4::Mp4Reader<R>,
+    track_id: u32,
+    sps: &[u8],
+    pps: &[u8],
+    sample_count: u32,
+) -> Option<image::RgbImage> {
+    let mut decoder = openh264::decoder::Decoder::with_api_config(
+        openh264::OpenH264API::from_source(),
+        openh264::decoder::DecoderConfig::new()
+            .flush_after_decode(openh264::decoder::Flush::NoFlush),
+    )
+    .ok()?;
+    let mut parameters = Vec::new();
+    push_annex_b(&mut parameters, sps);
+    push_annex_b(&mut parameters, pps);
+    let _ = decoder.decode(&parameters);
+
+    let max_samples = sample_count.min(16);
+    for sample_id in 1..=max_samples {
+        let Ok(Some(sample)) = mp4.read_sample(track_id, sample_id) else {
+            break;
+        };
+        let mut annex_b = Vec::with_capacity(sample.bytes.len() + 16);
+        avcc_to_annex_b(&mut annex_b, &sample.bytes);
+        if let Ok(Some(yuv)) = decoder.decode(&annex_b)
+            && let Some(image) = frame_of(&yuv)
+        {
+            return color_image_to_rgb(image);
+        }
+    }
+    if let Ok(rest) = decoder.flush_remaining() {
+        for yuv in &rest {
+            if let Some(image) = frame_of(yuv) {
+                return color_image_to_rgb(image);
+            }
+        }
+    }
+    None
+}
+
+/// Streaming MP4 poster reader: reads only the container header and first keyframe from disk.
+fn poster_mp4_file(path: &Path) -> Option<Poster> {
+    let file = std::fs::File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    if size == 0 {
+        return None;
+    }
+    let mut mp4 = mp4::Mp4Reader::read_header(std::io::BufReader::new(file), size).ok()?;
+    let (track_id, width, height, sps_pps, count) = {
+        let track = mp4
+            .tracks()
+            .values()
+            .find(|track| track.track_type().ok() == Some(mp4::TrackType::Video))?;
+        let width = u32::from(track.width());
+        let height = u32::from(track.height());
+        let sps_pps = track
+            .sequence_parameter_set()
+            .ok()
+            .zip(track.picture_parameter_set().ok())
+            .map(|(sps, pps)| (sps.to_vec(), pps.to_vec()));
+        (track.track_id(), width, height, sps_pps, track.sample_count())
+    };
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let seconds = mp4.duration().as_secs_f64().round() as u32;
+    let picture = sps_pps
+        .and_then(|(sps, pps)| decode_mp4_first_frame(&mut mp4, track_id, &sps, &pps, count));
+    Some(Poster {
+        picture,
+        width,
+        height,
+        seconds,
+    })
+}
+
+/// Extracts a single frame via FFmpeg MJPEG pipe at `seek_secs`.
+fn extract_jpeg_frame_ffmpeg(path: &Path, seek_secs: &str) -> Option<image::DynamicImage> {
+    let out = crate::ffmpeg::command()
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-ss",
+            seek_secs,
+            "-i",
+        ])
+        .arg(path)
+        .args([
+            "-frames:v",
+            "1",
+            "-f",
+            "image2pipe",
+            "-vcodec",
+            "mjpeg",
+            "pipe:1",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() || out.stdout.is_empty() {
+        return None;
+    }
+    image::load_from_memory(&out.stdout).ok()
+}
+
+fn poster_file_ffmpeg(path: &Path, existing: Option<&Poster>) -> Option<Poster> {
+    let probe = probe_video_ffmpeg(path);
+    let try_half_second = probe
+        .and_then(|p| p.duration_secs)
+        .is_none_or(|duration| duration >= 0.6);
+    let decoded = if try_half_second {
+        extract_jpeg_frame_ffmpeg(path, "0.5")
+            .or_else(|| extract_jpeg_frame_ffmpeg(path, "0"))
+    } else {
+        extract_jpeg_frame_ffmpeg(path, "0")
+    };
+    let frame_dims = decoded
+        .as_ref()
+        .map(|img| (img.width(), img.height()))
+        .filter(|&(w, h)| w > 0 && h > 0);
+    let (width, height) = frame_dims
+        .or_else(|| existing.map(|p| (p.width, p.height)))
+        .or_else(|| probe.and_then(|p| p.width.zip(p.height)))?;
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let seconds = existing
+        .map(|p| p.seconds)
+        .filter(|&s| s > 0)
+        .or_else(|| probe.and_then(|p| p.duration_secs).map(|d| d.round() as u32))
+        .unwrap_or(0);
+    let picture = decoded.map(|img| {
+        if img.width() > MAX_WIDTH || img.height() > MAX_WIDTH {
+            img.thumbnail(MAX_WIDTH, MAX_WIDTH).to_rgb8()
+        } else {
+            img.to_rgb8()
+        }
+    });
+    Some(Poster {
+        picture,
+        width,
+        height,
+        seconds,
+    })
+}
+
+/// Reads the size, duration, and a poster frame from a video file on disk without
+/// loading the entire file into RAM.
+///
+/// Uses streaming `mp4::Mp4Reader` first (metadata + first keyframe only) and falls
+/// back to managed FFmpeg for non-MP4 containers (`.mov`, `.mkv`, `.webm`, etc.) or
+/// non-H.264 codecs (HEVC, VP9, AV1).
+pub fn poster_file(path: &Path) -> Option<Poster> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() == 0 {
+        return None;
+    }
+    let mp4_poster = poster_mp4_file(path);
+    if let Some(ref poster) = mp4_poster
+        && poster.picture.is_some()
+    {
+        return mp4_poster;
+    }
+    if crate::ffmpeg::ensure_available().is_ok()
+        && let Some(ff_poster) = poster_file_ffmpeg(path, mp4_poster.as_ref())
+    {
+        return Some(ff_poster);
+    }
+    mp4_poster
+}
+
+/// Transcodes `source` into a WhatsApp-compatible H.264 (`yuv420p`) + AAC `+faststart`
+/// MP4 inside `dest_dir`, scaling to at most 1280px on the long edge and computing a
+/// target video bitrate when needed to stay under `max_bytes`.
+pub fn transcode_video_for_whatsapp(
+    source: &Path,
+    max_bytes: u64,
+    dest_dir: &Path,
+) -> Result<PathBuf, String> {
+    let meta = std::fs::metadata(source)
+        .map_err(|error| format!("Could not read source video metadata: {error}"))?;
+    if !meta.is_file() || meta.len() == 0 {
+        return Err("Source video file is missing or empty.".to_owned());
+    }
+    if max_bytes == 0 {
+        return Err("Maximum video size limit must be greater than zero.".to_owned());
+    }
+
+    crate::ffmpeg::ensure_available()?;
+    std::fs::create_dir_all(dest_dir)
+        .map_err(|error| format!("Could not create video destination directory: {error}"))?;
+
+    let probe = probe_video_ffmpeg(source).unwrap_or_default();
+    let duration_secs = probe
+        .duration_secs
+        .filter(|d| d.is_finite() && *d > 0.1)
+        .or_else(|| poster_mp4_file(source).map(|p| f64::from(p.seconds.max(1))))
+        .unwrap_or(10.0);
+
+    let (initial_video_kbps, initial_audio_kbps, use_crf) =
+        compute_whatsapp_bitrate_plan(max_bytes, duration_secs, probe.has_audio);
+
+    static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let seq = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let stem: String = source
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            s.chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .take(40)
+                .collect()
+        })
+        .unwrap_or_else(|| "video".to_owned());
+    let output = dest_dir.join(format!("{stem}-wa-{}-{seq}.mp4", std::process::id()));
+
+    run_whatsapp_transcode(
+        source,
+        &output,
+        1280,
+        initial_video_kbps,
+        initial_audio_kbps,
+        use_crf,
+    )?;
+
+    let out_size = std::fs::metadata(&output)
+        .map(|m| m.len())
+        .unwrap_or(0);
+    if out_size == 0 {
+        let _ = std::fs::remove_file(&output);
+        return Err("FFmpeg produced an empty video file.".to_owned());
+    }
+
+    if out_size > max_bytes {
+        // Retry once with a strictly bounded target bitrate scaled to the observed overshoot.
+        let scaled = ((u64::from(initial_video_kbps) * max_bytes * 78) / (out_size * 100))
+            .clamp(48, u64::from(initial_video_kbps.saturating_sub(16).max(48)))
+            as u32;
+        let retry_audio_kbps = if initial_audio_kbps > 0 {
+            initial_audio_kbps.min(48)
+        } else {
+            0
+        };
+        let retry_max_edge = if scaled < 300 { 640 } else { 1280 };
+        run_whatsapp_transcode(
+            source,
+            &output,
+            retry_max_edge,
+            scaled,
+            retry_audio_kbps,
+            false,
+        )?;
+        let final_size = std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0);
+        if final_size == 0 || final_size > max_bytes {
+            let _ = std::fs::remove_file(&output);
+            return Err(format!(
+                "Transcoded video ({final_size} bytes) exceeds the {max_bytes} byte limit."
+            ));
+        }
+    }
+
+    Ok(output)
+}
+
+/// Computes `(video_kbps, audio_kbps, use_crf)` for a target byte budget and duration.
+fn compute_whatsapp_bitrate_plan(
+    max_bytes: u64,
+    duration_secs: f64,
+    has_audio: bool,
+) -> (u32, u32, bool) {
+    // Keep 10% headroom for MP4 container overhead and VBR variance.
+    let total_bps = (max_bytes as f64 * 0.90 * 8.0) / duration_secs.max(0.5);
+    let audio_kbps = if !has_audio {
+        0
+    } else if total_bps < 320_000.0 {
+        48
+    } else if total_bps < 600_000.0 {
+        64
+    } else if total_bps < 1_000_000.0 {
+        96
+    } else {
+        128
+    };
+    let raw_video_kbps = ((total_bps - f64::from(audio_kbps) * 1000.0) / 1000.0).floor();
+    let video_kbps = (raw_video_kbps.clamp(64.0, 8000.0)) as u32;
+    let use_crf = raw_video_kbps >= 4000.0;
+    (video_kbps, audio_kbps, use_crf)
+}
+
+fn run_whatsapp_transcode(
+    source: &Path,
+    output: &Path,
+    max_edge: u32,
+    video_kbps: u32,
+    audio_kbps: u32,
+    use_crf: bool,
+) -> Result<(), String> {
+    let scale = format!(
+        "scale='min({max_edge},iw)':'min({max_edge},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+    );
+    let maxrate = format!("{video_kbps}k");
+    let bufsize = format!("{}k", (video_kbps.saturating_mul(2)).max(128));
+
+    let mut cmd = crate::ffmpeg::command();
+    cmd.args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+        .arg(source)
+        .args([
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0?",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-preset",
+            "fast",
+            "-profile:v",
+            "high",
+            "-level",
+            "4.1",
+            "-vf",
+            &scale,
+        ]);
+
+    if use_crf {
+        cmd.args(["-crf", "24", "-maxrate", &maxrate, "-bufsize", &bufsize]);
+    } else {
+        cmd.args([
+            "-b:v",
+            &maxrate,
+            "-maxrate",
+            &maxrate,
+            "-bufsize",
+            &bufsize,
+        ]);
+    }
+
+    if audio_kbps > 0 {
+        let abr = format!("{audio_kbps}k");
+        cmd.args(["-c:a", "aac", "-b:a", &abr, "-ac", "2"]);
+    } else {
+        cmd.arg("-an");
+    }
+
+    cmd.args(["-movflags", "+faststart"])
+        .arg(output)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+
+    let out = cmd
+        .output()
+        .map_err(|error| format!("Failed to run FFmpeg video transcode: {error}"))?;
+    if !out.status.success() {
+        let _ = std::fs::remove_file(output);
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        return Err(if stderr.is_empty() {
+            format!("FFmpeg transcode failed with status {}", out.status)
+        } else {
+            format!("FFmpeg transcode failed: {stderr}")
+        });
+    }
+    Ok(())
 }
 
 /// Frame `index` of a video (or its last, if shorter), for demo posters.
@@ -2192,6 +2698,165 @@ mod tests {
             first_textures[1],
             "the sibling keeps its decoded frames instead of re-decoding"
         );
+    }
+
+    #[test]
+    fn poster_file_reads_mp4_header_and_first_keyframe_from_disk() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("sample.mp4");
+        std::fs::write(&path, include_bytes!("../tests/fixtures/video/sample.mp4"))
+            .expect("writes fixture");
+
+        let poster = poster_file(&path).expect("streaming MP4 poster");
+        assert_eq!((poster.width, poster.height, poster.seconds), (320, 180, 3));
+        let picture = poster.picture.expect("decodes H.264 first keyframe");
+        assert_eq!(picture.width() * 180, picture.height() * 320);
+        let first = picture.get_pixel(4, picture.height() / 2);
+        let last = picture.get_pixel(picture.width() - 4, picture.height() / 2);
+        assert_ne!(first, last);
+
+        assert!(poster_file(&dir.path().join("missing.mp4")).is_none());
+        let empty = dir.path().join("empty.mp4");
+        std::fs::write(&empty, b"").expect("writes empty");
+        assert!(poster_file(&empty).is_none());
+    }
+
+    #[test]
+    fn parse_ffmpeg_probe_handles_landscape_rotated_and_audio() {
+        let landscape = "\
+Input #0, mov,mp4, from 'clip.mp4':
+  Duration: 00:01:02.50, start: 0.000000, bitrate: 1500 kb/s
+  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, bt709), 1920x1080 [SAR 1:1 DAR 16:9], 30 fps
+  Stream #0:1[0x2](und): Audio: aac (LC), 48000 Hz, stereo, fltp, 128 kb/s
+";
+        let probed = parse_ffmpeg_probe_output(landscape);
+        assert_eq!(probed.width, Some(1920));
+        assert_eq!(probed.height, Some(1080));
+        assert!(probed.has_audio);
+        assert!((probed.duration_secs.unwrap() - 62.5).abs() < 1e-6);
+
+        let rotated = "\
+Input #0, mov,mp4, from 'phone.mov':
+  Duration: 00:00:12.40, start: 0.000000
+  Stream #0:0: Video: hevc (Main), yuv420p, 1920x1080, 30 fps
+    Side data:
+      displaymatrix: rotation of -90.00 degrees
+";
+        let probed = parse_ffmpeg_probe_output(rotated);
+        assert_eq!(probed.width, Some(1080));
+        assert_eq!(probed.height, Some(1920));
+        assert!(!probed.has_audio);
+        assert!((probed.duration_secs.unwrap() - 12.4).abs() < 1e-6);
+
+        let garbage = parse_ffmpeg_probe_output("not ffmpeg output at all");
+        assert_eq!(garbage, VideoProbe::default());
+    }
+
+    #[test]
+    fn compute_whatsapp_bitrate_plan_adapts_to_budget() {
+        let generous = compute_whatsapp_bitrate_plan(64 * 1024 * 1024, 10.0, true);
+        assert_eq!(generous.1, 128);
+        assert!(generous.2, "generous budget uses CRF mode");
+
+        let tight = compute_whatsapp_bitrate_plan(512 * 1024, 15.0, true);
+        assert!(!tight.2, "tight budget uses target bitrate mode");
+        assert!(tight.0 < 300, "video kbps={} should fit budget", tight.0);
+        assert!(tight.1 <= 64, "audio kbps={} should step down", tight.1);
+
+        let silent = compute_whatsapp_bitrate_plan(10 * 1024 * 1024, 30.0, false);
+        assert_eq!(silent.1, 0);
+    }
+
+    #[test]
+    fn poster_file_ffmpeg_fallback_handles_non_mp4_containers() {
+        if !crate::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mkv = dir.path().join("clip.mkv");
+        let made = crate::ffmpeg::command()
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=duration=2:size=400x240:rate=10",
+                "-c:v",
+                "mpeg4",
+            ])
+            .arg(&mkv)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !made {
+            return;
+        }
+        let poster = poster_file(&mkv).expect("FFmpeg fallback poster for MKV");
+        assert_eq!((poster.width, poster.height), (400, 240));
+        assert!((1..=3).contains(&poster.seconds), "seconds={}", poster.seconds);
+        let picture = poster.picture.expect("FFmpeg extracted JPEG frame");
+        assert!(picture.width() <= MAX_WIDTH && picture.height() <= MAX_WIDTH);
+        assert!(picture.width() > 0 && picture.height() > 0);
+    }
+
+    #[test]
+    fn transcode_video_for_whatsapp_produces_valid_h264_mp4_within_limit() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert!(
+            transcode_video_for_whatsapp(&dir.path().join("nope.mkv"), 1_000_000, dir.path())
+                .is_err()
+        );
+        if !crate::ffmpeg::available() {
+            return;
+        }
+        let src = dir.path().join("large.mkv");
+        let made = crate::ffmpeg::command()
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=duration=3:size=1600x900:rate=12",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=3",
+                "-c:v",
+                "mpeg4",
+                "-c:a",
+                "aac",
+            ])
+            .arg(&src)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !made {
+            return;
+        }
+
+        assert!(transcode_video_for_whatsapp(&src, 0, dir.path()).is_err());
+
+        let out_dir = dir.path().join("out");
+        let limit = 512 * 1024;
+        let transcoded =
+            transcode_video_for_whatsapp(&src, limit, &out_dir).expect("transcodes to MP4");
+        assert!(transcoded.starts_with(&out_dir));
+        assert_eq!(transcoded.extension().and_then(|e| e.to_str()), Some("mp4"));
+        let size = std::fs::metadata(&transcoded).expect("metadata").len();
+        assert!(size > 0 && size <= limit, "size={size} limit={limit}");
+
+        // Output must open cleanly via the in-process H.264 MP4 reader.
+        let poster = poster_mp4_file(&transcoded).expect("valid H.264 MP4");
+        assert!(poster.width <= 1280 && poster.height <= 1280);
+        assert_eq!(poster.width % 2, 0);
+        assert_eq!(poster.height % 2, 0);
+        assert_eq!((poster.width, poster.height), (1280, 720));
+        assert!((2..=4).contains(&poster.seconds), "seconds={}", poster.seconds);
+        assert!(poster.picture.is_some());
     }
 }
 

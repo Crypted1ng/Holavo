@@ -44,7 +44,7 @@ impl From<String> for Text {
 }
 
 /// Translates a settings string and keeps its English source for the search.
-fn translated(locale: Locale, source: &'static str) -> Text {
+pub(super) fn translated(locale: Locale, source: &'static str) -> Text {
     Text {
         shown: crate::i18n::gettext(locale, source),
         source: source.into(),
@@ -483,38 +483,245 @@ fn sections(app: &App) -> Vec<Section> {
             }
         },
     );
+    let chat_lock_enabled = app.settings.chat_lock_code_hash.is_some();
+    let chat_lock_method_label =
+        crate::i18n::gettext(locale, app.settings.chat_lock_method.label());
+    let chat_lock_desc = if chat_lock_enabled {
+        Text {
+            shown: crate::i18n::gettext(
+                locale,
+                "Opens the Locked tab on this computer (active method: {method}). It hides chats, it does not encrypt them.",
+            )
+            .replace("{method}", &chat_lock_method_label)
+            .into(),
+            source: "Opens the Locked tab on this computer. It hides chats, it does not encrypt them. PIN Pattern Password"
+                .into(),
+        }
+    } else {
+        Text {
+            shown: crate::i18n::gettext(
+                locale,
+                "Opens the Locked tab on this computer. It hides chats, it does not encrypt them.",
+            ),
+            source: "Opens the Locked tab on this computer. It hides chats, it does not encrypt them. PIN Pattern Password"
+                .into(),
+        }
+    };
     chats.row(
         translated(locale, "Locked chats code"),
-        translated(
-            locale,
-            "Opens the Locked tab on this computer. It hides chats, it does not encrypt them.",
-        ),
+        chat_lock_desc,
         move |ui, app| {
-            // The buffer lives in egui memory: the hash is the only
-            // stored form, so there is nothing to read it back from.
+            let open_id = egui::Id::new("settings-chat-lock-open");
+            let method_id = egui::Id::new("settings-chat-lock-method");
             let code_id = egui::Id::new("settings-chat-lock-code");
-            let mut code: String = ui.data_mut(|data| data.get_temp(code_id).unwrap_or_default());
-            let response = ui.add(
-                egui::TextEdit::singleline(&mut code)
-                    .font(theme::regular(13.0))
-                    .text_color(palette.text)
-                    .desired_width(220.0)
-                    .hint_text(crate::i18n::gettext(app.locale, "Secret code"))
-                    .password(true),
-            );
-            if response.changed() {
-                let trimmed = code.trim().to_owned();
-                app.actions.push(Action::SetChatLockCode(Some(trimmed)));
-            }
+            let pattern_id = egui::Id::new("settings-chat-lock-pattern");
+            let err_id = egui::Id::new("settings-chat-lock-error");
+            let open: bool = ui.data_mut(|data| data.get_temp(open_id).unwrap_or(false));
             if app.settings.chat_lock_code_hash.is_some()
-                && ui
-                    .small_button(crate::i18n::gettext(app.locale, "Clear"))
-                    .clicked()
+                && theme::soft_button(
+                    ui,
+                    &palette,
+                    None,
+                    &crate::i18n::gettext(app.locale, "Clear"),
+                    false,
+                )
+                .clicked()
             {
-                code.clear();
-                app.actions.push(Action::SetChatLockCode(None));
+                ui.data_mut(|data| {
+                    data.insert_temp(open_id, false);
+                    data.insert_temp(code_id, String::new());
+                    data.insert_temp(pattern_id, Vec::<u8>::new());
+                    data.insert_temp(err_id, Option::<&'static str>::None);
+                });
+                app.actions.push(Action::SetChatLockWithMethod {
+                    method: app.settings.chat_lock_method,
+                    code: None,
+                });
             }
-            ui.data_mut(|data| data.insert_temp(code_id, code));
+            let toggle_label = if open {
+                crate::i18n::gettext(app.locale, "Hide")
+            } else if app.settings.chat_lock_code_hash.is_some() {
+                crate::i18n::gettext(app.locale, "Change lock…")
+            } else {
+                crate::i18n::gettext(app.locale, "Set lock…")
+            };
+            if theme::soft_button(ui, &palette, None, &toggle_label, open).clicked() {
+                let next_open = !open;
+                let active_method = app.settings.chat_lock_method;
+                ui.data_mut(|data| {
+                    data.insert_temp(open_id, next_open);
+                    if next_open {
+                        data.insert_temp(method_id, active_method);
+                        data.insert_temp(code_id, String::new());
+                        data.insert_temp(pattern_id, Vec::<u8>::new());
+                        data.insert_temp(err_id, Option::<&'static str>::None);
+                    }
+                });
+            }
+        },
+    );
+    chats.block(
+        vec![
+            translated(locale, "Locked chats code"),
+            "PIN".into(),
+            "Pattern".into(),
+        ],
+        move |ui, app| {
+            use crate::app_lock::{
+                LockMethod, MIN_PATTERN_NODES, normalize_pattern, pattern_string, validate_pin,
+            };
+            use crate::i18n::gettext;
+
+            let open_id = egui::Id::new("settings-chat-lock-open");
+            let open: bool = ui.data_mut(|data| data.get_temp(open_id).unwrap_or(false));
+            if !open {
+                return;
+            }
+            let method_id = egui::Id::new("settings-chat-lock-method");
+            let code_id = egui::Id::new("settings-chat-lock-code");
+            let pattern_id = egui::Id::new("settings-chat-lock-pattern");
+            let err_id = egui::Id::new("settings-chat-lock-error");
+
+            let mut method: LockMethod = ui.data_mut(|data| {
+                data.get_temp(method_id)
+                    .unwrap_or(app.settings.chat_lock_method)
+            });
+            let mut code: String = ui.data_mut(|data| data.get_temp(code_id).unwrap_or_default());
+            let mut nodes: Vec<u8> =
+                ui.data_mut(|data| data.get_temp(pattern_id).unwrap_or_default());
+            let mut err: Option<&'static str> =
+                ui.data_mut(|data| data.get_temp(err_id).unwrap_or(None));
+
+            let locale = app.locale;
+            ui.add_space(4.0);
+            theme::text(
+                ui,
+                gettext(locale, "Lock method"),
+                theme::medium(13.0),
+                palette.secondary,
+            );
+            if super::lock_widgets::show_method_selector(ui, &palette, locale, &mut method, true) {
+                code.clear();
+                nodes.clear();
+                err = None;
+            }
+            ui.add_space(4.0);
+
+            let mut submit = false;
+            match method {
+                LockMethod::Password => {
+                    let edit_id = egui::Id::new("settings-chat-lock-password-input");
+                    submit |= ui.memory(|m| m.has_focus(edit_id))
+                        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(&mut code)
+                            .id(edit_id)
+                            .font(theme::regular(13.0))
+                            .text_color(palette.text)
+                            .desired_width(240.0)
+                            .hint_text(gettext(locale, "Secret code"))
+                            .password(true),
+                    );
+                    if resp.changed() {
+                        err = None;
+                    }
+                }
+                LockMethod::Pin => {
+                    let pad = super::lock_widgets::show_pin_pad(
+                        ui,
+                        &palette,
+                        locale,
+                        egui::Id::new("settings-chat-lock-pin-pad"),
+                        &mut code,
+                        true,
+                        err.is_some(),
+                    );
+                    submit |= pad.submitted;
+                }
+                LockMethod::Pattern => {
+                    let pat = super::lock_widgets::show_pattern_grid_localized(
+                        ui,
+                        &palette,
+                        locale,
+                        egui::Id::new("settings-chat-lock-pattern-grid"),
+                        &mut nodes,
+                        true,
+                        err.is_some(),
+                    );
+                    submit |= pat.completed;
+                }
+            }
+
+            if let Some(msg) = err {
+                widgets::rich_text(
+                    ui,
+                    &gettext(locale, msg),
+                    theme::regular(12.5),
+                    palette.danger,
+                );
+            }
+
+            ui.add_space(4.0);
+            let mut close_after = false;
+            ui.horizontal(|ui| {
+                submit |=
+                    theme::pill_button(ui, &palette, &gettext(locale, "Save"), true).clicked();
+                if theme::pill_button(ui, &palette, &gettext(locale, "Cancel"), false).clicked() {
+                    close_after = true;
+                }
+            });
+
+            if submit {
+                let payload = match method {
+                    LockMethod::Password => {
+                        let trimmed = code.trim().to_owned();
+                        if trimmed.is_empty() {
+                            err = Some("Enter a secret code.");
+                            None
+                        } else {
+                            Some(trimmed)
+                        }
+                    }
+                    LockMethod::Pin => {
+                        if validate_pin(&code) {
+                            Some(code.clone())
+                        } else {
+                            err = Some("PIN must be 4 to 8 digits");
+                            None
+                        }
+                    }
+                    LockMethod::Pattern => {
+                        let norm = normalize_pattern(&nodes);
+                        if norm.len() >= MIN_PATTERN_NODES {
+                            Some(pattern_string(&norm))
+                        } else {
+                            err = Some("Connect at least 4 dots");
+                            None
+                        }
+                    }
+                };
+                if let Some(raw) = payload {
+                    app.actions.push(Action::SetChatLockWithMethod {
+                        method,
+                        code: Some(raw),
+                    });
+                    close_after = true;
+                }
+            }
+
+            if close_after {
+                code.clear();
+                nodes.clear();
+                err = None;
+                ui.data_mut(|data| data.insert_temp(open_id, false));
+            }
+            ui.data_mut(|data| {
+                data.insert_temp(method_id, method);
+                data.insert_temp(code_id, code);
+                data.insert_temp(pattern_id, nodes);
+                data.insert_temp(err_id, err);
+            });
+            ui.add_space(8.0);
         },
     );
 
@@ -902,6 +1109,9 @@ fn sections(app: &App) -> Vec<Section> {
     about_section.block(
         vec![
             "ZapFast".into(),
+            "ZapFast Plus".into(),
+            "Lucas Apolinário".into(),
+            "Carmine Paolino".into(),
             translated(locale, "Keyboard shortcuts"),
             translated(locale, "Source code"),
         ],
@@ -922,29 +1132,46 @@ fn sections(app: &App) -> Vec<Section> {
     all
 }
 
-/// The app lock: a password, how long ZapFast may go unused, and the form
-/// that sets, changes, or removes the password.
+/// The app lock: a password, PIN, or pattern, how long ZapFast may go unused,
+/// and the form that sets, changes, or removes the lock.
 fn app_lock_rows(app: &App, privacy: &mut Section) {
     use crate::app_lock::FormMode;
+    use crate::i18n::gettext;
     let locale = app.locale;
     let palette = app.palette;
     let enabled = app.settings.app_lock_hash.is_some();
+    let active_method = gettext(locale, app.settings.app_lock_method.label());
+    let description = if enabled {
+        Text {
+            shown: gettext(
+                locale,
+                "Active method: {method}. Asks for your lock at start and after a while unused. It keeps people using this computer out of your chats and encrypts nothing more. A forgotten lock means unlinking.",
+            )
+            .replace("{method}", &active_method)
+            .into(),
+            source: "App lock password PIN Pattern active method".into(),
+        }
+    } else {
+        Text {
+            shown: gettext(
+                locale,
+                "Asks for a password, PIN, or pattern at start and after a while unused. It keeps people using this computer out of your chats and encrypts nothing more. A forgotten lock means unlinking.",
+            ),
+            source: "App lock password PIN Pattern".into(),
+        }
+    };
     privacy.row(
         translated(locale, "App lock"),
-        translated(
-            locale,
-            "Asks for a password at start and after a while unused. It keeps people using this computer out of your chats and encrypts nothing more. A forgotten password means unlinking.",
-        ),
+        description,
         move |ui, app| {
-            use crate::i18n::gettext;
             // The row lays its controls out from the right.
             let modes = if enabled {
                 vec![
                     (FormMode::TurnOff, gettext(app.locale, "Turn off…")),
-                    (FormMode::Change, gettext(app.locale, "Change password…")),
+                    (FormMode::Change, gettext(app.locale, "Change lock…")),
                 ]
             } else {
-                vec![(FormMode::Set, gettext(app.locale, "Set password…"))]
+                vec![(FormMode::Set, gettext(app.locale, "Set lock…"))]
             };
             for (mode, label) in modes {
                 if theme::soft_button(ui, &palette, None, &label, false).clicked() {
@@ -959,6 +1186,8 @@ fn app_lock_rows(app: &App, privacy: &mut Section) {
             vec![
                 translated(locale, "App lock"),
                 translated(locale, "Lock after"),
+                "PIN".into(),
+                "Pattern".into(),
             ],
             app_lock_form,
         );
@@ -993,10 +1222,10 @@ fn app_lock_rows(app: &App, privacy: &mut Section) {
     }
 }
 
-/// The password form under the app lock row. Its fields belong to the view;
-/// the passwords leave them only for the checking thread.
+/// The lock form under the app lock row. Its fields belong to the view;
+/// credentials leave them only for the checking thread.
 fn app_lock_form(ui: &mut egui::Ui, app: &mut App) {
-    use crate::app_lock::{FormError, FormMode, MIN_PASSWORD_CHARS};
+    use crate::app_lock::{FormError, FormMode, LockMethod, MIN_PASSWORD_CHARS, MIN_PATTERN_NODES};
     use crate::i18n::gettext;
     let palette = app.palette;
     let locale = app.locale;
@@ -1006,62 +1235,252 @@ fn app_lock_form(ui: &mut egui::Ui, app: &mut App) {
     let mode = form.mode;
     let busy = form.busy;
     let mut submit = false;
+    let mut switched_method: Option<LockMethod> = None;
+
     ui.add_space(4.0);
     theme::text(
         ui,
         match mode {
-            FormMode::Set => gettext(locale, "Set an app lock password"),
-            FormMode::Change => gettext(locale, "Change the app lock password"),
+            FormMode::Set => gettext(locale, "Set an app lock"),
+            FormMode::Change => gettext(locale, "Change the app lock"),
             FormMode::TurnOff => gettext(locale, "Turn off the app lock"),
         },
         theme::semibold(14.0),
         palette.text,
     );
+
     let count = MIN_PASSWORD_CHARS.to_string();
-    let mut fields: Vec<(&mut String, String, &'static str)> = Vec::new();
-    if mode != FormMode::Set {
-        fields.push((
-            &mut form.current,
-            gettext(locale, "Current password").into_owned(),
-            "app-lock-current",
-        ));
-    }
-    if mode != FormMode::TurnOff {
-        fields.push((
-            &mut form.new,
-            gettext(locale, "New password, at least {count} characters").replace("{count}", &count),
-            "app-lock-new",
-        ));
-        fields.push((
-            &mut form.confirm,
-            gettext(locale, "Type the new password again").into_owned(),
-            "app-lock-confirm",
-        ));
-    }
     let focus_first = ui.memory(|memory| memory.focused().is_none());
-    for (index, (text, hint, id)) in fields.into_iter().enumerate() {
-        let id = egui::Id::new(id);
-        // TextEdit surrenders focus on Enter; take the key before drawing it.
-        submit |= ui.memory(|memory| memory.has_focus(id))
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-        let response = ui.add_enabled(
-            !busy,
-            egui::TextEdit::singleline(text)
-                .id(id)
-                .password(true)
-                .hint_text(hint)
-                .font(theme::regular(13.0))
-                .desired_width(320.0_f32.min(ui.available_width())),
-        );
-        if index == 0 && focus_first && !busy {
-            response.request_focus();
+    let mut focused_any = false;
+
+    // 1. Verify current credential (Change / TurnOff), dispatched by `form.current_method`.
+    if mode != FormMode::Set {
+        let wrong_current = form.error == Some(FormError::WrongCurrent);
+        match form.current_method {
+            LockMethod::Password => {
+                let id = egui::Id::new("app-lock-current");
+                submit |= ui.memory(|memory| memory.has_focus(id))
+                    && ui.input_mut(|input| {
+                        input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                    });
+                let response = ui.add_enabled(
+                    !busy,
+                    egui::TextEdit::singleline(&mut form.current)
+                        .id(id)
+                        .password(true)
+                        .hint_text(gettext(locale, "Current password"))
+                        .font(theme::regular(13.0))
+                        .desired_width(320.0_f32.min(ui.available_width())),
+                );
+                if focus_first && !busy {
+                    response.request_focus();
+                    focused_any = true;
+                }
+            }
+            LockMethod::Pin => {
+                theme::text(
+                    ui,
+                    gettext(locale, "Current PIN"),
+                    theme::medium(12.5),
+                    palette.secondary,
+                );
+                let pad = super::lock_widgets::show_pin_pad(
+                    ui,
+                    &palette,
+                    locale,
+                    egui::Id::new("app-lock-current-pin"),
+                    &mut form.current,
+                    !busy,
+                    wrong_current,
+                );
+                if mode == FormMode::TurnOff {
+                    submit |= pad.submitted;
+                }
+                focused_any = true;
+            }
+            LockMethod::Pattern => {
+                theme::text(
+                    ui,
+                    gettext(locale, "Current pattern"),
+                    theme::medium(12.5),
+                    palette.secondary,
+                );
+                let pat = super::lock_widgets::show_pattern_grid_localized(
+                    ui,
+                    &palette,
+                    locale,
+                    egui::Id::new("app-lock-current-pattern"),
+                    &mut form.current_pattern_nodes,
+                    !busy,
+                    wrong_current,
+                );
+                if mode == FormMode::TurnOff {
+                    submit |= pat.completed;
+                }
+                focused_any = true;
+            }
         }
     }
+
+    // 2. Choose new method and enter + confirm new credential (Set / Change).
+    if mode != FormMode::TurnOff {
+        ui.add_space(4.0);
+        theme::text(
+            ui,
+            gettext(locale, "Lock method"),
+            theme::medium(12.5),
+            palette.secondary,
+        );
+        let mut chosen = form.method;
+        if super::lock_widgets::show_method_selector(ui, &palette, locale, &mut chosen, !busy) {
+            form.set_method(chosen);
+            switched_method = Some(chosen);
+        }
+        ui.add_space(4.0);
+
+        match form.method {
+            LockMethod::Password => {
+                for (index, (text, hint, id_str)) in [
+                    (
+                        &mut form.new,
+                        gettext(locale, "New password, at least {count} characters")
+                            .replace("{count}", &count),
+                        "app-lock-new",
+                    ),
+                    (
+                        &mut form.confirm,
+                        gettext(locale, "Type the new password again").into_owned(),
+                        "app-lock-confirm",
+                    ),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let id = egui::Id::new(id_str);
+                    submit |= ui.memory(|memory| memory.has_focus(id))
+                        && ui.input_mut(|input| {
+                            input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                        });
+                    let response = ui.add_enabled(
+                        !busy,
+                        egui::TextEdit::singleline(text)
+                            .id(id)
+                            .password(true)
+                            .hint_text(hint)
+                            .font(theme::regular(13.0))
+                            .desired_width(320.0_f32.min(ui.available_width())),
+                    );
+                    if index == 0 && focus_first && !focused_any && !busy {
+                        response.request_focus();
+                    }
+                }
+            }
+            LockMethod::Pin => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 18.0;
+                    ui.vertical(|ui| {
+                        theme::text(
+                            ui,
+                            gettext(locale, "New PIN (4–8 digits)"),
+                            theme::medium(12.5),
+                            palette.secondary,
+                        );
+                        super::lock_widgets::show_pin_pad(
+                            ui,
+                            &palette,
+                            locale,
+                            egui::Id::new("app-lock-new-pin"),
+                            &mut form.new,
+                            !busy,
+                            form.error == Some(FormError::InvalidPin),
+                        );
+                    });
+                    ui.vertical(|ui| {
+                        theme::text(
+                            ui,
+                            gettext(locale, "Confirm PIN"),
+                            theme::medium(12.5),
+                            palette.secondary,
+                        );
+                        let confirm_pad = super::lock_widgets::show_pin_pad(
+                            ui,
+                            &palette,
+                            locale,
+                            egui::Id::new("app-lock-confirm-pin"),
+                            &mut form.confirm,
+                            !busy,
+                            form.error == Some(FormError::Mismatch),
+                        );
+                        if !form.new.is_empty() {
+                            submit |= confirm_pad.submitted;
+                        }
+                    });
+                });
+            }
+            LockMethod::Pattern => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 18.0;
+                    ui.vertical(|ui| {
+                        theme::text(
+                            ui,
+                            gettext(locale, "New pattern (at least 4 dots)"),
+                            theme::medium(12.5),
+                            palette.secondary,
+                        );
+                        super::lock_widgets::show_pattern_grid_localized(
+                            ui,
+                            &palette,
+                            locale,
+                            egui::Id::new("app-lock-new-pattern"),
+                            &mut form.pattern_nodes,
+                            !busy,
+                            form.error == Some(FormError::PatternTooShort),
+                        );
+                    });
+                    ui.vertical(|ui| {
+                        theme::text(
+                            ui,
+                            gettext(locale, "Confirm pattern"),
+                            theme::medium(12.5),
+                            palette.secondary,
+                        );
+                        let confirm_pat = super::lock_widgets::show_pattern_grid_localized(
+                            ui,
+                            &palette,
+                            locale,
+                            egui::Id::new("app-lock-confirm-pattern"),
+                            &mut form.confirm_pattern_nodes,
+                            !busy,
+                            form.error == Some(FormError::Mismatch),
+                        );
+                        if form.pattern_nodes.len() >= MIN_PATTERN_NODES {
+                            submit |= confirm_pat.completed;
+                        }
+                    });
+                });
+            }
+        }
+    }
+
+    let active_method = form.method;
+    let verify_method = form.current_method;
     let error = form.error.map(|error| match error {
         FormError::TooShort => gettext(locale, "The password needs at least {count} characters.")
             .replace("{count}", &count),
-        FormError::Mismatch => gettext(locale, "The two new passwords are different.").into_owned(),
-        FormError::WrongCurrent => gettext(locale, "Wrong password. Try again.").into_owned(),
+        FormError::InvalidPin => gettext(locale, "PIN must be 4 to 8 digits").into_owned(),
+        FormError::PatternTooShort => gettext(locale, "Connect at least 4 dots").into_owned(),
+        FormError::Mismatch => match active_method {
+            LockMethod::Password => {
+                gettext(locale, "The two new passwords are different.").into_owned()
+            }
+            LockMethod::Pin => gettext(locale, "The two PINs do not match.").into_owned(),
+            LockMethod::Pattern => gettext(locale, "The two patterns do not match.").into_owned(),
+        },
+        FormError::WrongCurrent => match verify_method {
+            LockMethod::Password => gettext(locale, "Wrong password. Try again.").into_owned(),
+            LockMethod::Pin => gettext(locale, "Wrong PIN. Try again.").into_owned(),
+            LockMethod::Pattern => gettext(locale, "Wrong pattern. Try again.").into_owned(),
+        },
     });
     if let Some(error) = error {
         widgets::rich_text(ui, &error, theme::regular(12.5), palette.danger);
@@ -1069,7 +1488,7 @@ fn app_lock_form(ui: &mut egui::Ui, app: &mut App) {
     ui.horizontal(|ui| {
         let confirm = match mode {
             FormMode::Set => gettext(locale, "Turn on"),
-            FormMode::Change => gettext(locale, "Change password"),
+            FormMode::Change => gettext(locale, "Change lock"),
             FormMode::TurnOff => gettext(locale, "Turn off"),
         };
         submit |= ui
@@ -1083,6 +1502,9 @@ fn app_lock_form(ui: &mut egui::Ui, app: &mut App) {
         }
     });
     ui.add_space(10.0);
+    if let Some(method) = switched_method {
+        app.actions.push(Action::SetAppLockMethod(method));
+    }
     if submit && !busy {
         app.actions.push(Action::SubmitAppLockForm);
     }
@@ -1823,7 +2245,7 @@ fn about(app: &mut App, ui: &mut egui::Ui) {
         ui.vertical(|ui| {
             theme::text(
                 ui,
-                format!("ZapFast {}", env!("CARGO_PKG_VERSION")),
+                format!("ZapFast Plus {}", env!("CARGO_PKG_VERSION")),
                 theme::semibold(16.0),
                 palette.text,
             );
@@ -1879,14 +2301,26 @@ fn about(app: &mut App, ui: &mut egui::Ui) {
         )
         .clicked()
         {
+            app.actions.push(Action::OpenUrlExternal(
+                env!("CARGO_PKG_REPOSITORY").to_owned(),
+            ));
+        }
+        if theme::soft_button(
+            ui,
+            &palette,
+            Some(Icon::ExternalLink),
+            &crate::i18n::gettext(app.locale, "Upstream ZapFast"),
+            false,
+        )
+        .clicked()
+        {
             app.actions
-                .push(Action::OpenUrl(env!("CARGO_PKG_REPOSITORY").to_owned()));
+                .push(Action::OpenUrlExternal(widgets::UPSTREAM_URL.to_owned()));
         }
     });
     ui.add_space(14.0);
-    if widgets::credit(ui, &palette, app.locale) {
-        app.actions
-            .push(Action::OpenUrl(widgets::AUTHOR_URL.to_owned()));
+    if let Some(url) = widgets::credit(ui, &palette, app.locale) {
+        app.actions.push(Action::OpenUrlExternal(url.to_owned()));
     }
 }
 

@@ -20,15 +20,66 @@ pub fn badge_description(count: u32, locale: crate::i18n::Locale) -> String {
         .replace("{}", &count.to_string())
 }
 
+/// What a clicked notification opens inside ZapFast.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum NotificationTargetKind {
+    /// A chat message (`NotificationTarget::message` names the message id).
+    #[default]
+    Message,
+    /// An incoming call waiting on the call screen.
+    Call,
+    /// A captured WhatsApp Status update (`StatusEntry::id`).
+    Status(String),
+}
+
 /// Chat and message a clicked notification opens. The message id travels with
 /// the click, so the reader lands on what was announced instead of on the end
 /// of the chat. An incoming call has no message: its click only brings the
-/// window up, where the call is waiting.
+/// window up, where the call is waiting. A status notification opens the
+/// Status viewer on that entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotificationTarget {
     pub account: crate::model::AccountId,
     pub chat: String,
     pub message: Option<String>,
+    pub kind: NotificationTargetKind,
+}
+
+impl NotificationTarget {
+    pub fn message(
+        account: crate::model::AccountId,
+        chat: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            account,
+            chat: chat.into(),
+            message: Some(message.into()),
+            kind: NotificationTargetKind::Message,
+        }
+    }
+
+    pub fn call(account: crate::model::AccountId, chat: impl Into<String>) -> Self {
+        Self {
+            account,
+            chat: chat.into(),
+            message: None,
+            kind: NotificationTargetKind::Call,
+        }
+    }
+
+    pub fn status(
+        account: crate::model::AccountId,
+        sender: impl Into<String>,
+        status_id: impl Into<String>,
+    ) -> Self {
+        Self {
+            account,
+            chat: sender.into(),
+            message: None,
+            kind: NotificationTargetKind::Status(status_id.into()),
+        }
+    }
 }
 
 /// The key a call's notification waits under, apart from the chat's message
@@ -36,6 +87,12 @@ pub struct NotificationTarget {
 /// a message that arrived meanwhile on the desktop.
 fn call_key(chat: &str) -> String {
     format!("call:{chat}")
+}
+
+/// The key a status notification waits under so it never collides with message
+/// or call notifications for the same contact.
+fn status_key(sender: &str) -> String {
+    format!("status:{sender}")
 }
 
 /// Notifications that may still wait for a click. Each one waiting holds a
@@ -255,9 +312,10 @@ impl Notifications {
         wake: impl Fn() + Send + 'static,
         limited: bool,
     ) {
-        let key = match target.message {
-            Some(_) => target.chat.clone(),
-            None => call_key(&target.chat),
+        let key = match &target.kind {
+            NotificationTargetKind::Message => target.chat.clone(),
+            NotificationTargetKind::Call => call_key(&target.chat),
+            NotificationTargetKind::Status(_) => status_key(&target.chat),
         };
         let cancelled = self.register(&target.account, &key);
         // A limited chat's wait ends again if the desktop does not show this.
@@ -399,6 +457,73 @@ pub fn locked_lines(locale: crate::i18n::Locale) -> (String, String) {
         // what: a message has arrived.
         crate::i18n::pgettext(locale, "notification", "New message").into_owned(),
     )
+}
+
+/// Notification privacy flags for per-component masking (module 61).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NotificationPrivacy {
+    pub hide_sender: bool,
+    pub hide_preview: bool,
+    pub hide_caller: bool,
+}
+
+/// Builds notification `(title, body)` honoring `hide_sender` and `hide_preview`.
+///
+/// - `hide_sender && hide_preview`: `("ZapFast Plus", "<New message>")`.
+/// - `hide_sender && !hide_preview`: `("ZapFast Plus", summary)` without chat name,
+///   account suffix, or group sender prefix.
+/// - `!hide_sender && hide_preview`: `(chat_name [+ account], "<New message>")`.
+/// - Neither: delegates to [`lines`].
+#[expect(clippy::too_many_arguments)]
+pub fn protected_lines(
+    locale: crate::i18n::Locale,
+    chat_name: &str,
+    is_group: bool,
+    sender: &str,
+    summary: &str,
+    account: Option<&str>,
+    hide_sender: bool,
+    hide_preview: bool,
+) -> (String, String) {
+    let hidden_body =
+        || crate::i18n::pgettext(locale, "notification", "New message").into_owned();
+    match (hide_sender, hide_preview) {
+        (true, true) => ("ZapFast Plus".to_owned(), hidden_body()),
+        (true, false) => ("ZapFast Plus".to_owned(), summary.to_owned()),
+        (false, true) => {
+            let title = match account {
+                Some(account) => format!("{chat_name} · {account}"),
+                None => chat_name.to_owned(),
+            };
+            (title, hidden_body())
+        }
+        (false, false) => lines(chat_name, is_group, sender, summary, account),
+    }
+}
+
+/// Builds incoming-call notification `(title, body)` honoring `hide_caller`.
+pub fn protected_call_lines(
+    locale: crate::i18n::Locale,
+    caller_name: &str,
+    video: bool,
+    account: Option<&str>,
+    hide_caller: bool,
+) -> (String, String) {
+    let body = if video {
+        crate::i18n::gettext(locale, "Incoming video call").into_owned()
+    } else if hide_caller {
+        crate::i18n::gettext(locale, "Incoming call").into_owned()
+    } else {
+        crate::i18n::gettext(locale, "Incoming voice call").into_owned()
+    };
+    if hide_caller {
+        return ("ZapFast Plus".to_owned(), body);
+    }
+    let title = match account {
+        Some(account) => format!("{caller_name} · {account}"),
+        None => caller_name.to_owned(),
+    };
+    (title, body)
 }
 
 /// Builds the notification title and body, including the group sender.
@@ -808,6 +933,7 @@ mod tests {
                 account: crate::model::AccountId::first(),
                 chat: "test".into(),
                 message: Some("test-message".into()),
+                kind: NotificationTargetKind::Message,
             },
             Default::default(),
             || {},
@@ -864,6 +990,117 @@ mod tests {
         assert_eq!(
             lines("Ada Lovelace", false, "Ada Lovelace", "Photo", None),
             ("Ada Lovelace".to_owned(), "Photo".to_owned())
+        );
+    }
+
+    #[test]
+    fn protected_lines_masks_sender_and_preview_independently() {
+        use crate::i18n::Locale;
+        assert_eq!(
+            protected_lines(
+                Locale::English,
+                "Rust Berlin",
+                true,
+                "Mira",
+                "Save me a seat",
+                Some("Work"),
+                false,
+                false,
+            ),
+            (
+                "Rust Berlin · Work".to_owned(),
+                "Mira: Save me a seat".to_owned()
+            )
+        );
+        assert_eq!(
+            protected_lines(
+                Locale::English,
+                "Rust Berlin",
+                true,
+                "Mira",
+                "Save me a seat",
+                Some("Work"),
+                true,
+                false,
+            ),
+            ("ZapFast Plus".to_owned(), "Save me a seat".to_owned())
+        );
+        assert_eq!(
+            protected_lines(
+                Locale::English,
+                "Rust Berlin",
+                true,
+                "Mira",
+                "Save me a seat",
+                Some("Work"),
+                false,
+                true,
+            ),
+            ("Rust Berlin · Work".to_owned(), "New message".to_owned())
+        );
+        assert_eq!(
+            protected_lines(
+                Locale::PortugueseBrazil,
+                "Ada",
+                false,
+                "Ada",
+                "Oi",
+                None,
+                true,
+                true,
+            ),
+            ("ZapFast Plus".to_owned(), "Nova mensagem".to_owned())
+        );
+    }
+
+    #[test]
+    fn protected_call_lines_masks_caller_when_enabled() {
+        use crate::i18n::Locale;
+        assert_eq!(
+            protected_call_lines(Locale::English, "Ada", false, Some("Work"), false),
+            (
+                "Ada · Work".to_owned(),
+                "Incoming voice call".to_owned()
+            )
+        );
+        assert_eq!(
+            protected_call_lines(Locale::English, "Ada", false, Some("Work"), true),
+            ("ZapFast Plus".to_owned(), "Incoming call".to_owned())
+        );
+        assert_eq!(
+            protected_call_lines(Locale::English, "Ada", true, None, true),
+            ("ZapFast Plus".to_owned(), "Incoming video call".to_owned())
+        );
+    }
+
+    #[test]
+    fn notification_target_constructors_and_status_keys_stay_distinct() {
+        let one = account("1");
+        let msg = NotificationTarget::message(one.clone(), "a", "m1");
+        assert_eq!(msg.kind, NotificationTargetKind::Message);
+        assert_eq!(msg.message.as_deref(), Some("m1"));
+
+        let call = NotificationTarget::call(one.clone(), "a");
+        assert_eq!(call.kind, NotificationTargetKind::Call);
+        assert_eq!(call.message, None);
+
+        let status = NotificationTarget::status(one.clone(), "a", "st-1");
+        assert_eq!(status.kind, NotificationTargetKind::Status("st-1".into()));
+        assert_eq!(status.message, None);
+
+        let mut notifications = Notifications::default();
+        let mut msg_rx = notifications.register(&one, "a");
+        let mut call_rx = notifications.register(&one, &call_key("a"));
+        let mut status_rx = notifications.register(&one, &status_key("a"));
+        notifications.clear(&one, "a");
+        assert_eq!(msg_rx.try_recv(), Ok(Stop::Close));
+        assert_eq!(
+            call_rx.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        );
+        assert_eq!(
+            status_rx.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
         );
     }
 }

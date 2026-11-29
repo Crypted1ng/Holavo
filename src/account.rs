@@ -311,7 +311,10 @@ impl Account {
     pub fn is_linked(&self) -> bool {
         matches!(
             self.link,
-            LinkStatus::Connected | LinkStatus::Connecting | LinkStatus::Disconnected { .. }
+            LinkStatus::Connected
+                | LinkStatus::Connecting
+                | LinkStatus::Disconnected { .. }
+                | LinkStatus::PausedDnd
         ) || (!self.chats.is_empty() && !matches!(self.link, LinkStatus::LoggedOut))
     }
 

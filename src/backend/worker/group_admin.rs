@@ -420,6 +420,284 @@ impl Worker {
         self.emit_chat(chat);
     }
 
+    /// Promotes, demotes, or removes multiple group members in a single bulk IQ.
+    pub(super) fn change_group_members(
+        &mut self,
+        chat: ChatId,
+        members: Vec<ChatId>,
+        change: MemberChange,
+    ) {
+        let Some(row) = self
+            .managed_group(&chat)
+            .filter(|row| row.can_manage_group())
+        else {
+            return self.group_members_managed(chat, change, Err(Failure::Refused));
+        };
+        let mut picked: Vec<ChatId> = Vec::new();
+        for member in members {
+            let member = self.canonical_id(&member);
+            if !self.is_me(&member)
+                && !row.is_group_creator(&member)
+                && row.participants.contains(&member)
+                && !picked.contains(&member)
+            {
+                picked.push(member);
+            }
+        }
+        let targets: Vec<Jid> = picked.iter().filter_map(|id| Self::jid_of(id)).collect();
+        if targets.is_empty() {
+            self.emit(Event::GroupMembersChanged {
+                chat,
+                change,
+                succeeded: Vec::new(),
+                failed: Vec::new(),
+            });
+            return;
+        }
+        let (client, jid) = match self.group_link(&chat) {
+            Ok(link) => link,
+            Err(failure) => return self.group_members_managed(chat, change, Err(failure)),
+        };
+        log::info!(
+            "changing {} group members ({})",
+            targets.len(),
+            change.kind()
+        );
+        self.emit(Event::GroupSaving {
+            chat: chat.clone(),
+            saving: true,
+        });
+        let lids = self.lid_to_pn.clone();
+        let commands = self.commands.clone();
+        let waker = self.waker.clone();
+        tokio::spawn(async move {
+            let groups = client.groups();
+            let result = match change {
+                MemberChange::Promote => groups.promote_participants(jid, &targets).await,
+                MemberChange::Demote => groups.demote_participants(jid, &targets).await,
+                MemberChange::Remove => groups.remove_participants(jid, &targets).await,
+            }
+            .map(|answers| member_answers(&answers, &lids))
+            .map_err(|error| failure_of(&error));
+            let _ = commands.send(Command::GroupMembersManaged {
+                chat,
+                change,
+                result,
+            });
+            waker.wake();
+        });
+    }
+
+    /// Applies accepted bulk member changes to the archive and notifies the UI.
+    pub(super) fn group_members_managed(
+        &mut self,
+        chat: ChatId,
+        change: MemberChange,
+        result: Result<Vec<MemberAnswer>, Failure>,
+    ) {
+        self.emit(Event::GroupSaving {
+            chat: chat.clone(),
+            saving: false,
+        });
+        match result {
+            Err(failure) => {
+                log::warn!("bulk group member change failed ({})", failure.kind());
+                if failure == Failure::Refused {
+                    self.request_group_info(&chat, true);
+                }
+                self.emit(Event::GroupMembersChanged {
+                    chat,
+                    change,
+                    succeeded: Vec::new(),
+                    failed: vec![(String::new(), failure.kind().to_owned())],
+                });
+            }
+            Ok(answers) => {
+                let mut succeeded = Vec::new();
+                let mut failed = Vec::new();
+                let mut saw_refusal = false;
+                for answer in answers {
+                    match answer.error {
+                        None => succeeded.push(answer.id),
+                        Some(code) => {
+                            if code
+                                .parse::<u16>()
+                                .is_ok_and(|n| Failure::from_code(n) == Failure::Refused)
+                            {
+                                saw_refusal = true;
+                            }
+                            failed.push((answer.id, code));
+                        }
+                    }
+                }
+                if !succeeded.is_empty()
+                    && let Some(row) = self.managed_group(&chat)
+                {
+                    self.bump_settings(&chat);
+                    let mut settings = row.group_settings.unwrap_or_default();
+                    let mut participants = row.participants;
+                    for member in &succeeded {
+                        match change {
+                            MemberChange::Promote => {
+                                if !settings.admins.iter().any(|id| id == member) {
+                                    settings.admins.push(member.clone());
+                                }
+                            }
+                            MemberChange::Demote => {
+                                settings.admins.retain(|id| id != member);
+                            }
+                            MemberChange::Remove => {
+                                settings.admins.retain(|id| id != member);
+                                participants.retain(|id| id != member);
+                            }
+                        }
+                    }
+                    if change == MemberChange::Remove {
+                        let _ = self.archive.set_participants(&chat, &participants);
+                    }
+                    let _ = self.archive.set_group_settings(&chat, &settings);
+                    self.emit_chat(&chat);
+                }
+                if saw_refusal {
+                    self.request_group_info(&chat, true);
+                }
+                self.emit(Event::GroupMembersChanged {
+                    chat,
+                    change,
+                    succeeded,
+                    failed,
+                });
+            }
+        }
+    }
+
+    /// Fetches pending membership approval requests for an admin-managed group.
+    pub(super) fn fetch_group_join_requests(&mut self, chat: ChatId) {
+        let allowed = self
+            .managed_group(&chat)
+            .is_some_and(|row| row.can_manage_group());
+        if !allowed {
+            self.emit(Event::GroupJoinRequests {
+                chat,
+                result: Err("Only group admins can view join requests".to_owned()),
+            });
+            return;
+        }
+        let (client, jid) = match self.group_link(&chat) {
+            Ok(link) => link,
+            Err(failure) => {
+                self.emit(Event::GroupJoinRequests {
+                    chat,
+                    result: Err(match failure {
+                        Failure::Offline => "Not connected to WhatsApp".to_owned(),
+                        _ => format!("Could not fetch join requests ({})", failure.kind()),
+                    }),
+                });
+                return;
+            }
+        };
+        let lids = self.lid_to_pn.clone();
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        tokio::spawn(async move {
+            let result = client
+                .groups()
+                .get_membership_requests(jid)
+                .await
+                .map(|requests| {
+                    requests
+                        .into_iter()
+                        .map(|req| crate::model::GroupJoinRequest {
+                            jid: new_group::canonical_jid(&req.jid, &lids),
+                            requested_at: req.request_time.and_then(|t| i64::try_from(t).ok()),
+                            request_method: None,
+                        })
+                        .collect()
+                })
+                .map_err(|error| error.to_string());
+            let _ = events.send(Event::GroupJoinRequests { chat, result });
+            waker.wake();
+        });
+    }
+
+    /// Approves or rejects one pending group membership approval request.
+    pub(super) fn handle_group_join_request(
+        &mut self,
+        chat: ChatId,
+        participant: ChatId,
+        approve: bool,
+    ) {
+        let participant = self.canonical_id(&participant);
+        let allowed = self
+            .managed_group(&chat)
+            .is_some_and(|row| row.can_manage_group());
+        if !allowed {
+            self.emit(Event::GroupJoinRequestHandled {
+                chat,
+                participant,
+                approve,
+                result: Err("Only group admins can manage join requests".to_owned()),
+            });
+            return;
+        }
+        let (client, jid) = match self.group_link(&chat) {
+            Ok(link) => link,
+            Err(failure) => {
+                self.emit(Event::GroupJoinRequestHandled {
+                    chat,
+                    participant,
+                    approve,
+                    result: Err(match failure {
+                        Failure::Offline => "Not connected to WhatsApp".to_owned(),
+                        _ => format!("Could not handle join request ({})", failure.kind()),
+                    }),
+                });
+                return;
+            }
+        };
+        let Some(target) = Self::jid_of(&participant) else {
+            self.emit(Event::GroupJoinRequestHandled {
+                chat,
+                participant,
+                approve,
+                result: Err("Invalid participant identifier".to_owned()),
+            });
+            return;
+        };
+        let events = self.events.clone();
+        let commands = self.commands.clone();
+        let waker = self.waker.clone();
+        tokio::spawn(async move {
+            let groups = client.groups();
+            let targets = [target];
+            let response = if approve {
+                groups.approve_membership_requests(jid, &targets).await
+            } else {
+                groups.reject_membership_requests(jid, &targets).await
+            };
+            let result = match response {
+                Ok(answers) => {
+                    if let Some(code) = answers.into_iter().find_map(|answer| answer.error) {
+                        Err(format!("WhatsApp refused the request (code {code})"))
+                    } else {
+                        Ok(())
+                    }
+                }
+                Err(error) => Err(error.to_string()),
+            };
+            if approve && result.is_ok() {
+                let _ = commands.send(Command::RefreshGroupInfo(chat.clone()));
+            }
+            let _ = events.send(Event::GroupJoinRequestHandled {
+                chat,
+                participant,
+                approve,
+                result,
+            });
+            waker.wake();
+        });
+    }
+
     fn bump_settings(&mut self, chat: &str) {
         *self.settings_generation.entry(chat.to_owned()).or_default() += 1;
     }
@@ -876,5 +1154,56 @@ mod tests {
             event,
             Event::GroupInviteLink { reset: true, result: Ok(got), .. } if got == link
         ));
+    }
+
+    #[tokio::test]
+    async fn bulk_group_members_managed_updates_admins_and_participants() {
+        let (mut worker, events) = group_worker(true);
+        worker
+            .archive
+            .set_participants(GROUP, &[ME.into(), ADA.into(), GRACE.into()])
+            .unwrap();
+
+        // Bulk promote ADA and GRACE; GRACE fails with 403.
+        worker
+            .handle_command(Command::GroupMembersManaged {
+                chat: GROUP.into(),
+                change: MemberChange::Promote,
+                result: Ok(vec![answer(ADA, None), answer(GRACE, Some("403"))]),
+            })
+            .await;
+        assert!(row(&worker).is_group_admin(ADA));
+        assert!(!row(&worker).is_group_admin(GRACE));
+
+        // Bulk remove ADA drops both admin role and participant membership.
+        worker
+            .handle_command(Command::GroupMembersManaged {
+                chat: GROUP.into(),
+                change: MemberChange::Remove,
+                result: Ok(vec![answer(ADA, None)]),
+            })
+            .await;
+        assert!(!row(&worker).is_group_admin(ADA));
+        assert!(!row(&worker).participants.contains(&ADA.to_owned()));
+
+        let changed: Vec<_> = events
+            .try_iter()
+            .filter_map(|ev| match ev {
+                Event::GroupMembersChanged {
+                    change,
+                    succeeded,
+                    failed,
+                    ..
+                } => Some((change, succeeded, failed)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(changed.len(), 2);
+        assert_eq!(changed[0].0, MemberChange::Promote);
+        assert_eq!(changed[0].1, vec![ADA.to_owned()]);
+        assert_eq!(changed[0].2, vec![(GRACE.to_owned(), "403".to_owned())]);
+        assert_eq!(changed[1].0, MemberChange::Remove);
+        assert_eq!(changed[1].1, vec![ADA.to_owned()]);
+        assert!(changed[1].2.is_empty());
     }
 }

@@ -498,7 +498,7 @@ impl App {
         let Some(call) = self.call.clone() else {
             return;
         };
-        if !self.account().settings.notifications {
+        if self.settings.gb.dnd_mode || !self.account().settings.notifications {
             return;
         }
         let now = crate::util::now();
@@ -510,14 +510,18 @@ impl App {
             Some(chat) => chat.notification_sound.clone(),
             None => None,
         };
-        let (title, body, picture) = if self.app_lock.is_locked() {
-            // Behind the app lock the desktop learns that a call came, and
-            // nothing about who is calling.
-            (
-                "ZapFast".to_owned(),
-                crate::i18n::gettext(self.locale, "Incoming call").into_owned(),
+        let hide_caller = self.settings.gb.notify_hide_caller || self.app_lock.is_locked();
+        let (title, body, picture) = if hide_caller {
+            // Behind the app lock or call privacy protection, the desktop
+            // learns that a call came and nothing about who is calling.
+            let (title, body) = crate::notify::protected_call_lines(
+                self.locale,
+                &self.call_name(),
+                call.video,
                 None,
-            )
+                true,
+            );
+            (title, body, None)
         } else {
             // A group call names its group, and in the body who is calling.
             let caller = self.call_caller_name();
@@ -531,7 +535,8 @@ impl App {
         // a sound at all, whichever sound that is; with sounds off it only
         // shows. The notification itself stays quiet so the two never play
         // over each other.
-        let sound = notification_sound(&self.settings, chat_sound, false, false);
+        let effective_chat_sound = if hide_caller { None } else { chat_sound };
+        let sound = notification_sound(&self.settings, effective_chat_sound, false, false);
         if sound != NotificationSound::None {
             self.call_rings = Some(call.generation);
         }
@@ -543,11 +548,7 @@ impl App {
             body,
             picture,
             NotificationSound::None,
-            crate::notify::NotificationTarget {
-                account: self.account().id.clone(),
-                chat: call.chat.clone(),
-                message: None,
-            },
+            crate::notify::NotificationTarget::call(self.account().id.clone(), call.chat.clone()),
             std::sync::Arc::clone(&self.notification_opens),
             move || waker.wake(),
             // A ringing call always notifies; the limit is for repeated messages.
@@ -566,6 +567,9 @@ impl App {
             self.notifications.clear_call(&account, &update.chat);
             return;
         }
+        if self.settings.gb.dnd_mode {
+            return;
+        }
         let now = crate::util::now();
         let chat = self.chat(&update.chat);
         // A locked chat's call says nothing, as a ringing one does.
@@ -581,12 +585,16 @@ impl App {
         if !self.account().settings.notifications || !eligible {
             return;
         }
-        let (title, body, picture) = if self.app_lock.is_locked() {
-            (
-                "ZapFast".to_owned(),
-                crate::i18n::gettext(self.locale, "Incoming call").into_owned(),
+        let hide_caller = self.settings.gb.notify_hide_caller || self.app_lock.is_locked();
+        let (title, body, picture) = if hide_caller {
+            let (title, body) = crate::notify::protected_call_lines(
+                self.locale,
+                &self.chat_title_of(&update.chat),
+                update.video,
                 None,
-            )
+                true,
+            );
+            (title, body, None)
         } else {
             (
                 self.chat_title_of(&update.chat),
@@ -596,18 +604,15 @@ impl App {
         };
         // Nothing rings here, so the notification makes the chat's own sound.
         let group = crate::model::ChatKind::from_id(&update.chat) == crate::model::ChatKind::Group;
-        let sound = notification_sound(&self.settings, chat_sound, group, false);
+        let effective_chat_sound = if hide_caller { None } else { chat_sound };
+        let sound = notification_sound(&self.settings, effective_chat_sound, group, false);
         let waker = self.waker.clone();
         self.notifications.show(
             title,
             body,
             picture,
             sound,
-            crate::notify::NotificationTarget {
-                account,
-                chat: update.chat.clone(),
-                message: None,
-            },
+            crate::notify::NotificationTarget::call(account, update.chat.clone()),
             std::sync::Arc::clone(&self.notification_opens),
             move || waker.wake(),
             false,

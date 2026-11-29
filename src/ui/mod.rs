@@ -3,6 +3,7 @@
 pub mod accounts;
 mod attachment_preview;
 mod blocking;
+pub mod browser;
 pub mod call;
 pub mod calls;
 mod chat_export;
@@ -20,6 +21,7 @@ pub mod labels;
 pub mod list_nav;
 pub mod locations;
 pub mod lock;
+pub mod lock_widgets;
 pub mod login;
 pub mod message_info;
 pub mod new_group;
@@ -610,6 +612,17 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
             true,
             None,
         ),
+        LinkStatus::PausedDnd => (
+            Icon::BellOff,
+            crate::i18n::gettext(
+                app.locale,
+                "Do Not Disturb is active. WhatsApp connection is paused.",
+            )
+            .into_owned(),
+            palette.secondary,
+            false,
+            None,
+        ),
         LinkStatus::Unlinked { .. } | LinkStatus::LoggedOut => (
             Icon::Smartphone,
             crate::i18n::gettext(app.locale, "Not linked to a phone").into_owned(),
@@ -618,6 +631,7 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
             None,
         ),
     };
+    let is_dnd = matches!(app.link, LinkStatus::PausedDnd);
     egui::Panel::top("banner")
         .show_separator_line(false)
         .frame(
@@ -638,10 +652,22 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
                 // sync must not redraw every message just to spin this icon.
                 theme::icon(ui, icon, 15.0, color);
                 theme::text(ui, text, theme::medium(13.0), palette.text);
-                if retry || download.is_some() {
+                if retry || download.is_some() || is_dnd {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_space(room.right);
-                        if download.is_some() {
+                        if is_dnd {
+                            if theme::soft_button(
+                                ui,
+                                &palette,
+                                Some(Icon::Bell),
+                                &crate::i18n::gettext(app.locale, "Disable DND"),
+                                false,
+                            )
+                            .clicked()
+                            {
+                                app.actions.push(Action::GbToggleDnd);
+                            }
+                        } else if download.is_some() {
                             if theme::soft_button(
                                 ui,
                                 &palette,

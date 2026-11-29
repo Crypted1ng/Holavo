@@ -19,6 +19,7 @@ pub(crate) mod picture_edit;
 
 // Re-exported so the picker can detect pasted Signal pack links.
 mod read_sync;
+pub(crate) mod status_publisher;
 pub(crate) mod sticker_import;
 mod sticker_maker;
 pub(crate) mod sticker_store;
@@ -49,6 +50,8 @@ pub enum LinkStatus {
     Disconnected {
         reason: String,
     },
+    /// Connection intentionally paused while Do Not Disturb mode is active.
+    PausedDnd,
     /// Device unlinked by the phone.
     LoggedOut,
     Failed(String),
@@ -67,6 +70,7 @@ impl LinkStatus {
             Self::Connecting => "connecting",
             Self::Connected => "connected",
             Self::Disconnected { .. } => "disconnected",
+            Self::PausedDnd => "paused (dnd)",
             Self::LoggedOut => "logged out",
             Self::Failed(_) => "failed",
         }
@@ -1269,6 +1273,114 @@ pub enum Command {
         id: String,
         sender: String,
     },
+    /// Forwards archived messages with explicit per-dispatch GB options
+    /// (stripping the forwarded tag and/or re-encoding audio as fresh voice notes).
+    ForwardWithOptions {
+        from_chat: ChatId,
+        messages: Vec<String>,
+        to_chats: Vec<ChatId>,
+        strip_tag: bool,
+        audio_as_voice: bool,
+    },
+    /// Re-encodes one archived audio message as a fresh PTT voice note
+    /// (Opus + waveform, no forwarded tag) and sends it to `to_chats`.
+    ForwardAudioAsVoice {
+        from_chat: ChatId,
+        message_id: String,
+        to_chats: Vec<ChatId>,
+    },
+    /// Normalizes, applies `effect` via FFmpeg, encodes, and sends mono 48 kHz PTT audio.
+    SendVoiceWithEffect {
+        chat: ChatId,
+        samples: Vec<f32>,
+        quoting: Option<crate::model::ReplyTarget>,
+        effect: crate::voice::VoiceEffect,
+    },
+    /// Processes mono 48 kHz voice samples off the UI thread for preview playback.
+    PreviewVoiceEffect {
+        samples: Vec<f32>,
+        effect: crate::voice::VoiceEffect,
+    },
+    /// Publishes a text WhatsApp Status update (`status@broadcast`).
+    PublishStatusText {
+        text: String,
+        background_argb: Option<u32>,
+        recipients_override: Option<Vec<ChatId>>,
+    },
+    /// Publishes an image or auto-segmented video WhatsApp Status update (`status@broadcast`).
+    PublishStatusMedia {
+        path: PathBuf,
+        caption: Option<String>,
+        hd: bool,
+        segment_secs: u32,
+        recipients_override: Option<Vec<ChatId>>,
+    },
+    /// Counts messages and cached media matching `filter` without deleting anything.
+    PreviewSelectiveCleanup {
+        filter: crate::archive::cleanup::SelectiveCleanFilter,
+    },
+    /// Deletes archived messages and optional cached media matching `filter`.
+    ExecuteSelectiveCleanup {
+        filter: crate::archive::cleanup::SelectiveCleanFilter,
+    },
+    /// Exports a `.zfbackup` archive bundle to `dest`.
+    ExportBackup {
+        dest: PathBuf,
+        options: crate::archive::backup::BackupOptions,
+    },
+    /// Validates and restores a `.zfbackup` archive bundle into this account.
+    RestoreBackup {
+        source: PathBuf,
+        passphrase: Option<String>,
+    },
+    /// Internal: validated and re-encrypted restore payload ready to swap on the worker thread.
+    RestorePrepared {
+        result: Result<crate::archive::backup::PreparedRestore, String>,
+    },
+    /// Exports an encrypted `.zftransfer` history bundle (never includes `session.db`).
+    ExportTransfer {
+        dest: PathBuf,
+        options: crate::archive::transfer::TransferOptions,
+    },
+    /// Merges an encrypted `.zftransfer` history bundle into this account's archive.
+    ImportTransfer {
+        source: PathBuf,
+        passphrase: String,
+    },
+    /// Cancels an active or queued attachment download.
+    CancelDownload {
+        chat: ChatId,
+        message: String,
+        card: Option<usize>,
+    },
+    /// Pauses or resumes automatic background attachment downloads.
+    PauseDownloads(bool),
+    /// Updates the worker's advanced download rules.
+    SetDownloadRules(crate::gb::DownloadRules),
+    /// Updates the set of chats whose downloaded attachments stay inside private cache.
+    SetGbMediaVisibility(std::collections::HashSet<ChatId>),
+    /// Promotes, demotes, or removes multiple group members in a single call.
+    ChangeGroupMembers {
+        chat: ChatId,
+        members: Vec<ChatId>,
+        change: crate::group_admin::MemberChange,
+    },
+    /// Internal: WhatsApp answered a bulk member-change command.
+    GroupMembersManaged {
+        chat: ChatId,
+        change: crate::group_admin::MemberChange,
+        result: Result<Vec<MemberAnswer>, crate::group_admin::Failure>,
+    },
+    /// Fetches pending membership approval requests for `chat`.
+    FetchGroupJoinRequests(ChatId),
+    /// Approves or rejects a pending group membership approval request.
+    HandleGroupJoinRequest {
+        chat: ChatId,
+        participant: ChatId,
+        approve: bool,
+    },
+    /// Forces a fresh metadata fetch for a group chat.
+    RefreshGroupInfo(ChatId),
 }
 
 #[derive(Debug)]
@@ -1736,6 +1848,51 @@ pub enum Event {
     /// A sender revoked a previously broadcast status update.
     StatusRevoked {
         id: String,
+    },
+    /// Processed 48 kHz mono PCM samples ready for local voice-changer preview playback.
+    VoiceEffectPreviewReady {
+        effect: crate::voice::VoiceEffect,
+        result: Result<Vec<f32>, String>,
+    },
+    /// Progress while publishing a multi-segment video Status update (`1..=total`).
+    StatusPublishProgress {
+        part: usize,
+        total: usize,
+    },
+    /// Finished publishing a text, image, or video Status update (`Ok(parts_sent)`).
+    StatusPublished(Result<usize, String>),
+    /// Dry-run counts for a selective cleanup filter.
+    SelectiveCleanupPreview(Result<crate::archive::cleanup::SelectiveCleanupPreview, String>),
+    /// Completed selective cleanup summary.
+    SelectiveCleanupDone(Result<crate::archive::cleanup::SelectiveCleanupResult, String>),
+    /// Result of exporting a `.zfbackup` archive bundle.
+    BackupDone(Result<crate::archive::backup::BackupResult, String>),
+    /// Result of restoring a `.zfbackup` archive bundle.
+    RestoreDone(Result<crate::archive::backup::BackupResult, String>),
+    /// Result of exporting a `.zftransfer` device transfer bundle.
+    TransferExportDone(Result<crate::archive::transfer::TransferExportResult, String>),
+    /// Result of merging an imported `.zftransfer` bundle.
+    TransferImportDone(Result<crate::archive::transfer::TransferImportResult, String>),
+    /// Snapshot of currently active and queued attachment downloads.
+    DownloadsSnapshot(Vec<crate::gb::DownloadItemSnapshot>),
+    /// Pending membership approval requests for a group.
+    GroupJoinRequests {
+        chat: ChatId,
+        result: Result<Vec<crate::model::GroupJoinRequest>, String>,
+    },
+    /// Result of approving or rejecting a membership approval request.
+    GroupJoinRequestHandled {
+        chat: ChatId,
+        participant: ChatId,
+        approve: bool,
+        result: Result<(), String>,
+    },
+    /// Result of bulk promoting, demoting, or removing group members.
+    GroupMembersChanged {
+        chat: ChatId,
+        change: crate::group_admin::MemberChange,
+        succeeded: Vec<ChatId>,
+        failed: Vec<(ChatId, String)>,
     },
 }
 

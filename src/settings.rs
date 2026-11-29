@@ -365,9 +365,9 @@ impl AutoLock {
     pub fn label(self, locale: crate::i18n::Locale) -> std::borrow::Cow<'static, str> {
         match self {
             Self::OneMinute => crate::i18n::gettext(locale, "After 1 minute"),
-            Self::FiveMinutes => std::borrow::Cow::Borrowed("Após 5 minutos"),
+            Self::FiveMinutes => crate::i18n::gettext(locale, "After 5 minutes"),
             Self::FifteenMinutes => crate::i18n::gettext(locale, "After 15 minutes"),
-            Self::ThirtyMinutes => std::borrow::Cow::Borrowed("Após 30 minutos"),
+            Self::ThirtyMinutes => crate::i18n::gettext(locale, "After 30 minutes"),
             Self::OneHour => crate::i18n::gettext(locale, "After 1 hour"),
         }
     }
@@ -548,11 +548,17 @@ pub struct Settings {
     pub chat_lock_code: Option<String>,
     /// Salted PBKDF2 verifier for the local locked-chats code, `salt$hash`.
     pub chat_lock_code_hash: Option<String>,
+    /// Unlock method for the locked chats folder (Password, PIN, or Pattern).
+    #[serde(default)]
+    pub chat_lock_method: crate::app_lock::LockMethod,
     /// The one-time locked-chat code hint has been opened.
     pub chat_lock_hint_dismissed: bool,
     /// Salted, slow verifier of the app lock password
     /// ([`crate::app_lock::verifier`]); `None` leaves the app lock off.
     pub app_lock_hash: Option<String>,
+    /// Unlock method for the app lock (Password, PIN, or Pattern).
+    #[serde(default)]
+    pub app_lock_method: crate::app_lock::LockMethod,
     /// How long ZapFast may go unused before the app lock locks it.
     pub app_lock_after: AutoLock,
     /// Last window width in logical pixels (points at zoom 1), remembered
@@ -622,8 +628,10 @@ impl Default for Settings {
             pause_media_while_playing: None,
             chat_lock_code: None,
             chat_lock_code_hash: None,
+            chat_lock_method: crate::app_lock::LockMethod::default(),
             chat_lock_hint_dismissed: false,
             app_lock_hash: None,
+            app_lock_method: crate::app_lock::LockMethod::default(),
             app_lock_after: AutoLock::default(),
             window_width: None,
             window_height: None,
@@ -802,28 +810,57 @@ impl Settings {
             .map(str::trim)
             .filter(|code| !code.is_empty())
             .map(Self::chat_lock_verifier);
+        if self.chat_lock_code_hash.is_some() {
+            self.chat_lock_method = crate::app_lock::LockMethod::Password;
+        }
+    }
+
+    /// Sets or clears the locked-chats verifier using the chosen lock method
+    /// (Password, PIN, or Pattern).
+    pub fn set_chat_lock_with_method(
+        &mut self,
+        method: crate::app_lock::LockMethod,
+        code: Option<&str>,
+    ) -> Result<(), crate::app_lock::FormError> {
+        self.chat_lock_code = None;
+        match code.map(str::trim).filter(|code| !code.is_empty()) {
+            None => {
+                self.chat_lock_code_hash = None;
+                self.chat_lock_method = method;
+                Ok(())
+            }
+            Some(raw) => {
+                let verifier = crate::app_lock::hash_chat_lock(method, raw)?;
+                self.chat_lock_code_hash = Some(verifier);
+                self.chat_lock_method = method;
+                Ok(())
+            }
+        }
     }
 
     /// Checking is deliberately slow, so callers memoize the answer.
     pub fn verifies_chat_lock_code(&self, code: &str) -> bool {
-        let Some((salt, expected)) = self
-            .chat_lock_code_hash
-            .as_deref()
-            .and_then(|stored| stored.split_once('$'))
-        else {
+        let Some(stored) = self.chat_lock_code_hash.as_deref() else {
             return false;
         };
-        let (Some(salt), Some(expected)) = (unhex(salt), unhex(expected)) else {
-            return false;
-        };
-        ring::pbkdf2::verify(
-            ring::pbkdf2::PBKDF2_HMAC_SHA256,
-            CHAT_LOCK_ROUNDS,
-            &salt,
-            code.trim().as_bytes(),
-            &expected,
-        )
-        .is_ok()
+        if self.chat_lock_method == crate::app_lock::LockMethod::Password {
+            let Some((salt, expected)) = stored.split_once('$') else {
+                return false;
+            };
+            let (Some(salt), Some(expected)) = (unhex(salt), unhex(expected)) else {
+                return false;
+            };
+            ring::pbkdf2::verify(
+                ring::pbkdf2::PBKDF2_HMAC_SHA256,
+                CHAT_LOCK_ROUNDS,
+                &salt,
+                code.trim().as_bytes(),
+                &expected,
+            )
+            .is_ok()
+        } else {
+            crate::app_lock::verify_chat_lock(self.chat_lock_method, code.trim(), stored)
+        }
     }
 
     /// `salt$hash`, both hex. Codes are short enough to be guessed offline,
@@ -1484,6 +1521,32 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let roster = AccountRoster::load(&dir.path().join("accounts.json")).unwrap();
         assert_eq!(roster, AccountRoster::default());
+    }
+
+    #[test]
+    fn lock_methods_default_to_password_and_auto_lock_uses_locale() {
+        use crate::app_lock::LockMethod;
+        use crate::i18n::Locale;
+
+        let legacy: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(legacy.app_lock_method, LockMethod::Password);
+        assert_eq!(legacy.chat_lock_method, LockMethod::Password);
+
+        let chosen = Settings {
+            app_lock_method: LockMethod::Pin,
+            chat_lock_method: LockMethod::Pattern,
+            ..Settings::default()
+        };
+        let encoded = serde_json::to_string(&chosen).unwrap();
+        let decoded: Settings = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded.app_lock_method, LockMethod::Pin);
+        assert_eq!(decoded.chat_lock_method, LockMethod::Pattern);
+
+        assert_eq!(AutoLock::FiveMinutes.label(Locale::English), "After 5 minutes");
+        assert_eq!(
+            AutoLock::ThirtyMinutes.label(Locale::English),
+            "After 30 minutes"
+        );
     }
 }
 

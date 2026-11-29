@@ -1168,27 +1168,60 @@ pub fn switch(ui: &mut Ui, palette: &Palette, on: &mut bool) -> egui::Response {
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// The author's website, linked from the credit line.
+/// The original ZapFast author's website, linked from the credit line.
 pub const AUTHOR_URL: &str = "https://paolino.me";
 
-/// "Built with love by Carmine Paolino", with the name linking to
-/// [`AUTHOR_URL`]. Returns whether the name was clicked.
-pub fn credit(ui: &mut Ui, palette: &Palette, locale: crate::i18n::Locale) -> bool {
-    // Translators: {name} is replaced by the author's name, shown as a link.
-    let sentence = crate::i18n::gettext(locale, "Built with love by {name}");
-    let (before, after) = sentence.split_once("{name}").unwrap_or((&sentence, ""));
-    let mut clicked = false;
+/// The ZapFast Plus author's profile, linked from the credit line.
+pub const PLUS_AUTHOR_URL: &str = "https://github.com/lucasapolinarioo";
+
+/// The upstream ZapFast repository URL.
+pub const UPSTREAM_URL: &str = "https://github.com/crmne/zapfast";
+
+/// Renders a two-line credit attributing ZapFast Plus to Lucas Apolinário
+/// ([`PLUS_AUTHOR_URL`]) and upstream ZapFast to Carmine Paolino
+/// ([`AUTHOR_URL`]). Returns the clicked URL, if any.
+pub fn credit(ui: &mut Ui, palette: &Palette, locale: crate::i18n::Locale) -> Option<&'static str> {
+    let mut clicked = None;
+
+    // Translators: {name} is replaced by the ZapFast Plus author's name, shown as a link.
+    let plus_sentence = crate::i18n::gettext(locale, "ZapFast Plus by {name}");
+    let (plus_before, plus_after) = plus_sentence
+        .split_once("{name}")
+        .unwrap_or((&plus_sentence, ""));
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         theme::text(ui, "\u{2665}  ", theme::regular(13.0), palette.danger);
-        theme::text(ui, before, theme::regular(13.0), palette.secondary);
-        clicked = theme::link(ui, "Carmine Paolino", theme::medium(13.0), palette.link)
-            .on_hover_text(AUTHOR_URL)
-            .clicked();
-        if !after.is_empty() {
-            theme::text(ui, after, theme::regular(13.0), palette.secondary);
+        theme::text(ui, plus_before, theme::regular(13.0), palette.secondary);
+        if theme::link(ui, "Lucas Apolinário", theme::semibold(13.0), palette.link)
+            .on_hover_text(PLUS_AUTHOR_URL)
+            .clicked()
+        {
+            clicked = Some(PLUS_AUTHOR_URL);
+        }
+        if !plus_after.is_empty() {
+            theme::text(ui, plus_after, theme::regular(13.0), palette.secondary);
         }
     });
+
+    // Translators: {name} is replaced by the upstream ZapFast author's name, shown as a link.
+    let upstream_sentence = crate::i18n::gettext(locale, "Based on ZapFast by {name}");
+    let (up_before, up_after) = upstream_sentence
+        .split_once("{name}")
+        .unwrap_or((&upstream_sentence, ""));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        theme::text(ui, up_before, theme::regular(12.5), palette.secondary);
+        if theme::link(ui, "Carmine Paolino", theme::semibold(12.5), palette.link)
+            .on_hover_text(AUTHOR_URL)
+            .clicked()
+        {
+            clicked = Some(AUTHOR_URL);
+        }
+        if !up_after.is_empty() {
+            theme::text(ui, up_after, theme::regular(12.5), palette.secondary);
+        }
+    });
+
     clicked
 }
 

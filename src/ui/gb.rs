@@ -3,13 +3,18 @@
 use egui::{CornerRadius, Frame, Margin, Stroke, Vec2};
 
 use crate::app::App;
+use crate::emoji::EmojiStyle;
+use crate::gb::{
+    AutoReplyRule, CallBlockAction, ChatMediaVisibility, ChatPrivacyOverride, QuickReply,
+    StatusKind, TRANSLATE_LANGS, VideoSendMode,
+};
 use crate::i18n::gettext;
-use crate::gb::{AutoReplyRule, QuickReply, StatusKind, TRANSLATE_LANGS};
-use crate::model::{Action, Dialog};
+use crate::model::{Action, ChatKind, Dialog};
 use crate::settings::WallpaperColor;
 use crate::theme::{self, Icon};
+use crate::voice::VoiceEffect;
 
-use super::settings::{Section, Text};
+use super::settings::{Section, Text, translated};
 use super::widgets;
 
 /// Appends the four GBWhatsApp-inspired sections into Settings (all searchable).
@@ -40,7 +45,9 @@ fn gb_switch(
 fn privacy_section(app: &App) -> Section {
     let locale = app.locale;
     let palette = app.palette;
-    let mut s = Section::new(Text::from(gettext(locale, "GB — Privacy & discretion").into_owned()));
+    let mut s = Section::new(Text::from(
+        gettext(locale, "GB — Privacy & discretion").into_owned(),
+    ));
 
     // #4 Modo fantasma (master switch)
     s.row(
@@ -73,7 +80,11 @@ fn privacy_section(app: &App) -> Section {
     // #1 Congelar visto por último
     s.row(
         gettext(locale, "Freeze last seen").into_owned(),
-        gettext(locale, "Prevents ZapFast from announcing online presence while the app is open.").into_owned(),
+        gettext(
+            locale,
+            "Prevents ZapFast from announcing online presence while the app is open.",
+        )
+        .into_owned(),
         |ui, app| {
             gb_switch(
                 ui,
@@ -129,7 +140,11 @@ fn privacy_section(app: &App) -> Section {
     // #6 Anti-apagar status
     s.row(
         gettext(locale, "Anti-delete statuses").into_owned(),
-        gettext(locale, "Keeps captured statuses saved locally even when the contact deletes them later.").into_owned(),
+        gettext(
+            locale,
+            "Keeps captured statuses saved locally even when the contact deletes them later.",
+        )
+        .into_owned(),
         |ui, app| {
             gb_switch(
                 ui,
@@ -223,7 +238,11 @@ fn privacy_section(app: &App) -> Section {
     // #7 Visualizar status anonimamente
     s.row(
         gettext(locale, "View statuses anonymously").into_owned(),
-        gettext(locale, "Does not send a view receipt when opening statuses in ZapFast's viewer.").into_owned(),
+        gettext(
+            locale,
+            "Does not send a view receipt when opening statuses in ZapFast's viewer.",
+        )
+        .into_owned(),
         |ui, app| {
             gb_switch(
                 ui,
@@ -250,7 +269,11 @@ fn privacy_section(app: &App) -> Section {
 
     s.row(
         gettext(locale, "Also blur message text in privacy mode").into_owned(),
-        gettext(locale, "Keeps message contents blurred until you hover over the bubble.").into_owned(),
+        gettext(
+            locale,
+            "Keeps message contents blurred until you hover over the bubble.",
+        )
+        .into_owned(),
         |ui, app| {
             gb_switch(
                 ui,
@@ -261,22 +284,193 @@ fn privacy_section(app: &App) -> Section {
         },
     );
 
-    // #9 & #10 resumo rápido (já nativos no ZapFast + novos intervalos de bloqueio 5/30 min)
-    let lock_status = if app.settings.chat_lock_code_hash.is_some() {
-        gettext(locale, "Locked chats code active")
+    // DND: Do Not Disturb mode
+    s.row(
+        translated(locale, "Do Not Disturb mode (DND)"),
+        translated(
+            locale,
+            "Pauses the WhatsApp connection inside ZapFast Plus and silences notifications without disconnecting your device from the internet.",
+        ),
+        |ui, app| {
+            let mut on = app.settings.gb.dnd_mode;
+            let resp = widgets::switch(ui, &app.palette, &mut on);
+            theme::reveal_focus(&resp);
+            if resp.changed() {
+                app.actions.push(Action::GbToggleDnd);
+            }
+        },
+    );
+
+    // #13 Always Online
+    s.row(
+        translated(locale, "Always online"),
+        translated(
+            locale,
+            "Keeps your account appearing online while ZapFast Plus is connected. Enabling this automatically turns off Ghost mode and Freeze last seen.",
+        ),
+        |ui, app| {
+            let mut on = app.settings.gb.always_online;
+            let resp = widgets::switch(ui, &app.palette, &mut on);
+            theme::reveal_focus(&resp);
+            if resp.changed() {
+                app.settings.gb.always_online = on;
+                if on {
+                    if app.settings.gb.ghost_mode {
+                        app.actions.push(Action::GbToggleGhostMode);
+                    }
+                    app.settings.gb.freeze_last_seen = false;
+                }
+                app.actions.push(Action::GbSyncSettings);
+            }
+        },
+    );
+
+    // #61 Notification protection
+    s.row(
+        translated(locale, "Hide sender in notifications"),
+        translated(
+            locale,
+            "Replaces contact and group names and hides avatars in desktop notifications.",
+        ),
+        |ui, app| {
+            gb_switch(
+                ui,
+                app,
+                |g| g.notify_hide_sender,
+                |g, v| g.notify_hide_sender = v,
+            );
+        },
+    );
+    s.row(
+        translated(locale, "Hide message preview in notifications"),
+        translated(
+            locale,
+            "Hides the message text body in desktop notifications while keeping alerts active.",
+        ),
+        |ui, app| {
+            gb_switch(
+                ui,
+                app,
+                |g| g.notify_hide_preview,
+                |g, v| g.notify_hide_preview = v,
+            );
+        },
+    );
+    s.row(
+        translated(locale, "Hide caller in call notifications"),
+        translated(
+            locale,
+            "Hides the caller's name in incoming voice and video call alerts.",
+        ),
+        |ui, app| {
+            gb_switch(
+                ui,
+                app,
+                |g| g.notify_hide_caller,
+                |g, v| g.notify_hide_caller = v,
+            );
+        },
+    );
+
+    // #9 & #10 Per-contact / Per-group privacy
+    let custom_privacy_count = app.settings.gb.chat_privacy.len();
+    s.row(
+        translated(locale, "Per-contact & per-group privacy"),
+        gettext(
+            locale,
+            "{count} chat(s) with custom privacy overrides (blue ticks, 2nd tick, typing, status views, view-once, or group ghost mode).",
+        )
+        .replace("{count}", &custom_privacy_count.to_string()),
+        move |ui, app| {
+            let enabled = app.open_chat.is_some();
+            ui.add_enabled_ui(enabled, |ui| {
+                if theme::soft_button(
+                    ui,
+                    &palette,
+                    Some(Icon::Shield),
+                    &gettext(app.locale, "Configure open chat…"),
+                    false,
+                )
+                .clicked()
+                    && let Some(chat) = app.open_chat.clone()
+                {
+                    app.actions.push(Action::GbOpenChatPrivacy(chat));
+                }
+            });
+        },
+    );
+
+    // #11 Call blocker
+    let blocked_call_count = app.settings.gb.blocked_callers.len();
+    let unknown_status = if app.settings.gb.block_unknown_callers {
+        gettext(locale, "blocking unknown callers")
     } else {
-        gettext(locale, "Set in Chats > Locked chats code")
+        gettext(locale, "allowing unknown callers")
+    };
+    s.row(
+        translated(locale, "Call blocker"),
+        gettext(locale, "{count} per-contact call rule(s) • {unknown}.")
+            .replace("{count}", &blocked_call_count.to_string())
+            .replace("{unknown}", &unknown_status),
+        move |ui, app| {
+            if theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::PhoneOff),
+                &gettext(app.locale, "Manage call blocker…"),
+                false,
+            )
+            .clicked()
+            {
+                app.actions.push(Action::ShowDialog(Dialog::GbCallBlocker));
+            }
+        },
+    );
+
+    // #55 & #57 App Lock & Locked Chats active method quick status
+    let app_lock_status = if app.settings.app_lock_hash.is_some() {
+        gettext(locale, "App lock: {method}").replace(
+            "{method}",
+            &gettext(locale, app.settings.app_lock_method.label()),
+        )
+    } else {
+        gettext(locale, "App lock: Off").into_owned()
+    };
+    let chat_lock_status = if app.settings.chat_lock_code_hash.is_some() {
+        gettext(locale, "Locked chats: {method}").replace(
+            "{method}",
+            &gettext(locale, app.settings.chat_lock_method.label()),
+        )
+    } else {
+        gettext(locale, "Locked chats: Off").into_owned()
     };
     let auto_lock_label = app.settings.app_lock_after.label(app.locale).into_owned();
     s.row(
-        gettext(locale, "Locked chats & auto-lock").into_owned(),
-        gettext(locale, "{status} • Inactivity lock: {timeout} (includes 1, 5, 15, 30, and 60 min).").replace("{status}", &lock_status).replace("{timeout}", &auto_lock_label),
+        translated(locale, "App lock & locked chats"),
+        gettext(
+            locale,
+            "{app_lock} • {chat_lock} • Inactivity lock: {timeout}.",
+        )
+        .replace("{app_lock}", &app_lock_status)
+        .replace("{chat_lock}", &chat_lock_status)
+        .replace("{timeout}", &auto_lock_label),
         move |ui, app| {
-            if theme::soft_button(ui, &palette, Some(Icon::Lock), &gettext(app.locale, "Lock now"), false).clicked() {
+            if theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::Lock),
+                &gettext(app.locale, "Lock now"),
+                false,
+            )
+            .clicked()
+            {
                 if app.settings.app_lock_hash.is_some() {
                     app.actions.push(Action::LockApp);
                 } else {
-                    app.toast(gettext(app.locale, "Set a password in Privacy > App lock to lock the app."));
+                    app.toast(gettext(
+                        app.locale,
+                        "Set a password, PIN, or pattern in Privacy > App lock to lock the app.",
+                    ));
                 }
             }
         },
@@ -289,7 +483,9 @@ fn privacy_section(app: &App) -> Section {
 fn productivity_section(app: &App) -> Section {
     let locale = app.locale;
     let palette = app.palette;
-    let mut s = Section::new(Text::from(gettext(locale, "GB — Messaging & productivity").into_owned()));
+    let mut s = Section::new(Text::from(
+        gettext(locale, "GB — Messaging & productivity").into_owned(),
+    ));
 
     // #13 Mensagem rápida para número não salvo
     s.block(
@@ -306,7 +502,10 @@ fn productivity_section(app: &App) -> Section {
             );
             theme::text(
                 ui,
-                gettext(app.locale, "Enter country + area + number (e.g. 5511999998888) and an optional message."),
+                gettext(
+                    app.locale,
+                    "Enter country + area + number (e.g. 5511999998888) and an optional message.",
+                ),
                 theme::regular(12.0),
                 palette.secondary,
             );
@@ -326,7 +525,9 @@ fn productivity_section(app: &App) -> Section {
                         .font(theme::regular(13.0))
                         .text_color(palette.text),
                 );
-                if theme::pill_button(ui, &palette, &gettext(app.locale, "Open / Send"), true).clicked() {
+                if theme::pill_button(ui, &palette, &gettext(app.locale, "Open / Send"), true)
+                    .clicked()
+                {
                     let phone = std::mem::take(&mut app.gb.draft_phone);
                     let message = std::mem::take(&mut app.gb.draft_phone_msg);
                     app.actions.push(Action::GbSendToNumber { phone, message });
@@ -339,10 +540,20 @@ fn productivity_section(app: &App) -> Section {
     // #14 Transmissão / envio em massa
     s.row(
         gettext(locale, "Broadcast & bulk send").into_owned(),
-        gettext(locale, "Select multiple chats at once and send the same message to all of them.").into_owned(),
+        gettext(
+            locale,
+            "Select multiple chats at once and send the same message to all of them.",
+        )
+        .into_owned(),
         move |ui, app| {
-            if theme::soft_button(ui, &palette, Some(Icon::Send), &gettext(app.locale, "Open broadcast…"), false)
-                .clicked()
+            if theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::Send),
+                &gettext(app.locale, "Open broadcast…"),
+                false,
+            )
+            .clicked()
             {
                 app.actions.push(Action::ShowDialog(Dialog::GbBroadcast));
             }
@@ -389,7 +600,11 @@ fn productivity_section(app: &App) -> Section {
     // #17 Confirmação antes de enviar figurinha ou áudio
     s.row(
         gettext(locale, "Confirm before sending sticker").into_owned(),
-        gettext(locale, "Asks for confirmation before sending stickers to prevent accidental sends.").into_owned(),
+        gettext(
+            locale,
+            "Asks for confirmation before sending stickers to prevent accidental sends.",
+        )
+        .into_owned(),
         |ui, app| {
             gb_switch(
                 ui,
@@ -401,7 +616,11 @@ fn productivity_section(app: &App) -> Section {
     );
     s.row(
         gettext(locale, "Confirm before sending voice note").into_owned(),
-        gettext(locale, "Asks for confirmation after recording a voice note before sending.").into_owned(),
+        gettext(
+            locale,
+            "Asks for confirmation after recording a voice note before sending.",
+        )
+        .into_owned(),
         |ui, app| {
             gb_switch(
                 ui,
@@ -415,7 +634,11 @@ fn productivity_section(app: &App) -> Section {
     // #18 Desativar / confirmar chamadas acidentais
     s.row(
         gettext(locale, "Hide call buttons in header").into_owned(),
-        gettext(locale, "Hides the voice and video call icons at the top of the chat.").into_owned(),
+        gettext(
+            locale,
+            "Hides the voice and video call icons at the top of the chat.",
+        )
+        .into_owned(),
         |ui, app| {
             gb_switch(
                 ui,
@@ -427,7 +650,11 @@ fn productivity_section(app: &App) -> Section {
     );
     s.row(
         gettext(locale, "Confirm before starting call").into_owned(),
-        gettext(locale, "Shows a confirmation prompt before placing a voice or video call.").into_owned(),
+        gettext(
+            locale,
+            "Shows a confirmation prompt before placing a voice or video call.",
+        )
+        .into_owned(),
         |ui, app| {
             gb_switch(
                 ui,
@@ -541,7 +768,11 @@ fn productivity_section(app: &App) -> Section {
                     } else {
                         format!("\"{}\"", rule.keyword)
                     };
-                    let grp = if rule.allow_groups { gettext(app.locale, "groups+private") } else { gettext(app.locale, "private") };
+                    let grp = if rule.allow_groups {
+                        gettext(app.locale, "groups+private")
+                    } else {
+                        gettext(app.locale, "private")
+                    };
                     theme::text(
                         ui,
                         format!(
@@ -580,13 +811,40 @@ fn productivity_section(app: &App) -> Section {
                 );
             });
             ui.horizontal_wrapped(|ui| {
-                theme::text(ui, gettext(app.locale, "Hours:"), theme::regular(12.0), palette.secondary);
-                ui.add(egui::DragValue::new(&mut app.gb.draft_ar_start_hour).range(0..=23).suffix("h"));
-                theme::text(ui, gettext(app.locale, "to"), theme::regular(12.0), palette.secondary);
-                ui.add(egui::DragValue::new(&mut app.gb.draft_ar_end_hour).range(1..=24).suffix("h"));
-                ui.checkbox(&mut app.gb.draft_ar_groups, gettext(app.locale, "Include groups").as_ref());
-                if theme::soft_button(ui, &palette, Some(Icon::Plus), &gettext(app.locale, "Add rule"), false)
-                    .clicked()
+                theme::text(
+                    ui,
+                    gettext(app.locale, "Hours:"),
+                    theme::regular(12.0),
+                    palette.secondary,
+                );
+                ui.add(
+                    egui::DragValue::new(&mut app.gb.draft_ar_start_hour)
+                        .range(0..=23)
+                        .suffix("h"),
+                );
+                theme::text(
+                    ui,
+                    gettext(app.locale, "to"),
+                    theme::regular(12.0),
+                    palette.secondary,
+                );
+                ui.add(
+                    egui::DragValue::new(&mut app.gb.draft_ar_end_hour)
+                        .range(1..=24)
+                        .suffix("h"),
+                );
+                ui.checkbox(
+                    &mut app.gb.draft_ar_groups,
+                    gettext(app.locale, "Include groups").as_ref(),
+                );
+                if theme::soft_button(
+                    ui,
+                    &palette,
+                    Some(Icon::Plus),
+                    &gettext(app.locale, "Add rule"),
+                    false,
+                )
+                .clicked()
                 {
                     let reply = app.gb.draft_ar_reply.trim().to_owned();
                     if !reply.is_empty() {
@@ -714,6 +972,126 @@ fn productivity_section(app: &App) -> Section {
         },
     );
 
+    // #20 Forward without "Forwarded" tag
+    s.row(
+        translated(locale, "Forward without tag"),
+        translated(
+            locale,
+            "Strips the \"Forwarded\" label by default when forwarding messages (also toggleable per forward).",
+        ),
+        |ui, app| {
+            gb_switch(
+                ui,
+                app,
+                |g| g.strip_forward_tag,
+                |g, v| g.strip_forward_tag = v,
+            );
+        },
+    );
+
+    // #20b Forward audio as recorded voice note
+    s.row(
+        translated(locale, "Forward audio as recorded voice note"),
+        translated(
+            locale,
+            "Re-encodes forwarded audio files as freshly recorded voice notes by default.",
+        ),
+        |ui, app| {
+            gb_switch(
+                ui,
+                app,
+                |g| g.forward_audio_as_voice,
+                |g, v| g.forward_audio_as_voice = v,
+            );
+        },
+    );
+
+    // #26 Integrated browser
+    s.row(
+        translated(locale, "Integrated browser"),
+        translated(
+            locale,
+            "Opens HTTP/HTTPS message links inside ZapFast Plus's built-in reader instead of your external web browser.",
+        ),
+        |ui, app| {
+            gb_switch(
+                ui,
+                app,
+                |g| g.integrated_browser,
+                |g, v| g.integrated_browser = v,
+            );
+        },
+    );
+
+    // #25 Selective message cleanup
+    s.row(
+        translated(locale, "Selective message cleanup"),
+        translated(
+            locale,
+            "Preview and delete archived messages and cached media by chat, media type, or age.",
+        ),
+        move |ui, app| {
+            if theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::Eraser),
+                &gettext(app.locale, "Open cleanup…"),
+                false,
+            )
+            .clicked()
+            {
+                app.actions
+                    .push(Action::ShowDialog(Dialog::GbSelectiveCleanup));
+            }
+        },
+    );
+
+    // #75 Local backup & restore
+    s.row(
+        translated(locale, "Local backup & restore"),
+        translated(
+            locale,
+            "Export or restore an encrypted .zfbackup archive of your settings, GB rules, chat history, stickers, and media.",
+        ),
+        move |ui, app| {
+            if theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::Archive),
+                &gettext(app.locale, "Backup & restore…"),
+                false,
+            )
+            .clicked()
+            {
+                app.actions
+                    .push(Action::ShowDialog(Dialog::GbBackupRestore));
+            }
+        },
+    );
+
+    // #76 Device history transfer
+    s.row(
+        translated(locale, "Device history transfer"),
+        translated(
+            locale,
+            "Export or merge an encrypted .zftransfer bundle between devices without copying session keys.",
+        ),
+        move |ui, app| {
+            if theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::Smartphone),
+                &gettext(app.locale, "Transfer history…"),
+                false,
+            )
+            .clicked()
+            {
+                app.actions
+                    .push(Action::ShowDialog(Dialog::GbHistoryTransfer));
+            }
+        },
+    );
+
     s
 }
 
@@ -721,7 +1099,9 @@ fn productivity_section(app: &App) -> Section {
 fn media_status_section(app: &App) -> Section {
     let locale = app.locale;
     let palette = app.palette;
-    let mut s = Section::new(Text::from(gettext(locale, "GB — Media, audio & status").into_owned()));
+    let mut s = Section::new(Text::from(
+        gettext(locale, "GB — Media, audio & status").into_owned(),
+    ));
 
     // #21 Visualizador + download de status com um clique
     let status_count = app.gb.statuses.len();
@@ -770,7 +1150,10 @@ fn media_status_section(app: &App) -> Section {
                 .show_ui(ui, |ui| {
                     for speed in crate::audio::SPEEDS {
                         let label = crate::audio::speed_label(speed);
-                        if ui.selectable_label((current - speed).abs() < 0.01, label).clicked() {
+                        if ui
+                            .selectable_label((current - speed).abs() < 0.01, label)
+                            .clicked()
+                        {
                             app.actions.push(Action::SetVoiceSpeed(speed));
                         }
                     }
@@ -779,7 +1162,11 @@ fn media_status_section(app: &App) -> Section {
     );
     s.row(
         gettext(locale, "Cycle all speeds on voice button").into_owned(),
-        gettext(locale, "Clicking the speed button (1x) cycles through 1x, 1.25x, 1.5x, 1.75x, 2x, and 2.5x.").into_owned(),
+        gettext(
+            locale,
+            "Clicking the speed button (1x) cycles through 1x, 1.25x, 1.5x, 1.75x, 2x, and 2.5x.",
+        )
+        .into_owned(),
         |ui, app| {
             gb_switch(
                 ui,
@@ -793,22 +1180,269 @@ fn media_status_section(app: &App) -> Section {
     // #24 Download de figurinhas (informativo + disponível no menu de cada figurinha)
     s.row(
         gettext(locale, "Save stickers as PNG / WebP").into_owned(),
-        gettext(locale, "Available in any sticker's context menu in chat (Save sticker PNG or WebP).").into_owned(),
+        gettext(
+            locale,
+            "Available in any sticker's context menu in chat (Save sticker PNG or WebP).",
+        )
+        .into_owned(),
         move |ui, app| {
-            theme::text(ui, gettext(app.locale, "Active in chat"), theme::medium(12.5), palette.accent);
+            theme::text(
+                ui,
+                gettext(app.locale, "Active in chat"),
+                theme::medium(12.5),
+                palette.accent,
+            );
         },
     );
 
     // #25 Enviar imagens sempre em qualidade máxima (HD)
     s.row(
-        gettext(locale, "High quality (JPEG 98) when converting images").into_owned(),
-        gettext(locale, "Uses JPEG quality 98 when converting PNG/WebP and pasted images; original JPEGs are sent without recompression.").into_owned(),
+        translated(locale, "High quality (JPEG 98) when converting images"),
+        translated(
+            locale,
+            "Uses JPEG quality 98 when converting PNG/WebP and pasted images; original JPEGs are sent without recompression.",
+        ),
         |ui, app| {
             gb_switch(
                 ui,
                 app,
                 |g| g.send_images_hd,
                 |g, v| g.send_images_hd = v,
+            );
+        },
+    );
+
+    // #22 Voice changer preset
+    s.row(
+        translated(locale, "Voice changer preset"),
+        translated(
+            locale,
+            "Default voice effect applied to outgoing voice notes (also selectable in the voice confirmation dialog).",
+        ),
+        move |ui, app| {
+            let current = app.settings.gb.voice_changer;
+            let locale = app.locale;
+            egui::ComboBox::from_id_salt("gb-voice-changer")
+                .selected_text(gettext(locale, current.label()))
+                .width(150.0)
+                .show_ui(ui, |ui| {
+                    for &effect in VoiceEffect::all() {
+                        if ui
+                            .selectable_label(current == effect, gettext(locale, effect.label()))
+                            .clicked()
+                        {
+                            app.actions.push(Action::GbSetVoiceEffect(effect));
+                        }
+                    }
+                });
+        },
+    );
+
+    // #36 Large videos send mode & inline size ceiling
+    s.row(
+        translated(locale, "Large videos send mode"),
+        translated(
+            locale,
+            "Choose how ZapFast Plus sends videos larger than the inline limit or in non-MP4 formats.",
+        ),
+        move |ui, app| {
+            let current = app.settings.gb.video_send_mode;
+            let locale = app.locale;
+            egui::ComboBox::from_id_salt("gb-video-send-mode")
+                .selected_text(gettext(locale, current.label()))
+                .width(210.0)
+                .show_ui(ui, |ui| {
+                    for mode in VideoSendMode::ALL {
+                        if ui
+                            .selectable_label(current == mode, gettext(locale, mode.label()))
+                            .clicked()
+                            && current != mode
+                        {
+                            app.settings.gb.video_send_mode = mode;
+                            app.actions.push(Action::GbSyncSettings);
+                        }
+                    }
+                });
+        },
+    );
+    s.row(
+        translated(locale, "Max inline video size (MB)"),
+        translated(
+            locale,
+            "Videos above this limit are compressed or sent as a lossless document (16 to 100 MB).",
+        ),
+        move |ui, app| {
+            let resp = ui.add(
+                egui::Slider::new(&mut app.settings.gb.max_inline_video_mb, 16..=100).suffix(" MB"),
+            );
+            if resp.changed() {
+                app.actions.push(Action::GbSyncSettings);
+            }
+        },
+    );
+
+    // #37 Large files streaming
+    s.row(
+        translated(locale, "Large file streaming"),
+        translated(
+            locale,
+            "Documents and media up to 2 GB are encrypted, uploaded, and downloaded directly from disk without loading the full file into RAM.",
+        ),
+        move |ui, app| {
+            theme::text(
+                ui,
+                gettext(app.locale, "Up to 2 GB"),
+                theme::medium(12.5),
+                palette.accent,
+            );
+        },
+    );
+
+    // #38 Batch photos / attachments limit
+    s.row(
+        translated(locale, "Batch attachments limit"),
+        translated(
+            locale,
+            "Maximum number of photos or files that can be staged and sent in a single batch (10 to 90).",
+        ),
+        move |ui, app| {
+            let mut limit = app.settings.gb.max_batch_attachments.clamp(10, 90);
+            let resp = ui.add(egui::Slider::new(&mut limit, 10..=90));
+            if resp.changed() {
+                app.settings.gb.max_batch_attachments = limit;
+                app.actions.push(Action::GbSyncSettings);
+            }
+        },
+    );
+
+    // #41 Per-chat media visibility summary
+    let hidden_media_chats = app
+        .settings
+        .gb
+        .chat_media_visibility
+        .values()
+        .filter(|v| !v.is_default())
+        .count();
+    s.row(
+        translated(locale, "Per-chat media visibility"),
+        gettext(
+            locale,
+            "{count} chat(s) with custom media privacy rules (hide inline media, keep in private cache, or skip bulk export). Configure inside any chat's info panel.",
+        )
+        .replace("{count}", &hidden_media_chats.to_string()),
+        move |ui, app| {
+            theme::text(
+                ui,
+                gettext(app.locale, "Per chat"),
+                theme::medium(12.5),
+                palette.secondary,
+            );
+        },
+    );
+
+    // #42 Advanced download manager
+    let active_dl_count = app.gb.active_downloads.len();
+    let dl_state_lbl = if app.settings.gb.download_rules.paused {
+        gettext(locale, "Paused")
+    } else {
+        gettext(locale, "Active")
+    };
+    s.row(
+        translated(locale, "Advanced download manager"),
+        gettext(
+            locale,
+            "{state} • {count} active/queued download(s) • Auto-download ceiling: {mb} MB.",
+        )
+        .replace("{state}", &dl_state_lbl)
+        .replace("{count}", &active_dl_count.to_string())
+        .replace(
+            "{mb}",
+            &app.settings.gb.download_rules.max_auto_mb.to_string(),
+        ),
+        move |ui, app| {
+            if theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::Download),
+                &gettext(app.locale, "Download manager…"),
+                false,
+            )
+            .clicked()
+            {
+                app.actions.push(Action::ShowDialog(Dialog::GbDownloads));
+            }
+        },
+    );
+
+    // #31 Status HD quality
+    s.row(
+        translated(locale, "Publish statuses in HD quality"),
+        translated(
+            locale,
+            "Uploads status photos and videos at higher resolution and bitrate by default.",
+        ),
+        |ui, app| {
+            let mut on = app.settings.gb.status_hd_quality;
+            let resp = widgets::switch(ui, &app.palette, &mut on);
+            theme::reveal_focus(&resp);
+            if resp.changed() {
+                app.settings.gb.status_hd_quality = on;
+                app.gb.status_publish_hd = on;
+                app.actions.push(Action::GbSyncSettings);
+            }
+        },
+    );
+
+    // #30 Status long video split segment length
+    s.row(
+        translated(locale, "Long status video clip length"),
+        translated(
+            locale,
+            "Automatically splits longer status videos into consecutive 30s or 60s parts.",
+        ),
+        move |ui, app| {
+            let current = if app.settings.gb.status_video_segment_secs >= 60 {
+                60
+            } else {
+                30
+            };
+            ui.horizontal(|ui| {
+                for secs in [30u32, 60u32] {
+                    let label = format!("{secs}s");
+                    if theme::soft_button(ui, &palette, None, &label, current == secs).clicked() {
+                        app.settings.gb.status_video_segment_secs = secs;
+                        app.gb.status_publish_seg_secs = secs;
+                        app.actions.push(Action::GbSyncSettings);
+                    }
+                }
+            });
+        },
+    );
+
+    // #32 New status notifications
+    let watched_status_count = app.settings.gb.notify_status_contacts.len();
+    let watched_desc = if watched_status_count == 0 {
+        gettext(
+            locale,
+            "Notify when any contact publishes a new Status update (use the bell icon in Statuses to watch specific contacts).",
+        )
+        .into_owned()
+    } else {
+        gettext(
+            locale,
+            "Notify when watched contacts publish a new Status update ({count} contact(s) watched).",
+        )
+        .replace("{count}", &watched_status_count.to_string())
+    };
+    s.row(
+        translated(locale, "New status notifications"),
+        watched_desc,
+        |ui, app| {
+            gb_switch(
+                ui,
+                app,
+                |g| g.notify_new_status,
+                |g, v| g.notify_new_status = v,
             );
         },
     );
@@ -820,12 +1454,18 @@ fn media_status_section(app: &App) -> Section {
 fn interface_section(app: &App) -> Section {
     let locale = app.locale;
     let palette = app.palette;
-    let mut s = Section::new(Text::from(gettext(locale, "GB — Interface & organization").into_owned()));
+    let mut s = Section::new(Text::from(
+        gettext(locale, "GB — Interface & organization").into_owned(),
+    ));
 
     // #26 Abas separadas no topo (Conversas, Não lidas, Grupos, Favoritos)
     s.row(
         gettext(locale, "Separate top tabs (GB style)").into_owned(),
-        gettext(locale, "Shows a tab bar with unread counters for Chats, Unread, Groups, and Favorites.").into_owned(),
+        gettext(
+            locale,
+            "Shows a tab bar with unread counters for Chats, Unread, Groups, and Favorites.",
+        )
+        .into_owned(),
         |ui, app| {
             gb_switch(
                 ui,
@@ -840,7 +1480,11 @@ fn interface_section(app: &App) -> Section {
     let local_pins = app.settings.gb.local_pinned_chats.len();
     s.row(
         gettext(locale, "Pin more than 3 chats to top").into_owned(),
-        gettext(locale, "Pins extra chats locally beyond WhatsApp's 3-pin limit ({count} pinned locally).").replace("{count}", &local_pins.to_string()),
+        gettext(
+            locale,
+            "Pins extra chats locally beyond WhatsApp's 3-pin limit ({count} pinned locally).",
+        )
+        .replace("{count}", &local_pins.to_string()),
         |ui, app| {
             gb_switch(
                 ui,
@@ -910,7 +1554,11 @@ fn interface_section(app: &App) -> Section {
     // #29 Personalização de fontes, tamanho do texto e arredondamento das bolhas
     s.row(
         gettext(locale, "Bubble corner radius").into_owned(),
-        gettext(locale, "Adjust bubble corner rounding (0 = theme default, up to 24 px).").into_owned(),
+        gettext(
+            locale,
+            "Adjust bubble corner rounding (0 = theme default, up to 24 px).",
+        )
+        .into_owned(),
         move |ui, app| {
             let resp = ui.add(
                 egui::Slider::new(&mut app.settings.gb.bubble_corner_radius, 0.0..=24.0)
@@ -924,7 +1572,11 @@ fn interface_section(app: &App) -> Section {
     );
     s.row(
         gettext(locale, "Message text size").into_owned(),
-        gettext(locale, "Dedicated scale for text inside message bubbles (80% to 150%).").into_owned(),
+        gettext(
+            locale,
+            "Dedicated scale for text inside message bubbles (80% to 150%).",
+        )
+        .into_owned(),
         move |ui, app| {
             let mut pct = (app.settings.gb.message_font_scale * 100.0).round();
             let resp = ui.add(
@@ -976,6 +1628,103 @@ fn interface_section(app: &App) -> Section {
         },
     );
 
+    // #47 Emoji style switcher + live preview + custom folder + cache clear
+    s.row(
+        translated(locale, "Emoji style"),
+        translated(
+            locale,
+            "Choose the emoji pack rendered across chats, sidebar, and pickers at runtime.",
+        ),
+        move |ui, app| {
+            let current = app.settings.gb.emoji_style;
+            let locale = app.locale;
+            egui::ComboBox::from_id_salt("gb-emoji-style")
+                .selected_text(gettext(locale, current.label()))
+                .width(175.0)
+                .show_ui(ui, |ui| {
+                    for &style in EmojiStyle::all() {
+                        if ui
+                            .selectable_label(current == style, gettext(locale, style.label()))
+                            .clicked()
+                            && current != style
+                        {
+                            app.actions.push(Action::GbSetEmojiStyle(style));
+                        }
+                    }
+                });
+        },
+    );
+    s.block(
+        vec![
+            translated(locale, "Emoji style"),
+            translated(locale, "Emoji preview"),
+            translated(locale, "Custom emoji folder"),
+            translated(locale, "Clear emoji cache"),
+        ],
+        move |ui, app| {
+            const PREVIEW_EMOJIS: [&str; 8] = ["😀", "😂", "❤️", "🔥", "👍🏽", "🇧🇷", "🎉", "🚀"];
+            let locale = app.locale;
+            Frame::new()
+                .fill(palette.surface)
+                .stroke(Stroke::new(1.0, palette.outline))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(Margin::symmetric(10, 8))
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        theme::text(
+                            ui,
+                            gettext(locale, "Preview:"),
+                            theme::medium(12.5),
+                            palette.secondary,
+                        );
+                        for cluster in PREVIEW_EMOJIS {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::hover());
+                            if ui.is_rect_visible(rect) {
+                                crate::emoji::paint_cluster(ui, cluster, rect);
+                            }
+                        }
+                    });
+                });
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                if theme::soft_button(
+                    ui,
+                    &palette,
+                    Some(Icon::Smile),
+                    &gettext(locale, "Choose custom emoji folder…"),
+                    false,
+                )
+                .clicked()
+                {
+                    app.actions.push(Action::GbPickEmojiDir);
+                }
+                if theme::soft_button(
+                    ui,
+                    &palette,
+                    Some(Icon::Trash),
+                    &gettext(locale, "Clear emoji cache"),
+                    false,
+                )
+                .clicked()
+                {
+                    app.actions.push(Action::GbClearEmojiCache);
+                }
+            });
+            if let Some(dir) = &app.settings.gb.emoji_custom_dir {
+                theme::text(
+                    ui,
+                    gettext(locale, "Custom emoji folder: {path}")
+                        .replace("{path}", &dir.display().to_string()),
+                    theme::regular(11.5),
+                    palette.secondary,
+                );
+            }
+            ui.add_space(8.0);
+        },
+    );
+
     s
 }
 
@@ -997,18 +1746,35 @@ pub fn reminder_banner(app: &mut App, ui: &mut egui::Ui) {
                     theme::icon(ui, Icon::Bell, 15.0, palette.accent);
                     theme::text(
                         ui,
-                        gettext(locale, "Reminder ({name}): {preview}").replace("{name}", &rem.chat_label).replace("{preview}", &rem.preview),
+                        gettext(locale, "Reminder ({name}): {preview}")
+                            .replace("{name}", &rem.chat_label)
+                            .replace("{preview}", &rem.preview),
                         theme::medium(13.0),
                         palette.text,
                     );
-                    if theme::soft_button(ui, &palette, None, &gettext(app.locale, "Go to message"), true).clicked() {
+                    if theme::soft_button(
+                        ui,
+                        &palette,
+                        None,
+                        &gettext(app.locale, "Go to message"),
+                        true,
+                    )
+                    .clicked()
+                    {
                         app.actions.push(Action::OpenMessage {
                             chat: rem.chat.clone(),
                             message: rem.message_id.clone(),
                         });
                         app.actions.push(Action::GbDismissReminder(rem.id));
                     }
-                    if theme::soft_button(ui, &palette, Some(Icon::X), &gettext(app.locale, "Dismiss"), false).clicked()
+                    if theme::soft_button(
+                        ui,
+                        &palette,
+                        Some(Icon::X),
+                        &gettext(app.locale, "Dismiss"),
+                        false,
+                    )
+                    .clicked()
                     {
                         app.actions.push(Action::GbDismissReminder(rem.id));
                     }
@@ -1018,16 +1784,21 @@ pub fn reminder_banner(app: &mut App, ui: &mut egui::Ui) {
 }
 
 /// Preferred width for GB modal dialogs.
-pub fn dialog_width(dialog: &Dialog) -> Option<f32> {
+pub fn dialog_width(dialog: &Dialog, viewport_width: f32) -> Option<f32> {
+    let max_fit = (viewport_width - 48.0).max(300.0);
     match dialog {
-        Dialog::GbStatuses => Some(560.0),
-        Dialog::GbBroadcast => Some(480.0),
-        Dialog::GbScheduleMessage(_) => Some(420.0),
-        Dialog::GbConfirmSticker | Dialog::GbConfirmVoice | Dialog::GbConfirmCall { .. } => {
-            Some(380.0)
-        }
-        Dialog::GbSelectText(_) => Some(460.0),
-        Dialog::GbChatWallpaper(_) => Some(460.0),
+        Dialog::GbStatuses => Some(580.0_f32.min(max_fit)),
+        Dialog::GbBroadcast => Some(480.0_f32.min(max_fit)),
+        Dialog::GbScheduleMessage(_) => Some(420.0_f32.min(max_fit)),
+        Dialog::GbConfirmSticker | Dialog::GbConfirmCall { .. } => Some(380.0_f32.min(max_fit)),
+        Dialog::GbConfirmVoice => Some(420.0_f32.min(max_fit)),
+        Dialog::GbSelectText(_) | Dialog::GbChatWallpaper(_) => Some(460.0_f32.min(max_fit)),
+        Dialog::GbBrowser => Some((viewport_width * 0.78).clamp(520.0, 920.0).min(max_fit)),
+        Dialog::GbChatPrivacy(_) => Some(460.0_f32.min(max_fit)),
+        Dialog::GbCallBlocker => Some(520.0_f32.min(max_fit)),
+        Dialog::GbSelectiveCleanup => Some(520.0_f32.min(max_fit)),
+        Dialog::GbBackupRestore | Dialog::GbHistoryTransfer => Some(500.0_f32.min(max_fit)),
+        Dialog::GbDownloads => Some(540.0_f32.min(max_fit)),
         _ => None,
     }
 }
@@ -1050,10 +1821,18 @@ pub fn show_dialog(app: &mut App, ui: &mut egui::Ui, dialog: &Dialog) -> bool {
             true
         }
         Dialog::GbConfirmSticker => {
-            theme::text(ui, gettext(app.locale, "Send sticker?"), theme::semibold(16.0), palette.text);
             theme::text(
                 ui,
-                gettext(app.locale, "Sticker send confirmation is enabled in GB settings."),
+                gettext(app.locale, "Send sticker?"),
+                theme::semibold(16.0),
+                palette.text,
+            );
+            theme::text(
+                ui,
+                gettext(
+                    app.locale,
+                    "Sticker send confirmation is enabled in GB settings.",
+                ),
                 theme::regular(13.0),
                 palette.secondary,
             );
@@ -1062,7 +1841,9 @@ pub fn show_dialog(app: &mut App, ui: &mut egui::Ui, dialog: &Dialog) -> bool {
                 if theme::pill_button(ui, &palette, &gettext(app.locale, "Send"), true).clicked() {
                     app.actions.push(Action::GbSendConfirmedSticker);
                 }
-                if theme::soft_button(ui, &palette, None, &gettext(app.locale, "Cancel"), false).clicked() {
+                if theme::soft_button(ui, &palette, None, &gettext(app.locale, "Cancel"), false)
+                    .clicked()
+                {
                     app.gb.pending_sticker_confirm = None;
                     app.dialog = None;
                 }
@@ -1070,20 +1851,76 @@ pub fn show_dialog(app: &mut App, ui: &mut egui::Ui, dialog: &Dialog) -> bool {
             true
         }
         Dialog::GbConfirmVoice => {
-            theme::text(ui, gettext(app.locale, "Send voice note?"), theme::semibold(16.0), palette.text);
             theme::text(
                 ui,
-                gettext(app.locale, "Voice note send confirmation is enabled in GB settings."),
+                gettext(locale, "Send voice note?"),
+                theme::semibold(16.0),
+                palette.text,
+            );
+            theme::text(
+                ui,
+                gettext(
+                    locale,
+                    "Voice note send confirmation is enabled in GB settings.",
+                ),
                 theme::regular(13.0),
                 palette.secondary,
             );
+            ui.add_space(4.0);
+            let current_effect = app.settings.gb.voice_changer;
+            let preview_busy = app.gb.voice_preview_busy;
+            ui.horizontal_wrapped(|ui| {
+                theme::text(
+                    ui,
+                    gettext(locale, "Voice effect:"),
+                    theme::medium(12.5),
+                    palette.secondary,
+                );
+                egui::ComboBox::from_id_salt("gb-confirm-voice-effect")
+                    .selected_text(gettext(locale, current_effect.label()))
+                    .width(145.0)
+                    .show_ui(ui, |ui| {
+                        for &effect in VoiceEffect::all() {
+                            if ui
+                                .selectable_label(
+                                    current_effect == effect,
+                                    gettext(locale, effect.label()),
+                                )
+                                .clicked()
+                            {
+                                app.actions.push(Action::GbSetVoiceEffect(effect));
+                            }
+                        }
+                    });
+                ui.add_enabled_ui(!preview_busy, |ui| {
+                    if theme::soft_button(
+                        ui,
+                        &palette,
+                        Some(Icon::Play),
+                        &gettext(locale, "Preview voice"),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        app.actions.push(Action::GbPreviewVoiceEffect);
+                    }
+                });
+                if preview_busy {
+                    theme::spinner(ui, 15.0, palette.accent);
+                }
+            });
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if theme::pill_button(ui, &palette, &gettext(app.locale, "Send voice note"), true).clicked() {
+                if theme::pill_button(ui, &palette, &gettext(locale, "Send voice note"), true)
+                    .clicked()
+                {
                     app.actions.push(Action::GbSendConfirmedVoice);
                 }
-                if theme::soft_button(ui, &palette, None, &gettext(app.locale, "Discard"), false).clicked() {
+                if theme::soft_button(ui, &palette, None, &gettext(locale, "Discard"), false)
+                    .clicked()
+                {
                     app.gb.pending_voice_confirm = None;
+                    app.gb.voice_preview_samples = None;
                     app.dialog = None;
                 }
             });
@@ -1094,7 +1931,11 @@ pub fn show_dialog(app: &mut App, ui: &mut egui::Ui, dialog: &Dialog) -> bool {
             let name = app.display_name(chat);
             theme::text(
                 ui,
-                if kind_video { gettext(locale, "Start video call?") } else { gettext(locale, "Start voice call?") },
+                if kind_video {
+                    gettext(locale, "Start video call?")
+                } else {
+                    gettext(locale, "Start voice call?")
+                },
                 theme::semibold(16.0),
                 palette.text,
             );
@@ -1112,36 +1953,52 @@ pub fn show_dialog(app: &mut App, ui: &mut egui::Ui, dialog: &Dialog) -> bool {
                         video: *video,
                     });
                 }
-                if theme::soft_button(ui, &palette, None, &gettext(app.locale, "Cancel"), false).clicked() {
+                if theme::soft_button(ui, &palette, None, &gettext(app.locale, "Cancel"), false)
+                    .clicked()
+                {
                     app.dialog = None;
                 }
             });
             true
         }
         Dialog::GbSelectText(text) => {
-            theme::text(ui, gettext(app.locale, "Copy message excerpt"), theme::semibold(16.0), palette.text);
             theme::text(
                 ui,
-                gettext(app.locale, "Select the exact part you want and copy with Ctrl+C."),
+                gettext(app.locale, "Copy message excerpt"),
+                theme::semibold(16.0),
+                palette.text,
+            );
+            theme::text(
+                ui,
+                gettext(
+                    app.locale,
+                    "Select the exact part you want and copy with Ctrl+C.",
+                ),
                 theme::regular(12.5),
                 palette.secondary,
             );
             let mut copy = text.clone();
-            egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-                ui.add(
-                    egui::TextEdit::multiline(&mut copy)
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(6)
-                        .font(theme::regular(13.5))
-                        .text_color(palette.text),
-                );
-            });
+            egui::ScrollArea::vertical()
+                .max_height(260.0)
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut copy)
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(6)
+                            .font(theme::regular(13.5))
+                            .text_color(palette.text),
+                    );
+                });
             ui.horizontal(|ui| {
-                if theme::pill_button(ui, &palette, &gettext(app.locale, "Copy all"), true).clicked() {
+                if theme::pill_button(ui, &palette, &gettext(app.locale, "Copy all"), true)
+                    .clicked()
+                {
                     app.actions.push(Action::CopyText(text.clone()));
                     app.dialog = None;
                 }
-                if theme::soft_button(ui, &palette, None, &gettext(app.locale, "Close"), false).clicked() {
+                if theme::soft_button(ui, &palette, None, &gettext(app.locale, "Close"), false)
+                    .clicked()
+                {
                     app.dialog = None;
                 }
             });
@@ -1151,6 +2008,48 @@ pub fn show_dialog(app: &mut App, ui: &mut egui::Ui, dialog: &Dialog) -> bool {
             show_chat_wallpaper_dialog(app, ui, chat);
             true
         }
+        Dialog::GbBrowser => {
+            if let Some(browser_action) =
+                super::browser::show_browser(&mut app.gb.browser, &palette, locale, ui)
+            {
+                match browser_action {
+                    super::browser::BrowserUiAction::OpenExternal(url) => {
+                        app.actions.push(Action::OpenUrlExternal(url));
+                    }
+                    super::browser::BrowserUiAction::CopyUrl(url) => {
+                        app.actions.push(Action::CopyText(url));
+                    }
+                    super::browser::BrowserUiAction::Close => {
+                        app.dialog = None;
+                    }
+                }
+            }
+            true
+        }
+        Dialog::GbChatPrivacy(chat) => {
+            show_chat_privacy_dialog(app, ui, chat);
+            true
+        }
+        Dialog::GbCallBlocker => {
+            show_call_blocker_dialog(app, ui);
+            true
+        }
+        Dialog::GbSelectiveCleanup => {
+            show_selective_cleanup_dialog(app, ui);
+            true
+        }
+        Dialog::GbBackupRestore => {
+            show_backup_restore_dialog(app, ui);
+            true
+        }
+        Dialog::GbHistoryTransfer => {
+            show_history_transfer_dialog(app, ui);
+            true
+        }
+        Dialog::GbDownloads => {
+            show_downloads_dialog(app, ui);
+            true
+        }
         _ => false,
     }
 }
@@ -1158,19 +2057,141 @@ pub fn show_dialog(app: &mut App, ui: &mut egui::Ui, dialog: &Dialog) -> bool {
 fn show_statuses_dialog(app: &mut App, ui: &mut egui::Ui) {
     let locale = app.locale;
     let palette = app.palette;
+
+    // Publish Status section (modules 30 & 31)
+    Frame::new()
+        .fill(palette.surface)
+        .stroke(Stroke::new(1.0, palette.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            theme::text(
+                ui,
+                gettext(locale, "Publish status"),
+                theme::semibold(14.5),
+                palette.text,
+            );
+            let busy = app.gb.status_publish_busy;
+            ui.horizontal(|ui| {
+                let text_w = (ui.available_width() - 140.0).max(160.0);
+                ui.add_enabled(
+                    !busy,
+                    egui::TextEdit::singleline(&mut app.gb.status_publish_text)
+                        .hint_text(gettext(locale, "Write a text status…").as_ref())
+                        .desired_width(text_w)
+                        .font(theme::regular(13.0))
+                        .text_color(palette.text),
+                );
+                let can_post_text = !busy && !app.gb.status_publish_text.trim().is_empty();
+                ui.add_enabled_ui(can_post_text, |ui| {
+                    if theme::pill_button(ui, &palette, &gettext(locale, "Post text status"), true)
+                        .clicked()
+                    {
+                        let text = std::mem::take(&mut app.gb.status_publish_text);
+                        app.actions.push(Action::GbPublishStatusText { text });
+                    }
+                });
+            });
+            ui.add_space(4.0);
+            ui.add_enabled(
+                !busy,
+                egui::TextEdit::singleline(&mut app.gb.status_publish_caption)
+                    .hint_text(gettext(locale, "Optional caption for photo or video…").as_ref())
+                    .desired_width(f32::INFINITY)
+                    .font(theme::regular(12.5))
+                    .text_color(palette.text),
+            );
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.add_enabled(
+                    !busy,
+                    egui::Checkbox::new(
+                        &mut app.gb.status_publish_hd,
+                        gettext(locale, "HD quality").as_ref(),
+                    ),
+                );
+                theme::text(
+                    ui,
+                    gettext(locale, "Split long video:"),
+                    theme::regular(12.0),
+                    palette.secondary,
+                );
+                for secs in [30u32, 60u32] {
+                    let selected = if secs == 60 {
+                        app.gb.status_publish_seg_secs >= 60
+                    } else {
+                        app.gb.status_publish_seg_secs < 60
+                    };
+                    ui.add_enabled_ui(!busy, |ui| {
+                        if theme::soft_button(ui, &palette, None, &format!("{secs}s"), selected)
+                            .clicked()
+                        {
+                            app.gb.status_publish_seg_secs = secs;
+                        }
+                    });
+                }
+                ui.add_enabled_ui(!busy, |ui| {
+                    if theme::soft_button(
+                        ui,
+                        &palette,
+                        Some(Icon::Image),
+                        &gettext(locale, "Post photo / long video…"),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        app.actions.push(Action::GbPickStatusMedia {
+                            hd: app.gb.status_publish_hd,
+                            segment_secs: app.gb.status_publish_seg_secs,
+                            caption: app.gb.status_publish_caption.clone(),
+                        });
+                    }
+                });
+            });
+            if busy || app.gb.status_publish_progress.is_some() {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    theme::spinner(ui, 14.0, palette.accent);
+                    let progress_text = if let Some((part, total)) = app.gb.status_publish_progress
+                    {
+                        gettext(locale, "Publishing part {part} of {total}…")
+                            .replace("{part}", &part.to_string())
+                            .replace("{total}", &total.to_string())
+                    } else {
+                        gettext(locale, "Publishing status…").into_owned()
+                    };
+                    theme::text(ui, progress_text, theme::medium(12.0), palette.accent);
+                });
+            }
+        });
+
+    ui.add_space(6.0);
     ui.horizontal(|ui| {
-        theme::text(ui, gettext(app.locale, "Captured statuses"), theme::semibold(16.0), palette.text);
+        theme::text(
+            ui,
+            gettext(locale, "Captured statuses"),
+            theme::semibold(16.0),
+            palette.text,
+        );
         ui.add_space(8.0);
         if app.settings.gb.anonymous_status_view
             || app.settings.gb.ghost_mode
             || app.settings.gb.hide_second_tick
         {
-            theme::text(ui, gettext(app.locale, "• Anonymous viewing active"), theme::medium(12.0), palette.accent);
+            theme::text(
+                ui,
+                gettext(locale, "• Anonymous viewing active"),
+                theme::medium(12.0),
+                palette.accent,
+            );
         }
     });
     theme::text(
         ui,
-        gettext(app.locale, "New statuses received while ZapFast is connected appear here automatically."),
+        gettext(
+            locale,
+            "New statuses received while ZapFast is connected appear here automatically.",
+        ),
         theme::regular(12.0),
         palette.secondary,
     );
@@ -1178,115 +2199,1203 @@ fn show_statuses_dialog(app: &mut App, ui: &mut egui::Ui) {
     if app.gb.statuses.is_empty() {
         theme::text(
             ui,
-            gettext(app.locale, "No statuses received yet in this session."),
+            gettext(locale, "No statuses received yet in this session."),
             theme::regular(13.0),
             palette.dim,
         );
     } else {
         let statuses = app.gb.statuses.clone();
-        egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
-            for entry in &statuses {
-                let selected = app.gb.status_selected.as_deref() == Some(entry.id.as_str());
-                let who = entry
-                    .sender_name
-                    .clone()
-                    .unwrap_or_else(|| app.display_name(&entry.sender));
-                let kind_lbl = match entry.kind {
-                    StatusKind::Text => gettext(locale, "Text"),
-                    StatusKind::Image => gettext(locale, "Photo"),
-                    StatusKind::Video => gettext(locale, "Video"),
-                };
-                Frame::new()
-                    .fill(if selected {
-                        palette.surface_active
-                    } else {
-                        palette.surface
-                    })
-                    .corner_radius(CornerRadius::same(8))
-                    .inner_margin(Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            theme::text(ui, &who, theme::semibold(13.5), palette.text);
-                            theme::text(
-                                ui,
-                                format!(
-                                    "• {kind_lbl} • {}",
-                                    crate::gb::format_local_short(entry.timestamp)
-                                ),
-                                theme::regular(12.0),
-                                palette.secondary,
-                            );
-                            if entry.deleted_by_sender {
+        egui::ScrollArea::vertical()
+            .max_height(310.0)
+            .show(ui, |ui| {
+                for entry in &statuses {
+                    let selected = app.gb.status_selected.as_deref() == Some(entry.id.as_str());
+                    let watching = app
+                        .settings
+                        .gb
+                        .notify_status_contacts
+                        .iter()
+                        .any(|id| id == &entry.sender);
+                    let who = entry
+                        .sender_name
+                        .clone()
+                        .unwrap_or_else(|| app.display_name(&entry.sender));
+                    let kind_lbl = match entry.kind {
+                        StatusKind::Text => gettext(locale, "Text"),
+                        StatusKind::Image => gettext(locale, "Photo"),
+                        StatusKind::Video => gettext(locale, "Video"),
+                    };
+                    Frame::new()
+                        .fill(if selected {
+                            palette.surface_active
+                        } else {
+                            palette.surface
+                        })
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                theme::text(ui, &who, theme::semibold(13.5), palette.text);
                                 theme::text(
                                     ui,
-                                    gettext(app.locale, "• Deleted by sender (preserved)"),
-                                    theme::medium(12.0),
-                                    palette.danger,
+                                    format!(
+                                        "• {kind_lbl} • {}",
+                                        crate::gb::format_local_short(entry.timestamp)
+                                    ),
+                                    theme::regular(12.0),
+                                    palette.secondary,
+                                );
+                                if entry.deleted_by_sender {
+                                    theme::text(
+                                        ui,
+                                        gettext(locale, "• Deleted by sender (preserved)"),
+                                        theme::medium(12.0),
+                                        palette.danger,
+                                    );
+                                }
+                                let bell_tip = if watching {
+                                    gettext(locale, "Stop watching this contact's statuses")
+                                } else {
+                                    gettext(locale, "Notify when this contact posts a status")
+                                };
+                                if theme::icon_button(
+                                    ui,
+                                    if watching { Icon::Bell } else { Icon::BellOff },
+                                    14.0,
+                                    if watching {
+                                        palette.accent
+                                    } else {
+                                        palette.secondary
+                                    },
+                                    palette.accent,
+                                    &bell_tip,
+                                )
+                                .on_hover_text(bell_tip.as_ref())
+                                .clicked()
+                                {
+                                    app.actions
+                                        .push(Action::GbToggleWatchStatus(entry.sender.clone()));
+                                }
+                            });
+                            if let Some(txt) = &entry.text {
+                                ui.add_space(3.0);
+                                theme::text(ui, txt, theme::regular(13.0), palette.text);
+                            }
+                            if selected
+                                && entry.kind == StatusKind::Image
+                                && let Some(path) = &entry.media_path
+                            {
+                                ui.add_space(4.0);
+                                ui.add(
+                                    egui::Image::new(crate::util::image_uri(path))
+                                        .max_size(Vec2::new(480.0, 260.0))
+                                        .corner_radius(CornerRadius::same(6)),
                                 );
                             }
-                        });
-                        if let Some(txt) = &entry.text {
-                            ui.add_space(3.0);
-                            theme::text(ui, txt, theme::regular(13.0), palette.text);
-                        }
-                        if selected
-                            && entry.kind == StatusKind::Image
-                            && let Some(path) = &entry.media_path
-                        {
                             ui.add_space(4.0);
-                            ui.add(
-                                egui::Image::new(crate::util::image_uri(path))
-                                    .max_size(Vec2::new(480.0, 260.0))
-                                    .corner_radius(CornerRadius::same(6)),
-                            );
-                        }
-                        ui.add_space(4.0);
-                        ui.horizontal(|ui| {
-                            let view_lbl = if selected { gettext(locale, "Hide") } else { gettext(locale, "View") };
-                            if theme::soft_button(ui, &palette, Some(Icon::Eye), &view_lbl, selected)
-                                .clicked()
-                            {
-                                if selected {
-                                    app.gb.status_selected = None;
+                            ui.horizontal(|ui| {
+                                let view_lbl = if selected {
+                                    gettext(locale, "Hide")
                                 } else {
-                                    app.gb.status_selected = Some(entry.id.clone());
-                                    app.actions.push(Action::GbMarkStatusViewed(entry.id.clone()));
-                                }
-                            }
-                            if let Some(path) = &entry.media_path {
+                                    gettext(locale, "View")
+                                };
                                 if theme::soft_button(
                                     ui,
                                     &palette,
-                                    Some(Icon::Download),
-                                    &gettext(app.locale, "Download status"),
-                                    false,
+                                    Some(Icon::Eye),
+                                    &view_lbl,
+                                    selected,
                                 )
                                 .clicked()
                                 {
-                                    app.actions.push(Action::GbSaveStatus(entry.id.clone()));
+                                    if selected {
+                                        app.gb.status_selected = None;
+                                    } else {
+                                        app.gb.status_selected = Some(entry.id.clone());
+                                        app.actions
+                                            .push(Action::GbMarkStatusViewed(entry.id.clone()));
+                                    }
                                 }
-                                if entry.kind == StatusKind::Video
-                                    && theme::soft_button(
+                                if let Some(path) = &entry.media_path {
+                                    if theme::soft_button(
                                         ui,
                                         &palette,
-                                        Some(Icon::ExternalLink),
-                                        &gettext(app.locale, "Open video"),
+                                        Some(Icon::Download),
+                                        &gettext(locale, "Download status"),
                                         false,
                                     )
                                     .clicked()
-                                {
-                                    app.actions.push(Action::OpenFile(path.clone()));
+                                    {
+                                        app.actions.push(Action::GbSaveStatus(entry.id.clone()));
+                                    }
+                                    if entry.kind == StatusKind::Video
+                                        && theme::soft_button(
+                                            ui,
+                                            &palette,
+                                            Some(Icon::ExternalLink),
+                                            &gettext(locale, "Open video"),
+                                            false,
+                                        )
+                                        .clicked()
+                                    {
+                                        app.actions.push(Action::OpenFile(path.clone()));
+                                    }
                                 }
-                            }
+                            });
                         });
-                    });
-                ui.add_space(6.0);
-            }
-        });
+                    ui.add_space(6.0);
+                }
+            });
     }
     ui.add_space(4.0);
-    if theme::soft_button(ui, &palette, None, &gettext(app.locale, "Close"), false).clicked() {
+    if theme::soft_button(ui, &palette, None, &gettext(locale, "Close"), false).clicked() {
         app.dialog = None;
+    }
+}
+
+fn show_chat_privacy_dialog(app: &mut App, ui: &mut egui::Ui, chat: &str) {
+    let locale = app.locale;
+    let palette = app.palette;
+    let is_group = ChatKind::from_id(chat) == ChatKind::Group;
+    let name = app
+        .chat(chat)
+        .map(|c| app.chat_title(c))
+        .unwrap_or_else(|| app.display_name(chat));
+
+    let draft_id = egui::Id::new("gb-chat-privacy-draft");
+    let stored: Option<(String, ChatPrivacyOverride, ChatMediaVisibility)> =
+        ui.data_mut(|d| d.get_temp(draft_id));
+    let (mut draft, mut media_vis) = match stored {
+        Some((ref saved_chat, ov, vis)) if saved_chat == chat => (ov, vis),
+        _ => (
+            app.settings.gb.chat_privacy_for(chat),
+            app.settings.gb.media_visibility_for(chat),
+        ),
+    };
+
+    theme::text(
+        ui,
+        gettext(locale, "Chat privacy: {name}").replace("{name}", &name),
+        theme::semibold(16.0),
+        palette.text,
+    );
+    theme::paragraph(
+        ui,
+        gettext(
+            locale,
+            "Overrides global privacy settings for this conversation only.",
+        ),
+        theme::regular(12.5),
+        palette.secondary,
+    );
+    ui.add_space(4.0);
+
+    ui.checkbox(
+        &mut draft.hide_blue_ticks,
+        gettext(locale, "Hide blue ticks (read receipts)").as_ref(),
+    );
+    ui.checkbox(
+        &mut draft.hide_second_tick,
+        gettext(locale, "Hide 2nd tick (passive delivery receipt)").as_ref(),
+    );
+    ui.checkbox(
+        &mut draft.hide_typing_recording,
+        gettext(locale, "Hide typing and recording indicator").as_ref(),
+    );
+    if !is_group {
+        ui.checkbox(
+            &mut draft.hide_status_view,
+            gettext(locale, "Hide status view receipt").as_ref(),
+        );
+    }
+    if is_group {
+        ui.checkbox(
+            &mut draft.ghost_mode,
+            gettext(
+                locale,
+                "Group ghost mode (hide receipts, typing, and pause auto-replies)",
+            )
+            .as_ref(),
+        );
+    }
+
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        theme::text(
+            ui,
+            gettext(locale, "View-once preservation:"),
+            theme::medium(12.5),
+            palette.secondary,
+        );
+        let vo_label = match draft.hide_view_once {
+            None => gettext(locale, "Inherit global"),
+            Some(true) => gettext(locale, "Always preserve"),
+            Some(false) => gettext(locale, "Do not preserve"),
+        };
+        egui::ComboBox::from_id_salt("gb-chat-privacy-view-once")
+            .selected_text(vo_label)
+            .width(160.0)
+            .show_ui(ui, |ui| {
+                for (val, lbl) in [
+                    (None, "Inherit global"),
+                    (Some(true), "Always preserve"),
+                    (Some(false), "Do not preserve"),
+                ] {
+                    if ui
+                        .selectable_label(draft.hide_view_once == val, gettext(locale, lbl))
+                        .clicked()
+                    {
+                        draft.hide_view_once = val;
+                    }
+                }
+            });
+    });
+
+    ui.add_space(6.0);
+    theme::text(
+        ui,
+        gettext(locale, "Media visibility"),
+        theme::semibold(13.5),
+        palette.text,
+    );
+    ui.checkbox(
+        &mut media_vis.hide_in_chat,
+        gettext(locale, "Hide in chat").as_ref(),
+    );
+    ui.checkbox(
+        &mut media_vis.skip_external_save,
+        gettext(locale, "Keep in private cache (skip download folder)").as_ref(),
+    );
+    ui.checkbox(
+        &mut media_vis.skip_media_export,
+        gettext(locale, "Skip media export").as_ref(),
+    );
+
+    ui.add_space(8.0);
+    let mut clear_draft = false;
+    ui.horizontal(|ui| {
+        if theme::pill_button(ui, &palette, &gettext(locale, "Save"), true).clicked() {
+            app.actions
+                .push(Action::GbSetChatPrivacy(chat.to_owned(), draft));
+            app.actions
+                .push(Action::GbSetChatMediaVisibility(chat.to_owned(), media_vis));
+            app.dialog = None;
+            clear_draft = true;
+        }
+        if theme::soft_button(
+            ui,
+            &palette,
+            None,
+            &gettext(locale, "Reset to global"),
+            false,
+        )
+        .clicked()
+        {
+            app.actions
+                .push(Action::GbClearChatPrivacy(chat.to_owned()));
+            app.actions.push(Action::GbSetChatMediaVisibility(
+                chat.to_owned(),
+                ChatMediaVisibility::default(),
+            ));
+            app.dialog = None;
+            clear_draft = true;
+        }
+        if theme::soft_button(ui, &palette, None, &gettext(locale, "Cancel"), false).clicked() {
+            app.dialog = None;
+            clear_draft = true;
+        }
+    });
+
+    ui.data_mut(|d| {
+        if clear_draft {
+            d.remove::<(String, ChatPrivacyOverride, ChatMediaVisibility)>(draft_id);
+        } else {
+            d.insert_temp(draft_id, (chat.to_owned(), draft, media_vis));
+        }
+    });
+}
+
+fn show_call_blocker_dialog(app: &mut App, ui: &mut egui::Ui) {
+    let locale = app.locale;
+    let palette = app.palette;
+
+    theme::text(
+        ui,
+        gettext(locale, "Call blocker"),
+        theme::semibold(16.0),
+        palette.text,
+    );
+    theme::paragraph(
+        ui,
+        gettext(
+            locale,
+            "Choose which contacts can call you, or block calls from unknown numbers.",
+        ),
+        theme::regular(12.5),
+        palette.secondary,
+    );
+
+    ui.horizontal(|ui| {
+        let mut block_unknown = app.settings.gb.block_unknown_callers;
+        let resp = widgets::switch(ui, &palette, &mut block_unknown);
+        theme::reveal_focus(&resp);
+        if resp.changed() {
+            app.settings.gb.block_unknown_callers = block_unknown;
+            app.actions.push(Action::GbSyncSettings);
+        }
+        theme::text(
+            ui,
+            gettext(locale, "Block unknown callers"),
+            theme::medium(13.5),
+            palette.text,
+        );
+    });
+
+    ui.add_space(6.0);
+    let blocked: Vec<(String, CallBlockAction)> = app
+        .settings
+        .gb
+        .blocked_callers
+        .iter()
+        .map(|(k, v)| (k.clone(), *v))
+        .collect();
+    theme::text(
+        ui,
+        gettext(locale, "Blocked callers ({count})").replace("{count}", &blocked.len().to_string()),
+        theme::medium(13.0),
+        palette.text,
+    );
+    if blocked.is_empty() {
+        theme::text(
+            ui,
+            gettext(locale, "No per-contact call rules yet."),
+            theme::regular(12.0),
+            palette.dim,
+        );
+    } else {
+        egui::ScrollArea::vertical()
+            .id_salt("gb-blocked-callers-list")
+            .max_height(130.0)
+            .show(ui, |ui| {
+                for (jid, action) in &blocked {
+                    let label = app
+                        .chat(jid)
+                        .map(|c| app.chat_title(c))
+                        .unwrap_or_else(|| app.display_name(jid));
+                    ui.horizontal(|ui| {
+                        theme::text(ui, &label, theme::regular(12.5), palette.text);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button(gettext(locale, "Allow")).clicked() {
+                                app.actions.push(Action::GbSetCallBlock(jid.clone(), None));
+                            }
+                            egui::ComboBox::from_id_salt(("gb-call-rule-existing", jid))
+                                .selected_text(gettext(locale, action.label()))
+                                .width(130.0)
+                                .show_ui(ui, |ui| {
+                                    for opt in CallBlockAction::ALL {
+                                        if ui
+                                            .selectable_label(
+                                                *action == opt,
+                                                gettext(locale, opt.label()),
+                                            )
+                                            .clicked()
+                                        {
+                                            app.actions.push(Action::GbSetCallBlock(
+                                                jid.clone(),
+                                                Some(opt),
+                                            ));
+                                        }
+                                    }
+                                });
+                        });
+                    });
+                }
+            });
+    }
+
+    ui.add_space(6.0);
+    theme::text(
+        ui,
+        gettext(locale, "Contacts"),
+        theme::medium(13.0),
+        palette.text,
+    );
+    ui.add(
+        egui::TextEdit::singleline(&mut app.gb.call_blocker_search)
+            .hint_text(gettext(locale, "Search contacts…").as_ref())
+            .desired_width(f32::INFINITY)
+            .font(theme::regular(13.0))
+            .text_color(palette.text),
+    );
+    let needle = app.gb.call_blocker_search.trim().to_lowercase();
+    let contacts: Vec<(String, String)> = app
+        .chats
+        .iter()
+        .filter(|c| !c.is_group() && !c.is_channel())
+        .map(|c| (c.id.clone(), app.chat_title(c)))
+        .filter(|(_, name)| needle.is_empty() || name.to_lowercase().contains(&needle))
+        .collect();
+
+    egui::ScrollArea::vertical()
+        .id_salt("gb-call-blocker-contacts")
+        .max_height(180.0)
+        .show(ui, |ui| {
+            for (jid, name) in &contacts {
+                let current = app.settings.gb.blocked_callers.get(jid).copied();
+                let current_lbl = match current {
+                    None => gettext(locale, "Allow"),
+                    Some(act) => gettext(locale, act.label()),
+                };
+                ui.horizontal(|ui| {
+                    theme::text(ui, name, theme::regular(12.5), palette.text);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        egui::ComboBox::from_id_salt(("gb-call-rule-contact", jid))
+                            .selected_text(current_lbl)
+                            .width(135.0)
+                            .show_ui(ui, |ui| {
+                                if ui
+                                    .selectable_label(current.is_none(), gettext(locale, "Allow"))
+                                    .clicked()
+                                {
+                                    app.actions.push(Action::GbSetCallBlock(jid.clone(), None));
+                                }
+                                for opt in CallBlockAction::ALL {
+                                    if ui
+                                        .selectable_label(
+                                            current == Some(opt),
+                                            gettext(locale, opt.label()),
+                                        )
+                                        .clicked()
+                                    {
+                                        app.actions
+                                            .push(Action::GbSetCallBlock(jid.clone(), Some(opt)));
+                                    }
+                                }
+                            });
+                    });
+                });
+            }
+        });
+
+    ui.add_space(6.0);
+    if theme::soft_button(ui, &palette, None, &gettext(locale, "Close"), false).clicked() {
+        app.dialog = None;
+    }
+}
+
+fn show_selective_cleanup_dialog(app: &mut App, ui: &mut egui::Ui) {
+    let locale = app.locale;
+    let palette = app.palette;
+    let busy = app.gb.cleanup_busy;
+    let mut filter_changed = false;
+
+    theme::text(
+        ui,
+        gettext(locale, "Selective message cleanup"),
+        theme::semibold(16.0),
+        palette.text,
+    );
+    theme::paragraph(
+        ui,
+        gettext(
+            locale,
+            "Filter local archived messages and cached files, preview the impact, and clean safely.",
+        ),
+        theme::regular(12.5),
+        palette.secondary,
+    );
+
+    // Scope selector
+    let chat_choices: Vec<(String, String)> = app
+        .chats
+        .iter()
+        .map(|c| (c.id.clone(), app.chat_title(c)))
+        .collect();
+    let scope_label = match app.gb.cleanup_filter.chat.as_deref() {
+        None => gettext(locale, "All chats").into_owned(),
+        Some(id) => chat_choices
+            .iter()
+            .find(|(cid, _)| cid == id)
+            .map(|(_, name)| name.clone())
+            .unwrap_or_else(|| app.display_name(id)),
+    };
+    ui.add_enabled_ui(!busy, |ui| {
+        ui.horizontal(|ui| {
+            theme::text(
+                ui,
+                gettext(locale, "Scope:"),
+                theme::medium(12.5),
+                palette.secondary,
+            );
+            egui::ComboBox::from_id_salt("gb-cleanup-scope")
+                .selected_text(&scope_label)
+                .width(260.0)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(
+                            app.gb.cleanup_filter.chat.is_none(),
+                            gettext(locale, "All chats"),
+                        )
+                        .clicked()
+                    {
+                        app.gb.cleanup_filter.chat = None;
+                        filter_changed = true;
+                    }
+                    for (id, name) in &chat_choices {
+                        let selected = app.gb.cleanup_filter.chat.as_deref() == Some(id.as_str());
+                        if ui.selectable_label(selected, name).clicked() {
+                            app.gb.cleanup_filter.chat = Some(id.clone());
+                            filter_changed = true;
+                        }
+                    }
+                });
+        });
+
+        ui.add_space(4.0);
+        theme::text(
+            ui,
+            gettext(locale, "Message types (leave all unchecked for all types):"),
+            theme::medium(12.5),
+            palette.secondary,
+        );
+        ui.horizontal_wrapped(|ui| {
+            for (kind_key, label) in [
+                ("text", "Text"),
+                ("image", "Photos"),
+                ("video", "Videos"),
+                ("audio", "Audio"),
+                ("document", "Documents"),
+                ("sticker", "Stickers"),
+            ] {
+                let mut checked = app.gb.cleanup_filter.kinds.iter().any(|k| k == kind_key);
+                if ui
+                    .checkbox(&mut checked, gettext(locale, label).as_ref())
+                    .changed()
+                {
+                    if checked {
+                        app.gb.cleanup_filter.kinds.push(kind_key.to_owned());
+                    } else {
+                        app.gb.cleanup_filter.kinds.retain(|k| k != kind_key);
+                    }
+                    filter_changed = true;
+                }
+            }
+        });
+
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            theme::text(
+                ui,
+                gettext(locale, "Message age:"),
+                theme::medium(12.5),
+                palette.secondary,
+            );
+            let age_label = match app.gb.cleanup_filter.older_than_days {
+                None => gettext(locale, "All"),
+                Some(7) => gettext(locale, "Older than 7 days"),
+                Some(30) => gettext(locale, "Older than 30 days"),
+                Some(90) => gettext(locale, "Older than 90 days"),
+                Some(365) => gettext(locale, "Older than 365 days"),
+                Some(_) => gettext(locale, "Custom"),
+            };
+            egui::ComboBox::from_id_salt("gb-cleanup-age")
+                .selected_text(age_label)
+                .width(180.0)
+                .show_ui(ui, |ui| {
+                    for (days, lbl) in [
+                        (None, "All"),
+                        (Some(7), "Older than 7 days"),
+                        (Some(30), "Older than 30 days"),
+                        (Some(90), "Older than 90 days"),
+                        (Some(365), "Older than 365 days"),
+                    ] {
+                        if ui
+                            .selectable_label(
+                                app.gb.cleanup_filter.older_than_days == days,
+                                gettext(locale, lbl),
+                            )
+                            .clicked()
+                        {
+                            app.gb.cleanup_filter.older_than_days = days;
+                            filter_changed = true;
+                        }
+                    }
+                });
+        });
+
+        ui.add_space(4.0);
+        if ui
+            .checkbox(
+                &mut app.gb.cleanup_filter.exclude_starred,
+                gettext(locale, "Exclude starred").as_ref(),
+            )
+            .changed()
+        {
+            filter_changed = true;
+        }
+        if ui
+            .checkbox(
+                &mut app.gb.cleanup_filter.exclude_pinned,
+                gettext(locale, "Exclude pinned").as_ref(),
+            )
+            .changed()
+        {
+            filter_changed = true;
+        }
+        if ui
+            .checkbox(
+                &mut app.gb.cleanup_filter.delete_media_files,
+                gettext(locale, "Delete cached media files").as_ref(),
+            )
+            .changed()
+        {
+            filter_changed = true;
+        }
+        if ui
+            .checkbox(
+                &mut app.gb.cleanup_filter.prevent_replay,
+                gettext(locale, "Prevent replay").as_ref(),
+            )
+            .changed()
+        {
+            filter_changed = true;
+        }
+    });
+
+    if filter_changed {
+        app.gb.cleanup_preview = None;
+    }
+
+    if let Some(preview) = &app.gb.cleanup_preview {
+        ui.add_space(4.0);
+        let mb = format!("{:.2}", preview.estimated_bytes as f64 / (1024.0 * 1024.0));
+        Frame::new()
+            .fill(palette.surface)
+            .stroke(Stroke::new(1.0, palette.outline))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::same(8))
+            .show(ui, |ui| {
+                theme::text(
+                    ui,
+                    gettext(
+                        locale,
+                        "Preview: {messages} message(s) • {media} media file(s) • {mb} MB",
+                    )
+                    .replace("{messages}", &preview.message_count.to_string())
+                    .replace("{media}", &preview.media_count.to_string())
+                    .replace("{mb}", &mb),
+                    theme::medium(12.5),
+                    palette.text,
+                );
+            });
+    }
+
+    if let Some(status) = &app.gb.cleanup_status {
+        ui.add_space(4.0);
+        theme::paragraph(ui, status, theme::regular(12.5), palette.accent);
+    }
+
+    ui.add_space(8.0);
+    let mut trigger_preview = false;
+    let mut trigger_execute = false;
+    let mut close_dialog = false;
+    ui.horizontal(|ui| {
+        ui.add_enabled_ui(!busy, |ui| {
+            if theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::Eye),
+                &gettext(locale, "Preview"),
+                false,
+            )
+            .clicked()
+            {
+                trigger_preview = true;
+            }
+            if super::dialogs::danger_button(ui, app, &gettext(locale, "Clean now")).clicked() {
+                trigger_execute = true;
+            }
+        });
+        if busy {
+            theme::spinner(ui, 16.0, palette.accent);
+        }
+        if theme::soft_button(ui, &palette, None, &gettext(locale, "Close"), false).clicked() {
+            close_dialog = true;
+        }
+    });
+    if trigger_preview {
+        app.actions.push(Action::GbPreviewSelectiveCleanup);
+    }
+    if trigger_execute {
+        app.actions.push(Action::GbExecuteSelectiveCleanup);
+    }
+    if close_dialog {
+        app.dialog = None;
+    }
+}
+
+fn show_backup_restore_dialog(app: &mut App, ui: &mut egui::Ui) {
+    let locale = app.locale;
+    let palette = app.palette;
+    let busy = app.gb.backup_busy;
+
+    theme::text(
+        ui,
+        gettext(locale, "Local backup & restore (.zfbackup)"),
+        theme::semibold(16.0),
+        palette.text,
+    );
+    theme::paragraph(
+        ui,
+        gettext(
+            locale,
+            "Export your settings, GB rules, chat archive, and optional stickers or cached media into a single .zfbackup file.",
+        ),
+        theme::regular(12.5),
+        palette.secondary,
+    );
+
+    // Export section
+    Frame::new()
+        .fill(palette.surface)
+        .stroke(Stroke::new(1.0, palette.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            theme::text(
+                ui,
+                gettext(locale, "Export .zfbackup"),
+                theme::semibold(13.5),
+                palette.text,
+            );
+            ui.add_enabled(
+                !busy,
+                egui::TextEdit::singleline(&mut app.gb.backup_passphrase)
+                    .password(true)
+                    .hint_text(gettext(locale, "Optional passphrase to encrypt backup…").as_ref())
+                    .desired_width(f32::INFINITY)
+                    .font(theme::regular(13.0))
+                    .text_color(palette.text),
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.add_enabled(
+                    !busy,
+                    egui::Checkbox::new(
+                        &mut app.gb.backup_include_stickers,
+                        gettext(locale, "Include stickers").as_ref(),
+                    ),
+                );
+                ui.add_enabled(
+                    !busy,
+                    egui::Checkbox::new(
+                        &mut app.gb.backup_include_media,
+                        gettext(locale, "Include media").as_ref(),
+                    ),
+                );
+            });
+            ui.add_space(4.0);
+            ui.add_enabled_ui(!busy, |ui| {
+                if theme::pill_button(ui, &palette, &gettext(locale, "Export backup…"), true)
+                    .clicked()
+                {
+                    app.actions.push(Action::GbExportBackup);
+                }
+            });
+        });
+
+    ui.add_space(6.0);
+
+    // Restore section
+    Frame::new()
+        .fill(palette.surface)
+        .stroke(Stroke::new(1.0, palette.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            theme::text(
+                ui,
+                gettext(locale, "Restore .zfbackup"),
+                theme::semibold(13.5),
+                palette.text,
+            );
+            theme::paragraph(
+                ui,
+                gettext(
+                    locale,
+                    "Enter the passphrase above if the backup is encrypted, then select a .zfbackup file to restore.",
+                ),
+                theme::regular(12.0),
+                palette.secondary,
+            );
+            ui.add_space(4.0);
+            ui.add_enabled_ui(!busy, |ui| {
+                if theme::soft_button(
+                    ui,
+                    &palette,
+                    Some(Icon::Archive),
+                    &gettext(locale, "Restore from backup…"),
+                    false,
+                )
+                .clicked()
+                {
+                    app.actions.push(Action::GbImportBackup);
+                }
+            });
+        });
+
+    if busy {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            theme::spinner(ui, 16.0, palette.accent);
+            theme::text(
+                ui,
+                gettext(locale, "Working on backup…"),
+                theme::regular(12.5),
+                palette.secondary,
+            );
+        });
+    }
+    if let Some(status) = &app.gb.backup_status {
+        ui.add_space(4.0);
+        theme::paragraph(ui, status, theme::regular(12.5), palette.accent);
+    }
+
+    ui.add_space(6.0);
+    if theme::soft_button(ui, &palette, None, &gettext(locale, "Close"), false).clicked() {
+        app.dialog = None;
+    }
+}
+
+fn show_history_transfer_dialog(app: &mut App, ui: &mut egui::Ui) {
+    let locale = app.locale;
+    let palette = app.palette;
+    let busy = app.gb.transfer_busy;
+    let pass_ok = app.gb.transfer_passphrase.chars().count() >= 4;
+
+    theme::text(
+        ui,
+        gettext(locale, "Device history transfer (.zftransfer)"),
+        theme::semibold(16.0),
+        palette.text,
+    );
+    Frame::new()
+        .fill(palette.surface_active)
+        .stroke(Stroke::new(1.0, palette.accent))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(8))
+        .show(ui, |ui| {
+            theme::paragraph(
+                ui,
+                gettext(
+                    locale,
+                    "Security note: session.db is never copied, keeping your end-to-end encryption keys safe across devices.",
+                ),
+                theme::regular(12.5),
+                palette.text,
+            );
+        });
+
+    ui.add_space(4.0);
+    ui.add_enabled(
+        !busy,
+        egui::TextEdit::singleline(&mut app.gb.transfer_passphrase)
+            .password(true)
+            .hint_text(gettext(locale, "Transfer passphrase (at least 4 characters)…").as_ref())
+            .desired_width(f32::INFINITY)
+            .font(theme::regular(13.0))
+            .text_color(palette.text),
+    );
+    if !pass_ok {
+        theme::text(
+            ui,
+            gettext(
+                locale,
+                "Enter a passphrase of at least 4 characters to export or import.",
+            ),
+            theme::regular(11.5),
+            palette.secondary,
+        );
+    }
+
+    ui.add_space(4.0);
+    Frame::new()
+        .fill(palette.surface)
+        .stroke(Stroke::new(1.0, palette.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            theme::text(
+                ui,
+                gettext(locale, "Export .zftransfer"),
+                theme::semibold(13.5),
+                palette.text,
+            );
+            ui.add_enabled(
+                !busy,
+                egui::Checkbox::new(
+                    &mut app.gb.transfer_include_media,
+                    gettext(locale, "Include media").as_ref(),
+                ),
+            );
+            ui.add_space(4.0);
+            ui.add_enabled_ui(!busy && pass_ok, |ui| {
+                if theme::pill_button(ui, &palette, &gettext(locale, "Export history…"), true)
+                    .clicked()
+                {
+                    app.actions.push(Action::GbExportTransfer);
+                }
+            });
+        });
+
+    ui.add_space(6.0);
+    Frame::new()
+        .fill(palette.surface)
+        .stroke(Stroke::new(1.0, palette.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            theme::text(
+                ui,
+                gettext(locale, "Merge import .zftransfer"),
+                theme::semibold(13.5),
+                palette.text,
+            );
+            theme::paragraph(
+                ui,
+                gettext(
+                    locale,
+                    "Merges chats and messages from another device without overwriting newer local messages.",
+                ),
+                theme::regular(12.0),
+                palette.secondary,
+            );
+            ui.add_space(4.0);
+            ui.add_enabled_ui(!busy && pass_ok, |ui| {
+                if theme::soft_button(
+                    ui,
+                    &palette,
+                    Some(Icon::Smartphone),
+                    &gettext(locale, "Import history…"),
+                    false,
+                )
+                .clicked()
+                {
+                    app.actions.push(Action::GbImportTransfer);
+                }
+            });
+        });
+
+    if busy {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            theme::spinner(ui, 16.0, palette.accent);
+            theme::text(
+                ui,
+                gettext(locale, "Transferring history…"),
+                theme::regular(12.5),
+                palette.secondary,
+            );
+        });
+    }
+    if let Some(status) = &app.gb.transfer_status {
+        ui.add_space(4.0);
+        theme::paragraph(ui, status, theme::regular(12.5), palette.accent);
+    }
+
+    ui.add_space(6.0);
+    if theme::soft_button(ui, &palette, None, &gettext(locale, "Close"), false).clicked() {
+        app.dialog = None;
+    }
+}
+
+fn show_downloads_dialog(app: &mut App, ui: &mut egui::Ui) {
+    let locale = app.locale;
+    let palette = app.palette;
+
+    ui.horizontal(|ui| {
+        theme::text(
+            ui,
+            gettext(locale, "Download manager"),
+            theme::semibold(16.0),
+            palette.text,
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let paused = app.settings.gb.download_rules.paused;
+            let (icon, lbl) = if paused {
+                (Icon::Play, gettext(locale, "Resume downloads"))
+            } else {
+                (Icon::Pause, gettext(locale, "Pause all downloads"))
+            };
+            if theme::soft_button(ui, &palette, Some(icon), &lbl, paused).clicked() {
+                app.actions.push(Action::GbPauseDownloads(!paused));
+            }
+        });
+    });
+
+    // Auto-download rules
+    let mut rules_changed = false;
+    Frame::new()
+        .fill(palette.surface)
+        .stroke(Stroke::new(1.0, palette.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            theme::text(
+                ui,
+                gettext(locale, "Auto-download media types"),
+                theme::medium(13.0),
+                palette.text,
+            );
+            ui.horizontal_wrapped(|ui| {
+                let rules = &mut app.settings.gb.download_rules;
+                rules_changed |= ui
+                    .checkbox(&mut rules.auto_photos, gettext(locale, "Photos").as_ref())
+                    .changed();
+                rules_changed |= ui
+                    .checkbox(&mut rules.auto_audio, gettext(locale, "Audio").as_ref())
+                    .changed();
+                rules_changed |= ui
+                    .checkbox(&mut rules.auto_videos, gettext(locale, "Videos").as_ref())
+                    .changed();
+                rules_changed |= ui
+                    .checkbox(
+                        &mut rules.auto_documents,
+                        gettext(locale, "Documents").as_ref(),
+                    )
+                    .changed();
+                rules_changed |= ui
+                    .checkbox(
+                        &mut rules.auto_stickers,
+                        gettext(locale, "Stickers").as_ref(),
+                    )
+                    .changed();
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                theme::text(
+                    ui,
+                    gettext(locale, "Max auto-download (MB):"),
+                    theme::regular(12.5),
+                    palette.secondary,
+                );
+                rules_changed |= ui
+                    .add(
+                        egui::Slider::new(&mut app.settings.gb.download_rules.max_auto_mb, 1..=512)
+                            .suffix(" MB"),
+                    )
+                    .changed();
+            });
+            ui.horizontal(|ui| {
+                theme::text(
+                    ui,
+                    gettext(locale, "Max concurrent downloads:"),
+                    theme::regular(12.5),
+                    palette.secondary,
+                );
+                rules_changed |= ui
+                    .add(egui::Slider::new(
+                        &mut app.settings.gb.download_rules.max_concurrent,
+                        1..=8,
+                    ))
+                    .changed();
+            });
+        });
+    if rules_changed {
+        app.actions.push(Action::GbSyncSettings);
+    }
+
+    ui.add_space(6.0);
+    let downloads = app.gb.active_downloads.clone();
+    theme::text(
+        ui,
+        gettext(locale, "Active downloads ({count})")
+            .replace("{count}", &downloads.len().to_string()),
+        theme::medium(13.0),
+        palette.text,
+    );
+    if downloads.is_empty() {
+        theme::text(
+            ui,
+            gettext(locale, "No active or queued downloads."),
+            theme::regular(12.5),
+            palette.dim,
+        );
+    } else {
+        egui::ScrollArea::vertical()
+            .id_salt("gb-active-downloads")
+            .max_height(220.0)
+            .show(ui, |ui| {
+                for item in &downloads {
+                    let size_lbl = format_download_bytes(item.size);
+                    let status_lbl = if item.queued {
+                        gettext(locale, "Queued").into_owned()
+                    } else {
+                        format!("{}%", item.percent.min(100))
+                    };
+                    Frame::new()
+                        .fill(palette.surface)
+                        .stroke(Stroke::new(1.0, palette.outline))
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::same(8))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                theme::text(ui, &item.name, theme::medium(12.5), palette.text);
+                                theme::text(
+                                    ui,
+                                    format!("• {size_lbl} • {status_lbl}"),
+                                    theme::regular(11.5),
+                                    palette.secondary,
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if theme::soft_button(
+                                            ui,
+                                            &palette,
+                                            Some(Icon::X),
+                                            &gettext(locale, "Cancel"),
+                                            false,
+                                        )
+                                        .clicked()
+                                        {
+                                            app.actions.push(Action::GbCancelDownload {
+                                                chat: item.chat.clone(),
+                                                message: item.message.clone(),
+                                                card: item.card,
+                                            });
+                                        }
+                                    },
+                                );
+                            });
+                            ui.add(
+                                egui::ProgressBar::new((item.percent.min(100) as f32) / 100.0)
+                                    .desired_height(6.0),
+                            );
+                        });
+                    ui.add_space(4.0);
+                }
+            });
+    }
+
+    ui.add_space(6.0);
+    if theme::soft_button(ui, &palette, None, &gettext(locale, "Close"), false).clicked() {
+        app.dialog = None;
+    }
+}
+
+fn format_download_bytes(bytes: u64) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = 1024.0 * 1024.0;
+    const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+    let b = bytes as f64;
+    if b >= GIB {
+        format!("{:.2} GB", b / GIB)
+    } else if b >= MIB {
+        format!("{:.1} MB", b / MIB)
+    } else if b >= KIB {
+        format!("{:.0} KB", b / KIB)
+    } else {
+        format!("{bytes} B")
     }
 }
 
@@ -1301,7 +3410,10 @@ fn show_broadcast_dialog(app: &mut App, ui: &mut egui::Ui) {
     );
     theme::text(
         ui,
-        gettext(app.locale, "Choose the target chats and write your message once."),
+        gettext(
+            app.locale,
+            "Choose the target chats and write your message once.",
+        ),
         theme::regular(12.5),
         palette.secondary,
     );
@@ -1320,18 +3432,20 @@ fn show_broadcast_dialog(app: &mut App, ui: &mut egui::Ui) {
         .map(|c| (c.id.clone(), app.chat_title(c)))
         .filter(|(_, name)| needle.is_empty() || name.to_lowercase().contains(&needle))
         .collect();
-    egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
-        for (id, name) in &chats {
-            let mut checked = app.gb.draft_broadcast_targets.contains(id);
-            if ui.checkbox(&mut checked, name).changed() {
-                if checked {
-                    app.gb.draft_broadcast_targets.insert(id.clone());
-                } else {
-                    app.gb.draft_broadcast_targets.remove(id);
+    egui::ScrollArea::vertical()
+        .max_height(200.0)
+        .show(ui, |ui| {
+            for (id, name) in &chats {
+                let mut checked = app.gb.draft_broadcast_targets.contains(id);
+                if ui.checkbox(&mut checked, name).changed() {
+                    if checked {
+                        app.gb.draft_broadcast_targets.insert(id.clone());
+                    } else {
+                        app.gb.draft_broadcast_targets.remove(id);
+                    }
                 }
             }
-        }
-    });
+        });
     ui.add(
         egui::TextEdit::multiline(&mut app.gb.draft_broadcast_text)
             .hint_text(gettext(app.locale, "Type the message to broadcast…").as_ref())
@@ -1342,10 +3456,25 @@ fn show_broadcast_dialog(app: &mut App, ui: &mut egui::Ui) {
     );
     let selected = app.gb.draft_broadcast_targets.len();
     ui.horizontal(|ui| {
-        if theme::pill_button(ui, &palette, &gettext(locale, "Send to {count}").replace("{count}", &selected.to_string()), true).clicked() {
+        if theme::pill_button(
+            ui,
+            &palette,
+            &gettext(locale, "Send to {count}").replace("{count}", &selected.to_string()),
+            true,
+        )
+        .clicked()
+        {
             app.actions.push(Action::GbSendBroadcast);
         }
-        if theme::soft_button(ui, &palette, None, &gettext(app.locale, "Clear selection"), false).clicked() {
+        if theme::soft_button(
+            ui,
+            &palette,
+            None,
+            &gettext(app.locale, "Clear selection"),
+            false,
+        )
+        .clicked()
+        {
             app.gb.draft_broadcast_targets.clear();
         }
         if theme::soft_button(ui, &palette, None, &gettext(app.locale, "Cancel"), false).clicked() {
@@ -1376,7 +3505,12 @@ fn show_schedule_dialog(app: &mut App, ui: &mut egui::Ui, chat: &str) {
             .text_color(palette.text),
     );
     ui.horizontal_wrapped(|ui| {
-        theme::text(ui, gettext(app.locale, "Send in:"), theme::regular(12.5), palette.secondary);
+        theme::text(
+            ui,
+            gettext(app.locale, "Send in:"),
+            theme::regular(12.5),
+            palette.secondary,
+        );
         ui.add(
             egui::DragValue::new(&mut app.gb.draft_sched_minutes)
                 .range(1..=10_080)
@@ -1420,13 +3554,27 @@ fn show_chat_wallpaper_dialog(app: &mut App, ui: &mut egui::Ui, chat: &str) {
     let current = app.settings.gb.chat_wallpapers.get(chat).cloned();
     let current_img = current.as_ref().and_then(|c| c.image.clone());
     ui.horizontal_wrapped(|ui| {
-        if theme::soft_button(ui, &palette, Some(Icon::Image), &gettext(app.locale, "Choose image…"), false).clicked()
+        if theme::soft_button(
+            ui,
+            &palette,
+            Some(Icon::Image),
+            &gettext(app.locale, "Choose image…"),
+            false,
+        )
+        .clicked()
         {
             app.actions
                 .push(Action::GbPickChatWallpaperImage(chat.to_owned()));
         }
         if current.is_some()
-            && theme::soft_button(ui, &palette, Some(Icon::X), &gettext(app.locale, "Reset to default"), false).clicked()
+            && theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::X),
+                &gettext(app.locale, "Reset to default"),
+                false,
+            )
+            .clicked()
         {
             app.actions.push(Action::GbSetChatWallpaper {
                 chat: chat.to_owned(),
@@ -1444,33 +3592,45 @@ fn show_chat_wallpaper_dialog(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         );
     }
     ui.add_space(4.0);
-    theme::text(ui, gettext(app.locale, "Or choose a color:"), theme::medium(12.5), palette.secondary);
-    egui::ScrollArea::vertical().max_height(210.0).show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            for &color in WallpaperColor::choices(palette.dark) {
-                let c32 = color.color32(&palette);
-                let selected = current.as_ref().and_then(|c| c.color) == Some(color);
-                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::click());
-                ui.painter().rect_filled(rect, CornerRadius::same(6), c32);
-                ui.painter().rect_stroke(
-                    rect,
-                    CornerRadius::same(6),
-                    Stroke::new(
-                        if selected { 2.5 } else { 1.0 },
-                        if selected { palette.accent } else { palette.outline },
-                    ),
-                    egui::StrokeKind::Inside,
-                );
-                if resp.on_hover_text(color.label()).clicked() {
-                    app.actions.push(Action::GbSetChatWallpaper {
-                        chat: chat.to_owned(),
-                        color: Some(color),
-                        image: None,
-                    });
+    theme::text(
+        ui,
+        gettext(app.locale, "Or choose a color:"),
+        theme::medium(12.5),
+        palette.secondary,
+    );
+    egui::ScrollArea::vertical()
+        .max_height(210.0)
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for &color in WallpaperColor::choices(palette.dark) {
+                    let c32 = color.color32(&palette);
+                    let selected = current.as_ref().and_then(|c| c.color) == Some(color);
+                    let (rect, resp) =
+                        ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::click());
+                    ui.painter().rect_filled(rect, CornerRadius::same(6), c32);
+                    ui.painter().rect_stroke(
+                        rect,
+                        CornerRadius::same(6),
+                        Stroke::new(
+                            if selected { 2.5 } else { 1.0 },
+                            if selected {
+                                palette.accent
+                            } else {
+                                palette.outline
+                            },
+                        ),
+                        egui::StrokeKind::Inside,
+                    );
+                    if resp.on_hover_text(color.label()).clicked() {
+                        app.actions.push(Action::GbSetChatWallpaper {
+                            chat: chat.to_owned(),
+                            color: Some(color),
+                            image: None,
+                        });
+                    }
                 }
-            }
+            });
         });
-    });
     ui.add_space(4.0);
     if theme::soft_button(ui, &palette, None, &gettext(app.locale, "Close"), false).clicked() {
         app.dialog = None;

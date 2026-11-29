@@ -298,7 +298,7 @@ fn empty(app: &mut App, ui: &mut egui::Ui) {
     ui.painter().text(
         center,
         Align2::CENTER_CENTER,
-        "ZapFast",
+        "ZapFast Plus",
         theme::bold(24.0),
         palette.text,
     );
@@ -703,6 +703,10 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                             export_label.as_ref(),
                             leave_label.as_ref(),
                             copy_number_label.as_ref(),
+                            &crate::i18n::gettext(app.locale, "Chat privacy…"),
+                            &crate::i18n::gettext(app.locale, "Hide media in this chat"),
+                            &crate::i18n::gettext(app.locale, "Show media in this chat"),
+                            &crate::i18n::gettext(app.locale, "Selective cleanup…"),
                             close_label.as_ref(),
                             &super::blocking::label(app, &chat.id),
                         ],
@@ -842,9 +846,10 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                 Some(Icon::Clock),
                                 "Agendar mensagem…",
                             ) {
-                                app.actions.push(Action::ShowDialog(Dialog::GbScheduleMessage(
-                                    chat.id.clone(),
-                                )));
+                                app.actions
+                                    .push(Action::ShowDialog(Dialog::GbScheduleMessage(
+                                        chat.id.clone(),
+                                    )));
                             }
                             if !chat.is_group() && !chat.is_channel() {
                                 let watched = app.settings.gb.is_watching_online(&chat.id);
@@ -876,6 +881,43 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                             ) {
                                 app.actions
                                     .push(Action::GbDownloadAllChatMedia(chat.id.clone()));
+                            }
+                            if widgets::menu_item(
+                                ui,
+                                &palette,
+                                Some(Icon::Shield),
+                                &crate::i18n::gettext(app.locale, "Chat privacy…"),
+                            ) {
+                                app.actions.push(Action::GbOpenChatPrivacy(chat.id.clone()));
+                            }
+                            let media_hidden =
+                                app.settings.gb.media_visibility_for(&chat.id).hide_in_chat;
+                            let media_vis_label = if media_hidden {
+                                crate::i18n::gettext(app.locale, "Show media in this chat")
+                            } else {
+                                crate::i18n::gettext(app.locale, "Hide media in this chat")
+                            };
+                            if widgets::menu_item(
+                                ui,
+                                &palette,
+                                Some(if media_hidden {
+                                    Icon::Eye
+                                } else {
+                                    Icon::EyeOff
+                                }),
+                                media_vis_label.as_ref(),
+                            ) {
+                                app.actions
+                                    .push(Action::GbToggleChatMediaHidden(chat.id.clone()));
+                            }
+                            if widgets::menu_item(
+                                ui,
+                                &palette,
+                                Some(Icon::Eraser),
+                                &crate::i18n::gettext(app.locale, "Selective cleanup…"),
+                            ) {
+                                app.actions
+                                    .push(Action::ShowDialog(Dialog::GbSelectiveCleanup));
                             }
                             widgets::menu_separator(ui, &palette);
                             if widgets::menu_item(ui, &palette, Some(Icon::X), close_label.as_ref())
@@ -1809,6 +1851,54 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                         }
                         app.actions.push(Action::TogglePicker(PickerTab::Emoji));
                     }
+                    if chat.is_group() && chat.can_send() {
+                        ui.add_space(COMPOSER_PAIR_GAP - ui.spacing().item_spacing.x);
+                        let mention_btn = last_line(ui, line, |ui| {
+                            theme::icon_button(
+                                ui,
+                                Icon::Users,
+                                20.0,
+                                palette.secondary,
+                                palette.text,
+                                &crate::i18n::gettext(
+                                    app.locale,
+                                    "Mention group members (@all / @admins)",
+                                ),
+                            )
+                        });
+                        let mention_all_label =
+                            crate::i18n::gettext(app.locale, "Mention everyone (@all)");
+                        let mention_admins_label =
+                            crate::i18n::gettext(app.locale, "Mention admins (@admins)");
+                        let popup_width = widgets::menu_width(
+                            ui,
+                            &[mention_all_label.as_ref(), mention_admins_label.as_ref()],
+                            true,
+                        );
+                        egui::Popup::menu(&mention_btn)
+                            .width(popup_width)
+                            .frame(widgets::menu_frame(&palette))
+                            .show(|ui| {
+                                if widgets::menu_item(
+                                    ui,
+                                    &palette,
+                                    Some(Icon::Users),
+                                    mention_all_label.as_ref(),
+                                ) {
+                                    app.actions.push(Action::GbMentionAll(chat.id.clone()));
+                                    ui.close();
+                                }
+                                if widgets::menu_item(
+                                    ui,
+                                    &palette,
+                                    Some(Icon::Shield),
+                                    mention_admins_label.as_ref(),
+                                ) {
+                                    app.actions.push(Action::GbMentionAdmins(chat.id.clone()));
+                                    ui.close();
+                                }
+                            });
+                    }
                     // The text follows the pair as closely as the emoji
                     // follows the plus (the field's own left margin included).
                     ui.add_space(COMPOSER_TEXT_GAP - ui.spacing().item_spacing.x - 8.0);
@@ -2446,12 +2536,59 @@ fn unsent_voice_strip(app: &mut App, ui: &mut egui::Ui, samples: usize) {
 }
 
 /// One strip per file going out from this chat, with how much has gone, how
-/// long the rest should take, and a button to stop it.
+/// long the rest should take, and a button to stop it. When more than three
+/// files upload at once, collapses into a single batch summary strip.
 fn upload_strips(app: &mut App, ui: &mut egui::Ui, chat: &str) {
     let palette = app.palette;
-    let cancel = crate::i18n::gettext(app.locale, "Cancel sending {name}");
+    let locale = app.locale;
+    let chat_uploads: Vec<_> = app
+        .uploads
+        .iter()
+        .filter(|upload| upload.chat == chat)
+        .collect();
+    if chat_uploads.len() > 3 {
+        let count = chat_uploads.len();
+        let pct = (chat_uploads
+            .iter()
+            .map(|u| u32::from(u.percent))
+            .sum::<u32>()
+            / count as u32) as u8;
+        let fraction = (pct > 0).then(|| f32::from(pct) / 100.0);
+        let label = crate::i18n::gettext(locale, "Sending {count} files… {pct}%")
+            .replace("{count}", &count.to_string())
+            .replace("{pct}", &pct.to_string());
+        let mut cancel_batch = false;
+        widgets::raised(ui, &palette, strip_frame(&palette), |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                theme::progress(ui, 16.0, fraction, palette.accent);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if theme::soft_button(
+                        ui,
+                        &palette,
+                        Some(Icon::X),
+                        &crate::i18n::gettext(locale, "Cancel batch"),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        cancel_batch = true;
+                    }
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        theme::text(ui, &label, theme::semibold(12.5), palette.text);
+                    });
+                });
+            });
+        });
+        strip_gap(ui);
+        if cancel_batch {
+            app.actions.push(Action::CancelChatUploads(chat.to_owned()));
+        }
+        return;
+    }
+    let cancel = crate::i18n::gettext(locale, "Cancel sending {name}");
     let mut cancelled = None;
-    for upload in app.uploads.iter().filter(|upload| upload.chat == chat) {
+    for upload in chat_uploads {
         let name = if upload.name.is_empty() {
             crate::i18n::gettext(app.locale, "Photo").into_owned()
         } else {
@@ -2747,6 +2884,9 @@ struct View<'a> {
     gb_revoked_preserved: Option<&'a HashSet<(ChatId, String)>>,
     gb_revealed_view_once: Option<&'a HashSet<(ChatId, String)>>,
     gb_translations: Option<&'a HashMap<(ChatId, String), crate::gb::TranslationState>>,
+    pub gb_hide_media: bool,
+    pub gb_revealed_media: &'a HashSet<(ChatId, String)>,
+    pub download_rules: &'a crate::gb::DownloadRules,
 }
 
 /// How far `message`'s attachment download has got, once the worker has said.
@@ -3216,13 +3356,17 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         gb_monospace: app.settings.gb.monospace_messages,
         gb_translator_enabled: app.settings.gb.translator_enabled,
         gb_cycle_all_speeds: app.settings.gb.cycle_all_voice_speeds,
-        gb_blur_messages: app.settings.gb.privacy_blur_mode && app.settings.gb.privacy_blur_messages,
+        gb_blur_messages: app.settings.gb.privacy_blur_mode
+            && app.settings.gb.privacy_blur_messages,
         gb_preserve_view_once: app.settings.gb.preserve_view_once,
         gb_view_once_reveal_on_click: app.settings.gb.view_once_reveal_on_click,
         gb_view_once_android_pairing: app.settings.gb.view_once_android_pairing,
         gb_revoked_preserved: Some(&app.gb.revoked_preserved),
         gb_revealed_view_once: Some(&app.gb.revealed_view_once),
         gb_translations: Some(&app.gb.translations),
+        gb_hide_media: app.settings.gb.media_visibility_for(&chat.id).hide_in_chat,
+        gb_revealed_media: &app.gb.revealed_hidden_media,
+        download_rules: &app.settings.gb.download_rules,
     };
     let mut actions = Vec::new();
     let mut anchored = false;
@@ -4115,7 +4259,12 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                                 crate::a11y::attachment_state(
                                     view.locale,
                                     &member.content,
-                                    download_starts_by_itself(&member.content, view.auto_download),
+                                    download_starts_by_itself(
+                                        &member.content,
+                                        view.download_rules,
+                                        view.auto_download,
+                                        &view.chat.id,
+                                    ),
                                 )
                             });
                             let label = crate::a11y::message_label(
@@ -5854,7 +6003,10 @@ fn bubble_frame(
             ),
         );
     }
-    if view.gb_blur_messages && fill != Color32::TRANSPARENT && ui.is_rect_visible(inner.response.rect) {
+    if view.gb_blur_messages
+        && fill != Color32::TRANSPARENT
+        && ui.is_rect_visible(inner.response.rect)
+    {
         let hovered = ui
             .ctx()
             .pointer_hover_pos()
@@ -5865,11 +6017,8 @@ fn bubble_frame(
             } else {
                 10
             };
-            ui.painter().rect_filled(
-                inner.response.rect,
-                CornerRadius::same(r),
-                fill,
-            );
+            ui.painter()
+                .rect_filled(inner.response.rect, CornerRadius::same(r), fill);
             let hint = ui.painter().layout_no_wrap(
                 "••••••••••".to_owned(),
                 theme::regular(13.0),
@@ -7188,6 +7337,7 @@ fn message_menu_labels(locale: crate::i18n::Locale) -> Vec<String> {
         gettext(locale, "Pin message"),
         gettext(locale, "Unpin message"),
         gettext(locale, "Forward"),
+        gettext(locale, "Forward as recorded voice note…"),
         gettext(locale, "Open in the viewer"),
         gettext(locale, "Select"),
         gettext(locale, "Copy text"),
@@ -7300,6 +7450,9 @@ pub(crate) fn list_menu(
         gb_revoked_preserved: Some(&app.gb.revoked_preserved),
         gb_revealed_view_once: Some(&app.gb.revealed_view_once),
         gb_translations: Some(&app.gb.translations),
+        gb_hide_media: app.settings.gb.media_visibility_for(&chat.id).hide_in_chat,
+        gb_revealed_media: &app.gb.revealed_hidden_media,
+        download_rules: &app.settings.gb.download_rules,
     };
     context_menu(ui, &view, message, MenuOrigin::List, actions);
 }
@@ -7591,6 +7744,18 @@ fn context_menu(
     {
         actions.push(forward_action(chat, &message.id));
     }
+    if matches!(message.content, Content::Audio { .. })
+        && item(
+            ui,
+            Icon::Mic,
+            &crate::i18n::gettext(view.locale, "Forward as recorded voice note…"),
+        )
+    {
+        actions.push(Action::GbForwardAudioAsVoice {
+            chat: chat.clone(),
+            message: message.id.clone(),
+        });
+    }
     // A photo opens the viewer on its own click; a clip plays in its bubble
     // there, so this is how the album is reached from a chat that holds no
     // pictures.
@@ -7713,8 +7878,7 @@ fn context_menu(
         }
     }
     if !matches!(message.content, Content::Revoked) {
-        let preview = copyable_text(&message.content)
-            .unwrap_or_else(|| message.content.summary());
+        let preview = copyable_text(&message.content).unwrap_or_else(|| message.content.summary());
         for (raw_label, secs) in [
             ("Remind in 15 min", 15 * 60),
             ("Remind in 1 hour", 60 * 60),
@@ -8471,8 +8635,35 @@ fn content(
                 );
                 return None;
             }
+            if !media.view_once && is_chat_media_hidden(view, message) {
+                let detail = crate::util::bytes(media.size);
+                hidden_media_masked_card(
+                    ui,
+                    view,
+                    message,
+                    media,
+                    &crate::i18n::gettext(view.locale, "Hidden photo"),
+                    &detail,
+                    width,
+                    actions,
+                );
+                return caption.as_ref().and_then(|caption| {
+                    rich_body(
+                        ui,
+                        view,
+                        message,
+                        caption,
+                        width,
+                        Some(reserve),
+                        Some(width),
+                        actions,
+                    )
+                });
+            }
             if media.view_once {
                 view_once_badge_bar(ui, view, message, media, actions);
+            } else if view.gb_hide_media {
+                hidden_media_rehide_bar(ui, view, message, actions);
             }
             let drawn = picture(ui, view, message, media, width, None, actions);
             if let Some(motion) = motion {
@@ -8554,8 +8745,44 @@ fn content(
                 );
                 return None;
             }
+            if !media.view_once && is_chat_media_hidden(view, message) {
+                let mut parts = Vec::new();
+                if let Some(seconds) = seconds {
+                    parts.push(crate::util::duration(*seconds));
+                }
+                parts.push(crate::util::bytes(media.size));
+                let title = if *gif {
+                    crate::i18n::gettext(view.locale, "Hidden GIF")
+                } else {
+                    crate::i18n::gettext(view.locale, "Hidden video")
+                };
+                hidden_media_masked_card(
+                    ui,
+                    view,
+                    message,
+                    media,
+                    title.as_ref(),
+                    &parts.join(" · "),
+                    width,
+                    actions,
+                );
+                return caption.as_ref().and_then(|caption| {
+                    rich_body(
+                        ui,
+                        view,
+                        message,
+                        caption,
+                        width,
+                        Some(reserve),
+                        Some(width),
+                        actions,
+                    )
+                });
+            }
             if media.view_once {
                 view_once_badge_bar(ui, view, message, media, actions);
+            } else if view.gb_hide_media {
+                hidden_media_rehide_bar(ui, view, message, actions);
             }
             let drawn = if *note {
                 video_note(ui, view, message, media, *seconds, actions)
@@ -9390,6 +9617,51 @@ fn album_tile(
 ) -> Option<Rect> {
     let media = message.content.media()?;
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if is_chat_media_hidden(view, message) {
+        let label = crate::i18n::gettext(view.locale, "Hidden media, click to reveal");
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label.as_ref())
+        });
+        theme::reveal_focus(&response);
+        if ui.is_rect_visible(rect) {
+            ui.painter()
+                .rect_filled(rect, 5.0, view.palette.window.gamma_multiply(0.35));
+            ui.painter().rect_stroke(
+                rect,
+                5.0,
+                Stroke::new(1.0, view.palette.outline),
+                egui::StrokeKind::Inside,
+            );
+            let disc = Rect::from_center_size(rect.center() - vec2(0.0, 10.0), Vec2::splat(34.0));
+            ui.painter().circle_filled(
+                disc.center(),
+                17.0,
+                view.palette.accent.gamma_multiply(0.22),
+            );
+            theme::paint_icon(ui, Icon::EyeOff, disc, 17.0, view.palette.accent);
+            ui.painter().text(
+                rect.center() + vec2(0.0, 18.0),
+                Align2::CENTER_CENTER,
+                crate::i18n::gettext(view.locale, "Click to reveal"),
+                theme::regular(11.0),
+                view.palette.secondary,
+            );
+        }
+        theme::focus_outline(ui, response.id, rect, 5.0);
+        if response
+            .on_hover_text(crate::i18n::gettext(view.locale, "Click to reveal").as_ref())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            actions.push(Action::GbRevealHiddenMedia {
+                chat: view.chat.id.clone(),
+                message: message.id.clone(),
+            });
+        }
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(album_tile_id(&view.chat.id, &message.id), rect));
+        return Some(rect);
+    }
     let kind = if matches!(message.content, Content::Image { .. }) {
         "Photo"
     } else {
@@ -9488,6 +9760,34 @@ fn album_tile(
     {
         motion_clip(ui, view, message, motion, rect, actions);
     }
+    let rehide_clicked = if view.gb_hide_media && ui.is_rect_visible(rect) {
+        let badge = Rect::from_min_size(
+            pos2(rect.right() - 26.0, rect.top() + 4.0),
+            Vec2::splat(22.0),
+        );
+        let rehide = ui
+            .interact(
+                badge,
+                bubble_id(&view.chat.id, &message.id).with("album-rehide"),
+                Sense::click(),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(crate::i18n::gettext(view.locale, "Hide media").as_ref());
+        ui.painter()
+            .circle_filled(badge.center(), 11.0, Color32::from_black_alpha(150));
+        theme::paint_icon(ui, Icon::EyeOff, badge, 12.0, Color32::WHITE);
+        if rehide.clicked() {
+            actions.push(Action::GbHideMedia {
+                chat: view.chat.id.clone(),
+                message: message.id.clone(),
+            });
+            true
+        } else {
+            false
+        }
+    } else {
+        false
+    };
     theme::focus_outline(ui, response.id, rect, 5.0);
     // Each member keeps its own failure: the others stay usable, and a click
     // on this one retries it.
@@ -9496,9 +9796,15 @@ fn album_tile(
     } else {
         response
     };
-    if response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
+    let dl_kind = if matches!(message.content, Content::Video { .. }) {
+        crate::gb::DownloadMediaKind::Video
+    } else {
+        crate::gb::DownloadMediaKind::Photo
+    };
+    if !rehide_clicked
+        && response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
     {
         if let Some(path) = &media.path {
             // A photo or a clip the viewer plays opens there, over the
@@ -9520,10 +9826,17 @@ fn album_tile(
                 message: message.id.clone(),
             });
         }
-    } else if media.path.is_none()
+    } else if !rehide_clicked
+        && media.path.is_none()
         && matches!(media.state, MediaState::Idle)
         && ui.is_rect_visible(rect)
-        && auto_download_allowed(media, false, view.auto_download)
+        && auto_download_allowed(
+            view.download_rules,
+            view.auto_download,
+            &view.chat.id,
+            dl_kind,
+            media.size,
+        )
     {
         // A member comes into view as a single photo or video would, and
         // downloads by itself under the same setting and size limit.
@@ -9673,7 +9986,13 @@ fn carousel_picture(
     } else if !matches!(media.state, MediaState::Downloading)
         && (clicked
             || (visible
-                && auto_download_allowed(media, false, view.auto_download)
+                && auto_download_allowed(
+                    view.download_rules,
+                    view.auto_download,
+                    &view.chat.id,
+                    crate::gb::DownloadMediaKind::Photo,
+                    media.size,
+                )
                 && matches!(media.state, MediaState::Idle)))
     {
         actions.push(Action::Download {
@@ -10516,10 +10835,7 @@ fn picture(
         None => (width.min(PICTURE_WIDTH), PICTURE_HEIGHT),
     };
     if let Some(path) = &media.path {
-        let has_sticker_audio = matches!(
-            &message.content,
-            Content::Sticker { audio: Some(_), .. }
-        );
+        let has_sticker_audio = matches!(&message.content, Content::Sticker { audio: Some(_), .. });
         // Phones often leave a sticker's animated flag out, so a downloaded
         // file that says it moves is played as well.
         let sticker = sticker.map(|animated| animated || crate::ui::picker::moves(ui.ctx(), path));
@@ -10765,9 +11081,20 @@ fn picture(
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
         && !matches!(media.state, MediaState::Downloading);
+    let kind = if sticker.is_some() {
+        crate::gb::DownloadMediaKind::Sticker
+    } else {
+        crate::gb::DownloadMediaKind::Photo
+    };
     let auto = ui.is_rect_visible(rect)
         && matches!(media.state, MediaState::Idle)
-        && auto_download_allowed(media, sticker.is_some(), view.auto_download);
+        && auto_download_allowed(
+            view.download_rules,
+            view.auto_download,
+            &view.chat.id,
+            kind,
+            media.size,
+        );
     if wants || auto {
         actions.push(Action::Download {
             manual: wants,
@@ -10881,7 +11208,13 @@ fn sticker_audio_control(
         && view.connected
         && audio.path.is_none()
         && matches!(audio.state, MediaState::Idle)
-        && audio.size <= crate::model::ATTACHMENT_DOWNLOAD_LIMIT
+        && auto_download_allowed(
+            view.download_rules,
+            view.auto_download,
+            &view.chat.id,
+            crate::gb::DownloadMediaKind::Sticker,
+            audio.size,
+        )
     {
         actions.push(Action::DownloadStickerAudio {
             chat: view.chat.id.clone(),
@@ -11011,22 +11344,45 @@ fn sticker_audio_control(
     badge_clicked
 }
 
-/// Whether this content downloads on its own once drawn, as the bubbles decide
-/// with `auto_download_allowed`: stickers always load, other media and
-/// documents follow the setting, and nothing over the size limit starts.
-fn download_starts_by_itself(content: &Content, auto_download: bool) -> bool {
+/// Maps message `content` to the attachment category evaluated by [`crate::gb::DownloadRules`].
+fn download_kind(content: &Content) -> Option<crate::gb::DownloadMediaKind> {
+    use crate::gb::DownloadMediaKind;
     match content {
-        Content::Sticker { media, .. } => auto_download_allowed(media, true, auto_download),
-        other => other
-            .media()
-            .is_some_and(|media| auto_download_allowed(media, false, auto_download)),
+        Content::Image { .. } => Some(DownloadMediaKind::Photo),
+        Content::Sticker { .. } => Some(DownloadMediaKind::Sticker),
+        Content::Video { .. } => Some(DownloadMediaKind::Video),
+        Content::Audio { .. } => Some(DownloadMediaKind::Audio),
+        Content::Document { .. } => Some(DownloadMediaKind::Document),
+        _ => None,
     }
 }
 
-/// Stickers always download when visible, while other media follows the setting.
-/// Every automatic download still respects the shared size limit.
-fn auto_download_allowed(media: &Media, sticker: bool, auto_download: bool) -> bool {
-    media.is_within_download_limit() && (sticker || auto_download)
+/// Whether this content downloads on its own once drawn, as the bubbles decide
+/// with `auto_download_allowed` under the active download rules.
+fn download_starts_by_itself(
+    content: &Content,
+    rules: &crate::gb::DownloadRules,
+    auto_download: bool,
+    chat: &str,
+) -> bool {
+    let Some(kind) = download_kind(content) else {
+        return false;
+    };
+    content
+        .media()
+        .is_some_and(|media| auto_download_allowed(rules, auto_download, chat, kind, media.size))
+}
+
+/// Evaluates whether an attachment of `kind` and `size` in `chat` may
+/// auto-download under `rules` and the account's master `auto_download` toggle.
+fn auto_download_allowed(
+    rules: &crate::gb::DownloadRules,
+    auto_download: bool,
+    chat: &str,
+    kind: crate::gb::DownloadMediaKind,
+    size: u64,
+) -> bool {
+    rules.allows_auto(auto_download, chat, kind, size)
 }
 
 /// Draws a video. GIFs play in place; other videos play in the bubble once
@@ -11240,8 +11596,13 @@ fn video(
     let auto = ui.is_rect_visible(rect)
         && media.path.is_none()
         && matches!(media.state, MediaState::Idle)
-        && view.auto_download
-        && media.is_within_download_limit();
+        && auto_download_allowed(
+            view.download_rules,
+            view.auto_download,
+            &view.chat.id,
+            crate::gb::DownloadMediaKind::Video,
+            media.size,
+        );
     if auto {
         actions.push(Action::Download {
             manual: false,
@@ -11634,8 +11995,13 @@ fn video_note(
     let auto = ui.is_rect_visible(rect)
         && media.path.is_none()
         && matches!(media.state, MediaState::Idle)
-        && view.auto_download
-        && media.is_within_download_limit();
+        && auto_download_allowed(
+            view.download_rules,
+            view.auto_download,
+            &view.chat.id,
+            crate::gb::DownloadMediaKind::Video,
+            media.size,
+        );
     if auto {
         actions.push(Action::Download {
             manual: false,
@@ -11742,10 +12108,17 @@ fn attachment(
             );
         })
         .response;
+    let kind = download_kind(&message.content).unwrap_or(crate::gb::DownloadMediaKind::Document);
     let auto = ui.is_rect_visible(response.rect)
         && media.path.is_none()
         && matches!(media.state, MediaState::Idle)
-        && auto_download_allowed(media, false, view.auto_download);
+        && auto_download_allowed(
+            view.download_rules,
+            view.auto_download,
+            &view.chat.id,
+            kind,
+            media.size,
+        );
     if auto {
         actions.push(Action::Download {
             manual: false,
@@ -11872,9 +12245,7 @@ fn view_once_masked_card(
         (None, MediaState::Failed(_)) => {
             crate::i18n::gettext(view.locale, "Download failed · Click to retry").into_owned()
         }
-        _ if detail.is_empty() => {
-            crate::i18n::gettext(view.locale, "Click to reveal").into_owned()
-        }
+        _ if detail.is_empty() => crate::i18n::gettext(view.locale, "Click to reveal").into_owned(),
         _ => format!(
             "{} · {detail}",
             crate::i18n::gettext(view.locale, "Click to reveal")
@@ -11935,6 +12306,119 @@ fn view_once_masked_card(
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     if click.clicked() {
         actions.push(Action::GbRevealViewOnce {
+            chat: view.chat.id.clone(),
+            message: message.id.clone(),
+        });
+    }
+}
+
+/// Whether per-chat media visibility is currently hiding `message` in `view.chat`.
+fn is_chat_media_hidden(view: &View<'_>, message: &Message) -> bool {
+    view.gb_hide_media
+        && !view
+            .gb_revealed_media
+            .contains(&(view.chat.id.clone(), message.id.clone()))
+}
+
+/// Tiny eye-off re-hide bar rendered above a revealed media bubble when per-chat
+/// media hiding is active.
+fn hidden_media_rehide_bar(
+    ui: &mut egui::Ui,
+    view: &View<'_>,
+    message: &Message,
+    actions: &mut Vec<Action>,
+) {
+    let palette = view.palette;
+    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+        if theme::icon_button(
+            ui,
+            Icon::EyeOff,
+            14.0,
+            palette.secondary,
+            palette.text,
+            &crate::i18n::gettext(view.locale, "Hide media"),
+        )
+        .clicked()
+        {
+            actions.push(Action::GbHideMedia {
+                chat: view.chat.id.clone(),
+                message: message.id.clone(),
+            });
+        }
+    });
+    ui.add_space(2.0);
+}
+
+/// Click-to-reveal frosted card rendered for photos and videos when per-chat
+/// media hiding is enabled (module 41).
+#[allow(clippy::too_many_arguments)]
+fn hidden_media_masked_card(
+    ui: &mut egui::Ui,
+    view: &View<'_>,
+    message: &Message,
+    media: &Media,
+    title: &str,
+    detail: &str,
+    width: f32,
+    actions: &mut Vec<Action>,
+) {
+    let palette = view.palette;
+    let subtitle = if detail.is_empty() {
+        crate::i18n::gettext(view.locale, "Click to reveal").into_owned()
+    } else {
+        format!(
+            "{} · {detail}",
+            crate::i18n::gettext(view.locale, "Click to reveal")
+        )
+    };
+    let response = Frame::new()
+        .fill(palette.window.gamma_multiply(0.35))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            let card = (width - 20.0).max(0.0);
+            ui.set_width(card);
+            ui.allocate_ui_with_layout(
+                vec2(card, 52.0),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    let (disc, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+                    ui.painter().circle_filled(
+                        disc.center(),
+                        18.0,
+                        palette.accent.gamma_multiply(0.22),
+                    );
+                    if matches!(media.state, MediaState::Downloading) {
+                        theme::paint_progress(
+                            ui,
+                            disc,
+                            18.0,
+                            download_fraction(view, message),
+                            palette.accent,
+                        );
+                    } else {
+                        theme::paint_icon(ui, Icon::EyeOff, disc, 18.0, palette.accent);
+                    }
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.set_width((card - 70.0).max(0.0));
+                        widgets::rich_text(ui, title, theme::medium(13.5), palette.text);
+                        theme::text(ui, &subtitle, theme::regular(11.5), palette.secondary);
+                    });
+                    theme::icon(ui, Icon::Eye, 18.0, palette.accent);
+                },
+            );
+        })
+        .response;
+    let click = ui
+        .interact(
+            response.rect,
+            ui.id().with(("hidden-media-reveal", &message.id)),
+            Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if click.clicked() {
+        actions.push(Action::GbRevealHiddenMedia {
             chat: view.chat.id.clone(),
             message: message.id.clone(),
         });
@@ -12240,8 +12724,13 @@ fn voice_player(
     );
     let auto = media.path.is_none()
         && matches!(media.state, MediaState::Idle)
-        && view.auto_download
-        && media.is_within_download_limit();
+        && auto_download_allowed(
+            view.download_rules,
+            view.auto_download,
+            &view.chat.id,
+            crate::gb::DownloadMediaKind::Audio,
+            media.size,
+        );
     if auto {
         actions.push(Action::Download {
             manual: false,
@@ -12317,9 +12806,21 @@ fn recording_strip(app: &mut App, ui: &mut egui::Ui) {
                 theme::tabular(fastframe_fonts::Weight::Medium, 14.0),
                 palette.text,
             );
-            // Recent audio levels, newest on the right against send.
+            // Recent audio levels, newest on the right against the voice-effect pill and send.
             let spacing = ui.spacing().item_spacing.x;
-            let wave_width = (ui.available_width() - button - spacing).max(0.0);
+            let effect = app.settings.gb.voice_changer;
+            let effect_label = crate::i18n::gettext(app.locale, effect.label());
+            let pill_galley = ui.painter().layout_no_wrap(
+                effect_label.as_ref().to_owned(),
+                theme::medium(12.0),
+                if effect == crate::voice::VoiceEffect::None {
+                    palette.secondary
+                } else {
+                    palette.accent
+                },
+            );
+            let pill_width = (pill_galley.size().x + 30.0).clamp(64.0, 130.0);
+            let wave_width = (ui.available_width() - button - pill_width - spacing * 2.0).max(0.0);
             let (rect, _) = ui.allocate_exact_size(vec2(wave_width, 28.0), Sense::hover());
             ui.ctx()
                 .data_mut(|data| data.insert_temp(recording_wave_id(), rect));
@@ -12335,6 +12836,81 @@ fn recording_strip(app: &mut App, ui: &mut egui::Ui) {
                     palette.accent,
                 );
             }
+            let (pill_rect, pill_resp) =
+                ui.allocate_exact_size(vec2(pill_width, 26.0), Sense::click());
+            let active_effect = effect != crate::voice::VoiceEffect::None;
+            let pill_fill = if active_effect {
+                palette.accent.gamma_multiply(0.18)
+            } else if pill_resp.hovered() {
+                palette.surface_hover
+            } else {
+                palette.surface
+            };
+            let pill_fg = if active_effect {
+                palette.accent
+            } else if pill_resp.hovered() {
+                palette.text
+            } else {
+                palette.secondary
+            };
+            ui.painter()
+                .rect_filled(pill_rect, pill_rect.height() / 2.0, pill_fill);
+            ui.painter().rect_stroke(
+                pill_rect,
+                pill_rect.height() / 2.0,
+                Stroke::new(
+                    1.0,
+                    if active_effect {
+                        palette.accent.gamma_multiply(0.5)
+                    } else {
+                        palette.outline
+                    },
+                ),
+                egui::StrokeKind::Inside,
+            );
+            let icon_rect = Rect::from_center_size(
+                pos2(pill_rect.left() + 13.0, pill_rect.center().y),
+                Vec2::splat(13.0),
+            );
+            theme::paint_icon(ui, Icon::Mic, icon_rect, 13.0, pill_fg);
+            ui.painter().galley(
+                pos2(
+                    icon_rect.right() + 4.0,
+                    pill_rect.center().y - pill_galley.size().y / 2.0,
+                ),
+                pill_galley,
+                pill_fg,
+            );
+            let pill_tip = crate::i18n::gettext(
+                app.locale,
+                "Voice effect: {effect} (click to cycle, right-click to choose)",
+            )
+            .replace("{effect}", effect_label.as_ref());
+            let pill_resp = pill_resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(pill_tip);
+            if pill_resp.clicked() {
+                let all = crate::voice::VoiceEffect::all();
+                let pos = all.iter().position(|&e| e == effect).unwrap_or(0);
+                let next = all[(pos + 1) % all.len()];
+                app.actions.push(Action::GbSetVoiceEffect(next));
+            }
+            egui::Popup::context_menu(&pill_resp)
+                .frame(widgets::menu_frame(&palette))
+                .show(|ui| {
+                    for &preset in crate::voice::VoiceEffect::all() {
+                        let label = crate::i18n::gettext(app.locale, preset.label());
+                        if widgets::menu_item(
+                            ui,
+                            &palette,
+                            (preset == effect).then_some(Icon::Check),
+                            label.as_ref(),
+                        ) {
+                            app.actions.push(Action::GbSetVoiceEffect(preset));
+                            ui.close();
+                        }
+                    }
+                });
             if theme::circle_button(
                 ui,
                 Icon::Send,
@@ -13564,6 +14140,9 @@ mod tests {
             gb_revoked_preserved: None,
             gb_revealed_view_once: None,
             gb_translations: None,
+            gb_hide_media: false,
+            gb_revealed_media: &app.gb.revealed_hidden_media,
+            download_rules: &app.settings.gb.download_rules,
         };
         check(&view);
     }
@@ -13687,12 +14266,51 @@ mod tests {
     }
 
     #[test]
-    fn visible_stickers_download_automatically_with_the_attachment_setting_off() {
-        let mut sticker = media(Some(180), Some(180));
-        assert!(auto_download_allowed(&sticker, true, false));
-        assert!(!auto_download_allowed(&sticker, false, false));
-        sticker.size = crate::model::ATTACHMENT_DOWNLOAD_LIMIT + 1;
-        assert!(!auto_download_allowed(&sticker, true, false));
+    fn download_rules_gate_stickers_and_size_limits() {
+        use crate::gb::{ChatDownloadPolicy, DownloadMediaKind, DownloadRules};
+        let chat = "1@s.whatsapp.net";
+        let mut rules = DownloadRules::default();
+        let small = 1024;
+        assert!(auto_download_allowed(
+            &rules,
+            true,
+            chat,
+            DownloadMediaKind::Sticker,
+            small
+        ));
+        assert!(!auto_download_allowed(
+            &rules,
+            false,
+            chat,
+            DownloadMediaKind::Sticker,
+            small
+        ));
+        rules.auto_stickers = false;
+        assert!(!auto_download_allowed(
+            &rules,
+            true,
+            chat,
+            DownloadMediaKind::Sticker,
+            small
+        ));
+        rules.auto_stickers = true;
+        assert!(!auto_download_allowed(
+            &rules,
+            true,
+            chat,
+            DownloadMediaKind::Sticker,
+            rules.max_auto_bytes() + 1
+        ));
+        rules
+            .chat_overrides
+            .insert(chat.to_owned(), ChatDownloadPolicy::ManualOnly);
+        assert!(!auto_download_allowed(
+            &rules,
+            true,
+            chat,
+            DownloadMediaKind::Photo,
+            small
+        ));
     }
 
     /// A document reads as not downloaded only when its card will not fetch
@@ -13709,15 +14327,16 @@ mod tests {
             caption: None,
             pages: None,
         };
+        let rules = crate::gb::DownloadRules::default();
         let state = |content: &Content, auto_download: bool| {
             crate::a11y::attachment_state(
                 crate::i18n::Locale::English,
                 content,
-                download_starts_by_itself(content, auto_download),
+                download_starts_by_itself(content, &rules, auto_download, "1@s.whatsapp.net"),
             )
         };
         let within = document(482_113);
-        let over = document(crate::model::ATTACHMENT_DOWNLOAD_LIMIT + 1);
+        let over = document(rules.max_auto_bytes() + 1);
         assert_eq!(state(&within, true), None);
         assert_eq!(state(&within, false).as_deref(), Some("not downloaded"));
         assert_eq!(state(&over, true).as_deref(), Some("not downloaded"));
@@ -14251,14 +14870,19 @@ mod reaction_tests {
         {
             assert!(measured.contains(label), "menu width leaves out {label}");
         }
-        // The fixtures reach every entry a list row's menu can show. A private
-        // reply starts from the group on screen, so only the chat offers it.
+        // The fixtures reach every entry a list row's menu can show, except a
+        // private reply (which starts from the group on screen) and forwarding
+        // an audio file as a recorded voice note (audio rows render a playback
+        // speed row whose accessibility labels are not menu items).
         let undrawn: Vec<&str> = measured
             .iter()
             .map(String::as_str)
             .filter(|label| !labels.iter().any(|drawn| drawn == label))
             .collect();
-        assert_eq!(undrawn, ["Reply privately"]);
+        assert_eq!(
+            undrawn,
+            ["Reply privately", "Forward as recorded voice note…"]
+        );
         // Hover texts are not in the accessibility tree (React with any
         // emoji is, as its button's name).
         labels.extend(["React with any emoji".into(), "Remove your reaction".into()]);

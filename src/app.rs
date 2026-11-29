@@ -996,6 +996,13 @@ pub struct App {
     /// Runtime state for GBWhatsApp-inspired extensions (statuses, translations,
     /// reminders, confirmations, drafts, and per-chat wallpaper textures).
     pub gb: crate::gb::GbRuntimeState,
+    /// Extra group member JIDs staged by quick-mention actions (`@todos` / `@admins`)
+    /// and merged into the outgoing message's mentions list on send.
+    pub extra_mentions: Vec<String>,
+    /// Bounded thumbnail generator channel for staged `Pending::File` pictures
+    /// so batch-attaching up to 90 photos never decodes full bitmaps on the UI thread.
+    file_preview_req: Option<std::sync::mpsc::Sender<(AttachmentId, PathBuf)>>,
+    file_preview_res: Option<std::sync::mpsc::Receiver<(AttachmentId, egui::ColorImage)>>,
 }
 
 /// A message that flashes after a jump to it, as WhatsApp does.
@@ -1110,26 +1117,56 @@ impl App {
     /// Give a new attachment its identity and queue any expensive preview work.
     fn prepare_staged(&mut self, item: Pending) -> Staged {
         let id = self.next_attachment_id();
-        if let Pending::Picture {
-            width,
-            height,
-            rgba,
-            texture: None,
-        } = &item
-            && (*width > crate::backend::picture_edit::PREVIEW_SIDE
-                || *height > crate::backend::picture_edit::PREVIEW_SIDE)
-        {
-            self.backend.send(Command::PreparePicturePreview {
-                target: id,
-                width: *width,
-                height: *height,
-                rgba: std::sync::Arc::clone(rgba),
-            });
+        match &item {
+            Pending::Picture {
+                width,
+                height,
+                rgba,
+                texture: None,
+            } if *width > crate::backend::picture_edit::PREVIEW_SIDE
+                || *height > crate::backend::picture_edit::PREVIEW_SIDE =>
+            {
+                self.backend.send(Command::PreparePicturePreview {
+                    target: id,
+                    width: *width,
+                    height: *height,
+                    rgba: std::sync::Arc::clone(rgba),
+                });
+            }
+            Pending::File(path) if !cfg!(test) && Pending::is_picture_file(path) => {
+                self.queue_file_preview(id, path.clone());
+            }
+            _ => {}
         }
         Staged {
             id,
             item,
             preview: None,
+        }
+    }
+
+    fn queue_file_preview(&mut self, target: AttachmentId, path: PathBuf) {
+        if self.file_preview_req.is_none() {
+            let (req_tx, req_rx) = std::sync::mpsc::channel::<(AttachmentId, PathBuf)>();
+            let (res_tx, res_rx) = std::sync::mpsc::channel::<(AttachmentId, egui::ColorImage)>();
+            let waker = self.waker.clone();
+            let _ = std::thread::Builder::new()
+                .name("staged-file-preview".into())
+                .spawn(move || {
+                    while let Ok((id, file_path)) = req_rx.recv() {
+                        if let Some(image) = decode_bounded_file_preview(&file_path) {
+                            if res_tx.send((id, image)).is_err() {
+                                break;
+                            }
+                            waker.wake();
+                        }
+                    }
+                });
+            self.file_preview_req = Some(req_tx);
+            self.file_preview_res = Some(res_rx);
+        }
+        if let Some(tx) = &self.file_preview_req {
+            let _ = tx.send((target, path));
         }
     }
 
@@ -1568,8 +1605,11 @@ impl App {
                 _ => Palette::dark(),
             });
         let locale = crate::i18n::resolve(settings.interface_language);
-        // With a password set, ZapFast starts locked.
-        let app_lock = crate::app_lock::AppLock::new(settings.app_lock_hash.is_some());
+        // With a password, PIN, or pattern set, ZapFast starts locked.
+        let app_lock = crate::app_lock::AppLock::new_with_method(
+            settings.app_lock_hash.is_some(),
+            settings.app_lock_method,
+        );
         let tray_lockable = settings.app_lock_hash.is_some();
         let mut app = Self {
             dirs,
@@ -1832,8 +1872,16 @@ impl App {
                 draft_ar_end_hour: 24,
                 ..Default::default()
             },
+            extra_mentions: Vec::new(),
+            file_preview_req: None,
+            file_preview_res: None,
         };
         app.gb.load_statuses(&app.dirs.state.join("statuses.json"));
+        crate::emoji::set_style(
+            app.settings.gb.emoji_style,
+            app.settings.gb.emoji_custom_dir.clone(),
+            Some(app.dirs.cache.clone()),
+        );
         app.sync_gb_to_workers();
         // A hand-edited speed snaps to a supported one, so a speed control
         // always shows the speed that plays.
@@ -2260,12 +2308,13 @@ impl App {
                     .then(|| self.wallpaper_image.ready())
                     .flatten()
             });
-        let doodle_tint = (color == egui::Color32::BLACK && self.palette.amoled_edges()).then(|| {
-            // Keep pure AMOLED black pitch-dark instead of washing it with grey
-            // doodles: draw only a whisper-faint tint of the theme's accent.
-            let [r, g, b, _] = self.palette.accent.to_srgba_unmultiplied();
-            egui::Color32::from_rgba_unmultiplied(r, g, b, 18)
-        });
+        let doodle_tint =
+            (color == egui::Color32::BLACK && self.palette.amoled_edges()).then(|| {
+                // Keep pure AMOLED black pitch-dark instead of washing it with grey
+                // doodles: draw only a whisper-faint tint of the theme's accent.
+                let [r, g, b, _] = self.palette.accent.to_srgba_unmultiplied();
+                egui::Color32::from_rgba_unmultiplied(r, g, b, 18)
+            });
         crate::wallpaper::Look {
             color,
             // Messages draws its conversations on a plain background.
@@ -2548,14 +2597,23 @@ impl App {
                 continue;
             }
             self.switch_account(&target.account);
-            match target.message {
-                Some(message) => self.actions.push(Action::OpenMessage {
-                    chat: target.chat,
-                    message,
-                }),
+            match target.kind {
+                crate::notify::NotificationTargetKind::Message => match target.message {
+                    Some(message) => self.actions.push(Action::OpenMessage {
+                        chat: target.chat,
+                        message,
+                    }),
+                    None => self.actions.push(Action::OpenChat(target.chat)),
+                },
                 // A call's notification brings the window up, where the call
                 // is waiting.
-                None => self.actions.push(Action::ReturnToCall),
+                crate::notify::NotificationTargetKind::Call => {
+                    self.actions.push(Action::ReturnToCall);
+                }
+                crate::notify::NotificationTargetKind::Status(status_id) => {
+                    self.gb.status_selected = Some(status_id);
+                    self.dialog = Some(Dialog::GbStatuses);
+                }
             }
             self.actions.push(Action::ShowWindow);
         }
@@ -2574,7 +2632,10 @@ impl App {
 
     /// Sends a desktop notification for an unseen incoming message.
     fn maybe_notify(&mut self, chat_id: &str, message: &Message) {
-        if !self.account().settings.notifications || self.power.conditions().display_off {
+        if self.settings.gb.dnd_mode
+            || !self.account().settings.notifications
+            || self.power.conditions().display_off
+        {
             return;
         }
         let Some(chat) = self.chat(chat_id) else {
@@ -2622,33 +2683,49 @@ impl App {
         let account = self
             .has_several_accounts()
             .then(|| self.account().display_label(self.locale));
-        let (title, body) = crate::notify::lines(
+        let privacy = crate::notify::NotificationPrivacy {
+            hide_sender: self.settings.gb.notify_hide_sender,
+            hide_preview: self.settings.gb.notify_hide_preview,
+            hide_caller: self.settings.gb.notify_hide_caller,
+        };
+        let (title, body) = crate::notify::protected_lines(
+            self.locale,
             &name,
             is_group,
             &sender,
             &self.message_text(message),
             account.as_deref(),
+            privacy.hide_sender,
+            privacy.hide_preview,
         );
         // Prefer the chat picture, then the sender picture. Cached files work
         // before the chat list loads; new requests help later notifications.
         let sender = message.sender.clone();
-        let picture = self
-            .avatar(chat_id)
-            .or_else(|| self.cached_avatar(chat_id))
-            .or_else(|| self.avatar(&sender))
-            .or_else(|| self.cached_avatar(&sender));
+        let picture = if privacy.hide_sender {
+            None
+        } else {
+            self.avatar(chat_id)
+                .or_else(|| self.cached_avatar(chat_id))
+                .or_else(|| self.avatar(&sender))
+                .or_else(|| self.cached_avatar(&sender))
+        };
+        let effective_chat_sound = if privacy.hide_sender {
+            None
+        } else {
+            chat_sound
+        };
         let waker = self.waker.clone();
-        let sound = notification_sound(&self.settings, chat_sound, is_group, for_us);
+        let sound = notification_sound(&self.settings, effective_chat_sound, is_group, for_us);
         self.notifications.show(
             title,
             body,
             picture,
             sound,
-            crate::notify::NotificationTarget {
-                account: self.account().id.clone(),
-                chat: chat_id.to_owned(),
-                message: Some(message.id.clone()),
-            },
+            crate::notify::NotificationTarget::message(
+                self.account().id.clone(),
+                chat_id,
+                &message.id,
+            ),
             std::sync::Arc::clone(&self.notification_opens),
             move || waker.wake(),
             limited,
@@ -2679,11 +2756,7 @@ impl App {
             body,
             None,
             sound,
-            crate::notify::NotificationTarget {
-                account: self.account().id.clone(),
-                chat: chat_id.to_owned(),
-                message: Some(message.to_owned()),
-            },
+            crate::notify::NotificationTarget::message(self.account().id.clone(), chat_id, message),
             std::sync::Arc::clone(&self.notification_opens),
             move || waker.wake(),
             limited,
@@ -2832,7 +2905,10 @@ impl App {
     pub fn is_linked(&self) -> bool {
         matches!(
             self.link,
-            LinkStatus::Connected | LinkStatus::Connecting | LinkStatus::Disconnected { .. }
+            LinkStatus::Connected
+                | LinkStatus::Connecting
+                | LinkStatus::Disconnected { .. }
+                | LinkStatus::PausedDnd
         ) || (!self.chats.is_empty() && !matches!(self.link, LinkStatus::LoggedOut))
     }
 
@@ -4344,25 +4420,56 @@ impl App {
                 let was_online = self.gb.known_online.contains(&id);
                 if online {
                     self.gb.known_online.insert(id.clone());
-                    if !was_online && self.settings.gb.is_watching_online(&id) {
+                    if !was_online
+                        && !self.settings.gb.dnd_mode
+                        && self.settings.gb.is_watching_online(&id)
+                    {
                         let name = self.display_name(&id);
-                        self.toast(format!("{name} ficou online"));
-                        let waker = self.waker.clone();
-                        let picture = self.avatar(&id).or_else(|| self.cached_avatar(&id));
-                        self.notifications.show(
-                            format!("{name} ficou online"),
-                            "Contato monitorado está online no WhatsApp".into(),
-                            picture,
-                            self.settings.message_sound.clone(),
-                            crate::notify::NotificationTarget {
-                                account: self.account().id.clone(),
-                                chat: id.clone(),
-                                message: None,
-                            },
-                            std::sync::Arc::clone(&self.notification_opens),
-                            move || waker.wake(),
-                            false,
-                        );
+                        if !self.app_lock.is_locked() {
+                            self.toast(format!("{name} ficou online"));
+                        }
+                        if self.account().settings.notifications
+                            && !self.power.conditions().display_off
+                        {
+                            let hide_sender = self.settings.gb.notify_hide_sender
+                                || self.app_lock.is_locked()
+                                || !self.settings.notification_content;
+                            let hide_preview = self.settings.gb.notify_hide_preview
+                                || self.app_lock.is_locked()
+                                || !self.settings.notification_content;
+                            let title = if hide_sender {
+                                "ZapFast Plus".to_owned()
+                            } else {
+                                format!("{name} ficou online")
+                            };
+                            let body = if hide_preview {
+                                crate::i18n::pgettext(self.locale, "notification", "New message")
+                                    .into_owned()
+                            } else {
+                                "Contato monitorado está online no WhatsApp".into()
+                            };
+                            let picture = if hide_sender {
+                                None
+                            } else {
+                                self.avatar(&id).or_else(|| self.cached_avatar(&id))
+                            };
+                            let waker = self.waker.clone();
+                            self.notifications.show(
+                                title,
+                                body,
+                                picture,
+                                self.settings.message_sound.clone(),
+                                crate::notify::NotificationTarget {
+                                    account: self.account().id.clone(),
+                                    chat: id.clone(),
+                                    message: None,
+                                    kind: crate::notify::NotificationTargetKind::Message,
+                                },
+                                std::sync::Arc::clone(&self.notification_opens),
+                                move || waker.wake(),
+                                false,
+                            );
+                        }
                     }
                 } else {
                     self.gb.known_online.remove(&id);
@@ -4621,8 +4728,7 @@ impl App {
                     .sticker_audio_wanted
                     .as_ref()
                     .is_some_and(|(c, m)| *c == chat && *m == message);
-                let open =
-                    !self.events_hidden && self.open_chat.as_deref() == Some(chat.as_str());
+                let open = !self.events_hidden && self.open_chat.as_deref() == Some(chat.as_str());
                 if let Some(audio) = self.sticker_audio_mut(&chat, &message) {
                     match result {
                         Ok(path) => {
@@ -5148,11 +5254,14 @@ impl App {
                     published_at: None,
                 };
                 let changed = self.update.as_ref() != Some(&notice);
-                let dismissed = self.update_dismissed_version.as_deref()
-                    == Some(notice.version.as_str());
+                let dismissed =
+                    self.update_dismissed_version.as_deref() == Some(notice.version.as_str());
                 self.update = Some(notice.clone());
                 if changed {
-                    self.toast(format!("Nova versão do ZapFast Plus ({}) disponível", notice.version));
+                    self.toast(format!(
+                        "Nova versão do ZapFast Plus ({}) disponível",
+                        notice.version
+                    ));
                 }
                 if !dismissed && !self.show_update {
                     self.show_update = true;
@@ -5171,20 +5280,18 @@ impl App {
                 self.update_download =
                     crate::updates::DownloadState::Downloading { received, total };
             }
-            Event::UpdateDownloaded(result) => {
-                match result {
-                    Ok(prepared) => {
-                        self.update_download = crate::updates::DownloadState::Ready(prepared);
-                        if self.update_auto_install {
-                            self.actions.push(Action::InstallUpdate);
-                        }
-                    }
-                    Err(error) => {
-                        self.update_auto_install = false;
-                        self.update_download = crate::updates::DownloadState::Failed(error);
+            Event::UpdateDownloaded(result) => match result {
+                Ok(prepared) => {
+                    self.update_download = crate::updates::DownloadState::Ready(prepared);
+                    if self.update_auto_install {
+                        self.actions.push(Action::InstallUpdate);
                     }
                 }
-            }
+                Err(error) => {
+                    self.update_auto_install = false;
+                    self.update_download = crate::updates::DownloadState::Failed(error);
+                }
+            },
             Event::DistroUpdateDownloaded(result) => match result {
                 Ok(prepared) => {
                     self.update_distro_prepared = Some(prepared);
@@ -5229,13 +5336,282 @@ impl App {
                 self.gb.revoked_preserved.insert((chat, id));
             }
             Event::StatusUpdate(entry) => {
-                self.gb.upsert_status(entry);
+                let is_new = self.gb.upsert_status(entry.clone());
                 self.save_gb_statuses();
+                let now = crate::util::now();
+                let recent = now.saturating_sub(entry.timestamp) <= 300;
+                let from_us = self.our_ids().contains(&entry.sender.as_str());
+                if is_new
+                    && recent
+                    && !from_us
+                    && !self.settings.gb.dnd_mode
+                    && self.settings.gb.should_notify_status(&entry.sender)
+                    && self.account().settings.notifications
+                    && !self.power.conditions().display_off
+                {
+                    let sender_name =
+                        self.display_name_or(&entry.sender, entry.sender_name.as_deref());
+                    let summary = entry
+                        .text
+                        .as_deref()
+                        .filter(|text| !text.trim().is_empty())
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| {
+                            crate::i18n::gettext(self.locale, "Posted a new status").into_owned()
+                        });
+                    if !self.app_lock.is_locked() {
+                        self.toast(format!("{sender_name}: {summary}"));
+                    }
+                    let hide_sender = self.settings.gb.notify_hide_sender
+                        || self.app_lock.is_locked()
+                        || !self.settings.notification_content;
+                    let hide_preview = self.settings.gb.notify_hide_preview
+                        || self.app_lock.is_locked()
+                        || !self.settings.notification_content;
+                    let account_label = self
+                        .has_several_accounts()
+                        .then(|| self.account().display_label(self.locale));
+                    let (title, body) = crate::notify::protected_lines(
+                        self.locale,
+                        &sender_name,
+                        false,
+                        &sender_name,
+                        &summary,
+                        account_label.as_deref(),
+                        hide_sender,
+                        hide_preview,
+                    );
+                    let picture = if hide_sender {
+                        None
+                    } else {
+                        self.avatar(&entry.sender)
+                            .or_else(|| self.cached_avatar(&entry.sender))
+                    };
+                    let waker = self.waker.clone();
+                    self.notifications.show(
+                        title,
+                        body,
+                        picture,
+                        self.settings.message_sound.clone(),
+                        crate::notify::NotificationTarget::status(
+                            self.account().id.clone(),
+                            entry.sender.clone(),
+                            entry.id.clone(),
+                        ),
+                        std::sync::Arc::clone(&self.notification_opens),
+                        move || waker.wake(),
+                        false,
+                    );
+                }
             }
             Event::StatusRevoked { id } => {
                 let anti = self.settings.gb.anti_delete_status;
                 if self.gb.handle_status_revoke(&id, anti) {
                     self.save_gb_statuses();
+                }
+            }
+            Event::VoiceEffectPreviewReady { effect, result } => {
+                self.gb.voice_preview_busy = false;
+                self.gb.voice_preview_effect = effect;
+                match result {
+                    Ok(samples) => {
+                        self.gb.voice_preview_samples = Some(samples.clone());
+                        if !cfg!(test) {
+                            let preview_path = self.dirs.cache.join("gb-voice-preview.wav");
+                            if let Err(err) =
+                                write_mono_pcm16_wav(&preview_path, crate::voice::RATE, &samples)
+                            {
+                                self.toast_error(format!("Could not prepare voice preview: {err}"));
+                            } else {
+                                self.video.stop();
+                                self.voice_chat = None;
+                                self.voice_clip_chat = None;
+                                self.player.stop();
+                                self.player.set_speed(1.0);
+                                if let Err(err) =
+                                    self.player.toggle("__gb_voice_preview__", &preview_path)
+                                {
+                                    self.toast_error(err);
+                                }
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        self.toast_error(format!("Voice preview failed: {err}"));
+                    }
+                }
+            }
+            Event::StatusPublishProgress { part, total } => {
+                self.gb.status_publish_progress = Some((part, total));
+            }
+            Event::StatusPublished(result) => {
+                self.gb.status_publish_busy = false;
+                self.gb.status_publish_progress = None;
+                match result {
+                    Ok(parts) => {
+                        self.gb.status_publish_text.clear();
+                        self.gb.status_publish_caption.clear();
+                        self.toast(format!("Status published ({parts} part(s))"));
+                    }
+                    Err(err) => self.toast_error(format!("Status publish failed: {err}")),
+                }
+            }
+            Event::SelectiveCleanupPreview(result) => {
+                self.gb.cleanup_busy = false;
+                match result {
+                    Ok(preview) => {
+                        self.gb.cleanup_preview = Some(preview);
+                    }
+                    Err(err) => {
+                        self.gb.cleanup_status = Some(err.clone());
+                        self.toast_error(err);
+                    }
+                }
+            }
+            Event::SelectiveCleanupDone(result) => {
+                self.gb.cleanup_busy = false;
+                self.gb.cleanup_preview = None;
+                match result {
+                    Ok(done) => {
+                        self.conversations.clear();
+                        if let Some(open) = self.open_chat.clone() {
+                            self.ensure_loaded(&open);
+                        }
+                        let msg = format!(
+                            "Deleted {} message(s) and {} media file(s)",
+                            done.deleted_messages, done.deleted_media_files
+                        );
+                        self.gb.cleanup_status = Some(msg.clone());
+                        self.toast(msg);
+                    }
+                    Err(err) => {
+                        self.gb.cleanup_status = Some(err.clone());
+                        self.toast_error(err);
+                    }
+                }
+            }
+            Event::BackupDone(result) => {
+                self.gb.backup_busy = false;
+                match result {
+                    Ok(done) => {
+                        let msg = format!(
+                            "Backup saved ({} chats, {} messages)",
+                            done.chat_count, done.message_count
+                        );
+                        self.gb.backup_status = Some(msg.clone());
+                        self.toast(msg);
+                    }
+                    Err(err) => {
+                        self.gb.backup_status = Some(err.clone());
+                        self.toast_error(err);
+                    }
+                }
+            }
+            Event::RestoreDone(result) => {
+                self.gb.backup_busy = false;
+                match result {
+                    Ok(done) => {
+                        self.conversations.clear();
+                        if let Some(open) = self.open_chat.clone() {
+                            self.ensure_loaded(&open);
+                        }
+                        let msg = format!(
+                            "Backup restored ({} chats, {} messages)",
+                            done.chat_count, done.message_count
+                        );
+                        self.gb.backup_status = Some(msg.clone());
+                        self.toast(msg);
+                    }
+                    Err(err) => {
+                        self.gb.backup_status = Some(err.clone());
+                        self.toast_error(err);
+                    }
+                }
+            }
+            Event::TransferExportDone(result) => {
+                self.gb.transfer_busy = false;
+                match result {
+                    Ok(done) => {
+                        let msg = format!(
+                            "History exported ({} chats, {} messages)",
+                            done.chat_count, done.message_count
+                        );
+                        self.gb.transfer_status = Some(msg.clone());
+                        self.toast(msg);
+                    }
+                    Err(err) => {
+                        self.gb.transfer_status = Some(err.clone());
+                        self.toast_error(err);
+                    }
+                }
+            }
+            Event::TransferImportDone(result) => {
+                self.gb.transfer_busy = false;
+                match result {
+                    Ok(done) => {
+                        self.conversations.clear();
+                        if let Some(open) = self.open_chat.clone() {
+                            self.ensure_loaded(&open);
+                        }
+                        let msg = format!(
+                            "History imported ({} chats merged, {} messages)",
+                            done.chats_merged, done.messages_imported
+                        );
+                        self.gb.transfer_status = Some(msg.clone());
+                        self.toast(msg);
+                    }
+                    Err(err) => {
+                        self.gb.transfer_status = Some(err.clone());
+                        self.toast_error(err);
+                    }
+                }
+            }
+            Event::DownloadsSnapshot(items) => {
+                self.gb.active_downloads = items;
+            }
+            Event::GroupJoinRequests { chat, result } => {
+                self.gb.group_requests_loading.remove(&chat);
+                match result {
+                    Ok(list) => {
+                        self.gb.group_join_requests.insert(chat, list);
+                    }
+                    Err(err) => self.toast_error(err),
+                }
+            }
+            Event::GroupJoinRequestHandled {
+                chat,
+                participant,
+                approve,
+                result,
+            } => match result {
+                Ok(()) => {
+                    if let Some(list) = self.gb.group_join_requests.get_mut(&chat) {
+                        list.retain(|req| req.jid != participant);
+                    }
+                    let msg = if approve {
+                        crate::i18n::gettext(self.locale, "Join request approved")
+                    } else {
+                        crate::i18n::gettext(self.locale, "Join request rejected")
+                    };
+                    self.toast(msg);
+                }
+                Err(err) => self.toast_error(err),
+            },
+            Event::GroupMembersChanged {
+                chat: _,
+                change: _,
+                succeeded,
+                failed,
+            } => {
+                self.gb.group_member_selected.clear();
+                if failed.is_empty() {
+                    self.toast(format!("Updated {} member(s)", succeeded.len()));
+                } else {
+                    self.toast_error(format!(
+                        "Updated {} member(s), {} failed",
+                        succeeded.len(),
+                        failed.len()
+                    ));
                 }
             }
             Event::Error(message) => {
@@ -5498,6 +5874,8 @@ impl App {
                     self.reply_to = None;
                     self.composer.clear();
                     self.composer_mentions.clear();
+                    self.extra_mentions.clear();
+                    self.gb.revealed_hidden_media.clear();
                     // The viewer, its album and the thumbnails it cached belong
                     // to the account that left: close it and release the clip.
                     self.video.stop();
@@ -6464,8 +6842,7 @@ impl App {
             known.marked_unread = false;
             known.unread_mention = None;
         }
-        let suppress_receipts =
-            self.settings.gb.ghost_mode || self.settings.gb.hide_second_tick;
+        let suppress_receipts = self.settings.gb.worker_config().hide_blue_ticks_for(chat);
         let receipts_allowed = self.account().settings.send_read_receipts && !suppress_receipts;
         let send_receipts = receipts_allowed && !self.settings.gb.read_receipts_on_reply;
         let defer_receipts = receipts_allowed && self.settings.gb.read_receipts_on_reply;
@@ -6616,6 +6993,8 @@ impl App {
                 self.store_draft(&previous, &draft);
             }
             self.selection = None;
+            self.extra_mentions.clear();
+            self.gb.revealed_hidden_media.clear();
             self.unread_divider =
                 self.chat(&id)
                     .filter(|chat| chat.unread > 0)
@@ -6871,13 +7250,17 @@ impl App {
             || self.settings.gb.freeze_last_seen
     }
 
+    fn gb_suppresses_typing_for(&self, chat: &str) -> bool {
+        self.gb_suppresses_typing() || self.settings.gb.worker_config().hide_typing_for(chat)
+    }
+
     /// Updates typing state after composer changes.
     pub fn note_keystroke(&mut self) {
         self.last_keystroke = Some(Instant::now());
         if !self.composing
             && self.account().settings.send_typing
-            && !self.gb_suppresses_typing()
             && let Some(chat) = self.open_chat.clone()
+            && !self.gb_suppresses_typing_for(&chat)
         {
             self.composing = true;
             self.backend.send(Command::Composing {
@@ -6890,7 +7273,7 @@ impl App {
     fn stop_composing(&mut self, chat: &str) {
         if self.composing {
             self.composing = false;
-            if !self.gb_suppresses_typing() {
+            if !self.gb_suppresses_typing_for(chat) {
                 self.backend.send(Command::Composing {
                     chat: chat.to_owned(),
                     composing: false,
@@ -7011,7 +7394,12 @@ impl App {
         // Whatever is typed next is watched afresh, the same link included.
         self.composer_preview = None;
         self.preview_seen = None;
-        let (text, mentions) = self.encode_composer_mentions(&chat, text);
+        let (text, mut mentions) = self.encode_composer_mentions(&chat, text);
+        for extra in std::mem::take(&mut self.extra_mentions) {
+            if !mentions.iter().any(|id| id == &extra) {
+                mentions.push(extra);
+            }
+        }
         let mention_everyone = self.chat(&chat).is_some_and(Chat::can_mention_everyone)
             && crate::mentions::has_everyone_token(&text);
         self.emoji_start = None;
@@ -7136,8 +7524,23 @@ impl App {
             self.toast_error("Open a chat first");
             return;
         }
+        let limit = self
+            .settings
+            .gb
+            .max_batch_attachments
+            .clamp(1, crate::model::MAX_BATCH_ATTACHMENTS);
+        let mut truncated = 0usize;
         for item in items {
+            if self.pending.len() >= limit {
+                truncated += 1;
+                continue;
+            }
             self.stage(item);
+        }
+        if truncated > 0 {
+            self.toast(format!(
+                "Batch limit of {limit} attachment(s) reached ({truncated} skipped)"
+            ));
         }
         self.focus_composer = true;
     }
@@ -7202,10 +7605,14 @@ impl App {
         // The reply travels with the first attachment, like the caption.
         let mut quoting = self.reply_to.take();
         let caption = caption.trim().to_owned();
-        let (caption, mentions) = self.encode_composer_mentions(&chat, caption);
+        let (caption, mut mentions) = self.encode_composer_mentions(&chat, caption);
+        for extra in std::mem::take(&mut self.extra_mentions) {
+            if !mentions.iter().any(|id| id == &extra) {
+                mentions.push(extra);
+            }
+        }
         let caption = Some(caption).filter(|text| !text.is_empty());
         let mut caption = caption;
-        let mut mentions = mentions;
         self.emoji_start = None;
         self.mention_start = None;
         // Everything goes in the order it was staged, files in runs of one
@@ -7604,8 +8011,10 @@ impl App {
                     == egui::Theme::Dark
             }
         };
-        let palette = self.settings.cached_palette().unwrap_or_else(|| {
-            match self.settings.theme {
+        let palette = self
+            .settings
+            .cached_palette()
+            .unwrap_or_else(|| match self.settings.theme {
                 ThemeChoice::Crimson => Palette::crimson(),
                 ThemeChoice::Messages => {
                     if dark {
@@ -7616,8 +8025,7 @@ impl App {
                 }
                 _ if dark => Palette::dark(),
                 _ => Palette::light(),
-            }
-        });
+            });
         if crate::theme::apply_text_rendering_change(ctx) {
             self.applied_dark = None;
         }
@@ -7680,11 +8088,7 @@ impl App {
                 Action::OpenMessage { chat, message } => {
                     let account = self.account().id.clone();
                     self.app_lock.defer(crate::app_lock::Deferred::Message(
-                        crate::notify::NotificationTarget {
-                            account,
-                            chat,
-                            message: Some(message),
-                        },
+                        crate::notify::NotificationTarget::message(account, chat, message),
                     ));
                 }
                 Action::StartChat { id, .. } => {
@@ -8217,28 +8621,38 @@ impl App {
                 // the worker reads the download keys. Only the state drawn in
                 // the chat needs the message here, so it is updated when it is
                 // present, and the command goes out either way.
-                if let Some(media) = self
+                let global_auto = self.account().settings.auto_download;
+                let download_rules = self.settings.gb.download_rules.clone();
+                if let Some(row) = self
                     .conversations
                     .get_mut(&chat)
                     .and_then(|conversation| conversation.message_mut(&message))
-                    .and_then(|message| message.content.media_at_mut(card))
                 {
-                    // The limit spares the disk and the link from what nobody
-                    // asked for; a file the reader clicked downloads whole.
-                    if !manual && !media.is_within_download_limit() {
-                        let notice =
-                            "This attachment is larger than the 64 MiB automatic download limit";
-                        media.state = MediaState::Failed(notice.into());
-                        self.viewer_media_state
-                            .insert(message.clone(), MediaState::Failed(notice.into()));
-                        return;
+                    let kind = download_media_kind(&row.content, card);
+                    if let Some(media) = row.content.media_at_mut(card) {
+                        // The download rules spare the disk and the link from what
+                        // nobody asked for; a file the reader clicked downloads whole.
+                        if !manual
+                            && !download_rules.allows_auto(global_auto, &chat, kind, media.size)
+                        {
+                            if media.size > download_rules.max_auto_bytes() {
+                                let max_mb = download_rules.max_auto_mb.max(1);
+                                let notice = format!(
+                                    "This attachment is larger than the {max_mb} MiB automatic download limit"
+                                );
+                                media.state = MediaState::Failed(notice.clone());
+                                self.viewer_media_state
+                                    .insert(message.clone(), MediaState::Failed(notice));
+                            }
+                            return;
+                        }
+                        if matches!(media.state, MediaState::Downloading) {
+                            self.viewer_media_state
+                                .insert(message.clone(), MediaState::Downloading);
+                            return;
+                        }
+                        media.state = MediaState::Downloading;
                     }
-                    if matches!(media.state, MediaState::Downloading) {
-                        self.viewer_media_state
-                            .insert(message.clone(), MediaState::Downloading);
-                        return;
-                    }
-                    media.state = MediaState::Downloading;
                 }
                 self.viewer_media_state
                     .insert(message.clone(), MediaState::Downloading);
@@ -8453,6 +8867,20 @@ impl App {
                 include_media,
             } => {
                 if self.chat(&chat).is_some_and(|chat| !chat.locked) && self.chat_export.is_none() {
+                    let include_media = if include_media
+                        && self.settings.gb.media_visibility_for(&chat).skip_media_export
+                    {
+                        self.toast(
+                            crate::i18n::gettext(
+                                self.locale,
+                                "Media export is disabled for this chat.",
+                            )
+                            .into_owned(),
+                        );
+                        false
+                    } else {
+                        include_media
+                    };
                     self.sync_chat_export_permission();
                     self.chat_export_sequence = self.chat_export_sequence.wrapping_add(1);
                     let request = self.chat_export_sequence;
@@ -8499,6 +8927,21 @@ impl App {
                     self.dialog = Some(Dialog::JoinGroup);
                     self.backend.send(Command::PreviewInvite(code));
                 } else if let Some(url) = crate::safety::external_url(&url) {
+                    if self.settings.gb.integrated_browser
+                        && !cfg!(any(test, feature = "demo"))
+                        && crate::browser::validate_http_url(&url).is_some()
+                    {
+                        self.dialog = Some(Dialog::GbBrowser);
+                        self.gb.browser.open(&url, ctx.clone());
+                    } else {
+                        ctx.open_url(egui::OpenUrl::new_tab(url));
+                    }
+                } else {
+                    self.toast_error("This link type cannot be opened from ZapFast");
+                }
+            }
+            Action::OpenUrlExternal(url) => {
+                if let Some(url) = crate::safety::external_url(&url) {
                     ctx.open_url(egui::OpenUrl::new_tab(url));
                 } else {
                     self.toast_error("This link type cannot be opened from ZapFast");
@@ -8522,6 +8965,7 @@ impl App {
                 if self.editing.take().is_some() {
                     self.composer.clear();
                     self.composer_mentions.clear();
+                    self.extra_mentions.clear();
                     self.emoji_start = None;
                     self.mention_start = None;
                     self.set_composer_cursor(ctx, 0);
@@ -8669,11 +9113,29 @@ impl App {
                     return;
                 }
                 let to_chats = std::mem::take(&mut self.forward_recipients);
-                self.backend.send(Command::Forward {
-                    from_chat: chat,
-                    messages,
-                    to_chats,
-                });
+                let strip_tag = self.gb.forward_strip_tag;
+                let audio_as_voice = self.gb.forward_audio_as_voice;
+                if !strip_tag
+                    && !audio_as_voice
+                    && !self.settings.gb.strip_forward_tag
+                    && !self.settings.gb.forward_audio_as_voice
+                {
+                    self.backend.send(Command::Forward {
+                        from_chat: chat,
+                        messages,
+                        to_chats,
+                    });
+                } else {
+                    self.backend.send(Command::ForwardWithOptions {
+                        from_chat: chat,
+                        messages,
+                        to_chats,
+                        strip_tag,
+                        audio_as_voice,
+                    });
+                }
+                self.gb.forward_strip_tag = false;
+                self.gb.forward_audio_as_voice = false;
                 self.follow_sent_chat();
                 self.dialog = None;
                 self.forward_search.clear();
@@ -8841,6 +9303,7 @@ impl App {
                 if self.editing.take().is_some() {
                     self.composer.clear();
                     self.composer_mentions.clear();
+                    self.extra_mentions.clear();
                     self.emoji_start = None;
                     self.mention_start = None;
                     self.set_composer_cursor(ctx, 0);
@@ -8982,6 +9445,7 @@ impl App {
             Action::ClearPending => {
                 self.composer.clear();
                 self.composer_mentions.clear();
+                self.extra_mentions.clear();
                 self.emoji_start = None;
                 self.mention_start = None;
                 self.reply_to = None;
@@ -9037,7 +9501,9 @@ impl App {
                     }
                     self.toast("Conversa aberta pelo número");
                 } else {
-                    self.toast_error("Número inválido. Inclua DDI + DDD + número (ex.: 5511999998888).");
+                    self.toast_error(
+                        "Número inválido. Inclua DDI + DDD + número (ex.: 5511999998888).",
+                    );
                 }
             }
             Action::GbTranslateMessage {
@@ -9111,6 +9577,16 @@ impl App {
                 });
             }
             Action::GbDownloadAllChatMedia(chat) => {
+                if self.settings.gb.media_visibility_for(&chat).skip_media_export {
+                    self.toast_error(
+                        crate::i18n::gettext(
+                            self.locale,
+                            "Media export is disabled for this chat.",
+                        )
+                        .into_owned(),
+                    );
+                    return;
+                }
                 let label = self
                     .chat(&chat)
                     .map(|c| self.chat_title(c))
@@ -9164,13 +9640,12 @@ impl App {
                     let sender = entry.sender.clone();
                     let id = entry.id.clone();
                     self.save_gb_statuses();
+                    let cfg = self.settings.gb.worker_config();
                     if first_view
-                        && !self.settings.gb.anonymous_status_view
-                        && !self.settings.gb.ghost_mode
+                        && !cfg.hide_status_view_for(&sender)
                         && !self.settings.gb.hide_second_tick
                     {
-                        self.backend
-                            .send(Command::MarkStatusViewed { id, sender });
+                        self.backend.send(Command::MarkStatusViewed { id, sender });
                     }
                 }
             }
@@ -9189,10 +9664,10 @@ impl App {
                     self.settings.gb.chat_wallpapers.remove(&chat);
                     self.toast("Papel de parede da conversa restaurado para o padrão");
                 } else {
-                    self.settings.gb.chat_wallpapers.insert(
-                        chat,
-                        crate::gb::ChatWallpaper { color, image },
-                    );
+                    self.settings
+                        .gb
+                        .chat_wallpapers
+                        .insert(chat, crate::gb::ChatWallpaper { color, image });
                     self.toast("Papel de parede desta conversa atualizado");
                 }
                 self.mark_settings_dirty();
@@ -9232,11 +9707,7 @@ impl App {
                 if let Some((chat, samples)) = self.gb.pending_voice_confirm.take() {
                     self.flush_deferred_receipts(&chat);
                     let quoting = self.reply_to.take();
-                    self.backend.send(Command::SendVoice {
-                        chat,
-                        samples,
-                        quoting,
-                    });
+                    self.dispatch_voice_command(chat, samples, quoting);
                     self.follow_sent_chat();
                 }
             }
@@ -9251,7 +9722,8 @@ impl App {
             }
             Action::GbSendBroadcast => {
                 let text = self.gb.draft_broadcast_text.trim().to_owned();
-                let targets: Vec<ChatId> = self.gb.draft_broadcast_targets.iter().cloned().collect();
+                let targets: Vec<ChatId> =
+                    self.gb.draft_broadcast_targets.iter().cloned().collect();
                 if text.is_empty() || targets.is_empty() {
                     self.toast_error("Escolha ao menos uma conversa e digite a mensagem.");
                 } else {
@@ -9355,6 +9827,591 @@ impl App {
                     .is_some_and(|preview| preview.chat() == chat && preview.message() == message)
                 {
                     self.actions.push(Action::CloseImagePreview);
+                }
+            }
+            Action::GbBrowserNavigate(url) => {
+                self.dialog = Some(Dialog::GbBrowser);
+                self.gb.browser.open(&url, ctx.clone());
+            }
+            Action::GbBrowserBack => self.gb.browser.go_back(ctx.clone()),
+            Action::GbBrowserForward => self.gb.browser.go_forward(ctx.clone()),
+            Action::GbBrowserReload => self.gb.browser.reload(ctx.clone()),
+            Action::GbSetEmojiStyle(style) => {
+                self.settings.gb.emoji_style = style;
+                self.mark_settings_dirty();
+                crate::emoji::set_style(
+                    self.settings.gb.emoji_style,
+                    self.settings.gb.emoji_custom_dir.clone(),
+                    Some(self.dirs.cache.clone()),
+                );
+                ctx.request_repaint();
+            }
+            Action::GbPickEmojiDir => {
+                let tx = self.gb.ensure_bg_channel();
+                let waker = self.waker.clone();
+                std::thread::spawn(move || {
+                    if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                        let _ = tx.send(crate::gb::GbBgEvent::EmojiDirPicked(path));
+                        waker.wake();
+                    }
+                });
+            }
+            Action::GbClearEmojiCache => match crate::emoji::clear_style_cache(&self.dirs.cache) {
+                Ok(removed) => {
+                    ctx.request_repaint();
+                    self.toast(format!("Cleared {removed} cached emoji file(s)"));
+                }
+                Err(err) => self.toast_error(format!("Could not clear emoji cache: {err}")),
+            },
+            Action::GbToggleDnd => {
+                self.settings.gb.dnd_mode = !self.settings.gb.dnd_mode;
+                self.mark_settings_dirty();
+                self.sync_gb_to_workers();
+                if self.settings.gb.dnd_mode {
+                    self.notifications.clear_all();
+                    self.toast(crate::i18n::gettext(self.locale, "Do Not Disturb enabled"));
+                } else {
+                    self.toast(crate::i18n::gettext(self.locale, "Do Not Disturb disabled"));
+                }
+            }
+            Action::GbSetVoiceEffect(effect) => {
+                self.settings.gb.voice_changer = effect;
+                self.gb.voice_preview_effect = effect;
+                self.gb.voice_preview_samples = None;
+                self.mark_settings_dirty();
+                self.sync_gb_to_workers();
+            }
+            Action::GbPreviewVoiceEffect => {
+                let samples = self
+                    .gb
+                    .pending_voice_confirm
+                    .as_ref()
+                    .map(|(_, s)| s.clone())
+                    .or_else(|| self.unsent_voice.as_ref().map(|(_, s)| s.clone()));
+                if let Some(samples) = samples {
+                    let effect = self.settings.gb.voice_changer;
+                    self.gb.voice_preview_busy = true;
+                    self.gb.voice_preview_effect = effect;
+                    self.backend
+                        .send(Command::PreviewVoiceEffect { samples, effect });
+                } else {
+                    self.toast_error("Record a voice message first to preview the effect");
+                }
+            }
+            Action::GbForwardAudioAsVoice { chat, message } => {
+                self.apply(
+                    Action::ShowDialog(Dialog::Forward {
+                        chat,
+                        messages: vec![message],
+                    }),
+                    ctx,
+                );
+                self.gb.forward_audio_as_voice = true;
+                self.gb.forward_strip_tag = true;
+            }
+            Action::GbToggleChatMediaHidden(chat) => {
+                let hidden = {
+                    let entry = self
+                        .settings
+                        .gb
+                        .chat_media_visibility
+                        .entry(chat.clone())
+                        .or_default();
+                    let next = !entry.hide_in_chat;
+                    entry.hide_in_chat = next;
+                    entry.skip_external_save = next;
+                    entry.skip_media_export = next;
+                    if entry.is_default() {
+                        self.settings.gb.chat_media_visibility.remove(&chat);
+                    }
+                    next
+                };
+                if !hidden {
+                    self.gb.revealed_hidden_media.retain(|(c, _)| c != &chat);
+                }
+                self.mark_settings_dirty();
+                self.sync_gb_to_workers();
+                self.backend.send(Command::SetGbMediaVisibility(
+                    self.settings.gb.private_media_chats(),
+                ));
+            }
+            Action::GbSetChatMediaVisibility(chat, vis) => {
+                if vis.is_default() {
+                    self.settings.gb.chat_media_visibility.remove(&chat);
+                } else {
+                    self.settings
+                        .gb
+                        .chat_media_visibility
+                        .insert(chat.clone(), vis);
+                }
+                if !vis.hide_in_chat {
+                    self.gb.revealed_hidden_media.retain(|(c, _)| c != &chat);
+                }
+                self.mark_settings_dirty();
+                self.sync_gb_to_workers();
+                self.backend.send(Command::SetGbMediaVisibility(
+                    self.settings.gb.private_media_chats(),
+                ));
+            }
+            Action::GbRevealHiddenMedia { chat, message } => {
+                self.gb.revealed_hidden_media.insert((chat, message));
+            }
+            Action::GbHideMedia { chat, message } => {
+                self.gb
+                    .revealed_hidden_media
+                    .remove(&(chat.clone(), message.clone()));
+                if self.video.message() == Some(message.as_str()) {
+                    self.video.stop();
+                    self.video_chat = None;
+                }
+                if self
+                    .image_preview
+                    .as_ref()
+                    .is_some_and(|preview| preview.chat() == chat && preview.message() == message)
+                {
+                    self.actions.push(Action::CloseImagePreview);
+                }
+            }
+            Action::GbOpenChatPrivacy(chat) => {
+                self.gb.privacy_edit_chat = Some(chat.clone());
+                self.dialog = Some(Dialog::GbChatPrivacy(chat));
+            }
+            Action::GbSetChatPrivacy(chat, ov) => {
+                if ov.is_default() {
+                    self.settings.gb.chat_privacy.remove(&chat);
+                } else {
+                    self.settings.gb.chat_privacy.insert(chat.clone(), ov);
+                }
+                if self.open_chat.as_deref() == Some(chat.as_str())
+                    && self.gb_suppresses_typing_for(&chat)
+                {
+                    self.composing = false;
+                    self.last_keystroke = None;
+                }
+                self.mark_settings_dirty();
+                self.sync_gb_to_workers();
+                self.toast(crate::i18n::gettext(self.locale, "Chat privacy saved"));
+            }
+            Action::GbClearChatPrivacy(chat) => {
+                self.settings.gb.chat_privacy.remove(&chat);
+                self.mark_settings_dirty();
+                self.sync_gb_to_workers();
+                self.toast(crate::i18n::gettext(self.locale, "Chat privacy reset"));
+            }
+            Action::GbSetCallBlock(chat, action) => {
+                match action {
+                    Some(act) => {
+                        self.settings.gb.blocked_callers.insert(chat, act);
+                    }
+                    None => {
+                        self.settings.gb.blocked_callers.remove(&chat);
+                    }
+                }
+                self.mark_settings_dirty();
+                self.sync_gb_to_workers();
+            }
+            Action::GbPublishStatusText { text } => {
+                let trimmed = text.trim().to_owned();
+                if trimmed.is_empty() {
+                    self.toast_error("Type something before posting a status");
+                } else {
+                    self.gb.status_publish_busy = true;
+                    self.gb.status_publish_progress = None;
+                    self.backend.send(Command::PublishStatusText {
+                        text: trimmed,
+                        background_argb: None,
+                        recipients_override: None,
+                    });
+                }
+            }
+            Action::GbPickStatusMedia {
+                hd,
+                segment_secs,
+                caption,
+            } => {
+                let tx = self.gb.ensure_bg_channel();
+                let waker = self.waker.clone();
+                std::thread::spawn(move || {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter(
+                            "Media",
+                            &["jpg", "jpeg", "png", "webp", "mp4", "mov", "mkv", "webm"],
+                        )
+                        .pick_file()
+                    {
+                        let _ = tx.send(crate::gb::GbBgEvent::StatusMediaPicked {
+                            path,
+                            hd,
+                            segment_secs,
+                            caption,
+                        });
+                        waker.wake();
+                    }
+                });
+            }
+            Action::GbToggleWatchStatus(chat) => {
+                let watching = self.settings.gb.toggle_watch_status(&chat);
+                self.mark_settings_dirty();
+                let name = self.display_name(&chat);
+                if watching {
+                    self.toast(format!("Status notifications enabled for {name}"));
+                } else {
+                    self.toast(format!("Status notifications disabled for {name}"));
+                }
+            }
+            Action::GbPreviewSelectiveCleanup => {
+                self.gb.cleanup_busy = true;
+                self.gb.cleanup_status = None;
+                self.backend.send(Command::PreviewSelectiveCleanup {
+                    filter: self.gb.cleanup_filter.clone(),
+                });
+            }
+            Action::GbExecuteSelectiveCleanup => {
+                self.gb.cleanup_busy = true;
+                self.gb.cleanup_status = None;
+                self.backend.send(Command::ExecuteSelectiveCleanup {
+                    filter: self.gb.cleanup_filter.clone(),
+                });
+            }
+            Action::GbExportBackup => {
+                let tx = self.gb.ensure_bg_channel();
+                let waker = self.waker.clone();
+                std::thread::spawn(move || {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .set_file_name("zapfast-backup.zfbackup")
+                        .add_filter("ZapFast Backup", &["zfbackup"])
+                        .save_file()
+                    {
+                        let _ = tx.send(crate::gb::GbBgEvent::BackupExportTarget(path));
+                        waker.wake();
+                    }
+                });
+            }
+            Action::GbImportBackup => {
+                let tx = self.gb.ensure_bg_channel();
+                let waker = self.waker.clone();
+                std::thread::spawn(move || {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("ZapFast Backup", &["zfbackup"])
+                        .pick_file()
+                    {
+                        let _ = tx.send(crate::gb::GbBgEvent::BackupImportSource(path));
+                        waker.wake();
+                    }
+                });
+            }
+            Action::GbExportTransfer => {
+                if self.gb.transfer_passphrase.chars().count()
+                    < crate::archive::transfer::MIN_TRANSFER_PASSPHRASE_CHARS
+                {
+                    let msg = format!(
+                        "Transfer passphrase must be at least {} characters",
+                        crate::archive::transfer::MIN_TRANSFER_PASSPHRASE_CHARS
+                    );
+                    self.gb.transfer_status = Some(msg.clone());
+                    self.toast_error(msg);
+                } else {
+                    let tx = self.gb.ensure_bg_channel();
+                    let waker = self.waker.clone();
+                    std::thread::spawn(move || {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .set_file_name("zapfast-history.zftransfer")
+                            .add_filter("ZapFast Transfer", &["zftransfer"])
+                            .save_file()
+                        {
+                            let _ = tx.send(crate::gb::GbBgEvent::TransferExportTarget(path));
+                            waker.wake();
+                        }
+                    });
+                }
+            }
+            Action::GbImportTransfer => {
+                if self.gb.transfer_passphrase.chars().count()
+                    < crate::archive::transfer::MIN_TRANSFER_PASSPHRASE_CHARS
+                {
+                    let msg = format!(
+                        "Transfer passphrase must be at least {} characters",
+                        crate::archive::transfer::MIN_TRANSFER_PASSPHRASE_CHARS
+                    );
+                    self.gb.transfer_status = Some(msg.clone());
+                    self.toast_error(msg);
+                } else {
+                    let tx = self.gb.ensure_bg_channel();
+                    let waker = self.waker.clone();
+                    std::thread::spawn(move || {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("ZapFast Transfer", &["zftransfer"])
+                            .pick_file()
+                        {
+                            let _ = tx.send(crate::gb::GbBgEvent::TransferImportSource(path));
+                            waker.wake();
+                        }
+                    });
+                }
+            }
+            Action::GbCancelDownload {
+                chat,
+                message,
+                card,
+            } => {
+                if let Some(media) = self
+                    .conversations
+                    .get_mut(&chat)
+                    .and_then(|conversation| conversation.message_mut(&message))
+                    .and_then(|row| row.content.media_at_mut(card))
+                    && matches!(media.state, MediaState::Downloading)
+                {
+                    media.state = MediaState::Idle;
+                }
+                if matches!(
+                    self.viewer_media_state.get(&message),
+                    Some(MediaState::Downloading)
+                ) {
+                    self.viewer_media_state.remove(&message);
+                }
+                self.backend.send(Command::CancelDownload {
+                    chat,
+                    message,
+                    card,
+                });
+            }
+            Action::GbPauseDownloads(paused) => {
+                self.settings.gb.download_rules.paused = paused;
+                self.mark_settings_dirty();
+                self.sync_gb_to_workers();
+                self.backend.send(Command::PauseDownloads(paused));
+            }
+            Action::GbSetChatDownloadPolicy(chat, policy) => {
+                if policy == crate::gb::ChatDownloadPolicy::Inherit {
+                    self.settings.gb.download_rules.chat_overrides.remove(&chat);
+                } else {
+                    self.settings
+                        .gb
+                        .download_rules
+                        .chat_overrides
+                        .insert(chat, policy);
+                }
+                self.mark_settings_dirty();
+                self.sync_gb_to_workers();
+                self.backend.send(Command::SetDownloadRules(
+                    self.settings.gb.download_rules.clone(),
+                ));
+            }
+            Action::GbBulkGroupMembers {
+                chat,
+                members,
+                change,
+            } => {
+                if !members.is_empty() {
+                    self.gb.group_member_selected.clear();
+                    self.backend.send(Command::ChangeGroupMembers {
+                        chat,
+                        members,
+                        change,
+                    });
+                }
+            }
+            Action::GbRefreshGroupRequests(chat) => {
+                self.gb.group_requests_loading.insert(chat.clone());
+                self.backend.send(Command::FetchGroupJoinRequests(chat));
+            }
+            Action::GbHandleGroupRequest {
+                chat,
+                participant,
+                approve,
+            } => {
+                self.backend.send(Command::HandleGroupJoinRequest {
+                    chat,
+                    participant,
+                    approve,
+                });
+            }
+            Action::GbRefreshGroupInfo(chat) => {
+                self.backend.send(Command::RefreshGroupInfo(chat));
+            }
+            Action::GbExportGroupMembersCsv { chat, filter } => {
+                if let Some(known) = self.chat(&chat).cloned() {
+                    let csv = self.build_group_members_csv(&known, &filter);
+                    let safe_name: String = self
+                        .chat_title(&known)
+                        .chars()
+                        .map(|c| {
+                            if c.is_alphanumeric() || c == '-' || c == '_' {
+                                c
+                            } else {
+                                '_'
+                            }
+                        })
+                        .collect();
+                    let default_name = format!(
+                        "{}-members.csv",
+                        if safe_name.is_empty() {
+                            "group"
+                        } else {
+                            &safe_name
+                        }
+                    );
+                    let tx = self.gb.ensure_bg_channel();
+                    let waker = self.waker.clone();
+                    std::thread::spawn(move || {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .set_file_name(&default_name)
+                            .add_filter("CSV", &["csv"])
+                            .save_file()
+                        {
+                            let event = match std::fs::write(&path, csv.as_bytes()) {
+                                Ok(()) => crate::gb::GbBgEvent::ToastOk(format!(
+                                    "Group members exported to {}",
+                                    path.display()
+                                )),
+                                Err(err) => crate::gb::GbBgEvent::ToastErr(format!(
+                                    "Could not export CSV: {err}"
+                                )),
+                            };
+                            let _ = tx.send(event);
+                            waker.wake();
+                        }
+                    });
+                }
+            }
+            Action::GbMentionAll(chat) => {
+                if self.open_chat.as_deref() == Some(chat.as_str())
+                    && let Some(known) = self.chat(&chat).cloned()
+                    && known.is_group()
+                    && known.can_send()
+                {
+                    if known.can_mention_everyone() {
+                        if !self.composer.is_empty()
+                            && !self.composer.ends_with(char::is_whitespace)
+                        {
+                            self.composer.push(' ');
+                        }
+                        self.composer.push_str("@all ");
+                    } else {
+                        let ours: Vec<String> =
+                            self.our_ids().into_iter().map(str::to_owned).collect();
+                        for member in &known.participants {
+                            if !ours.iter().any(|id| id == member)
+                                && !self.extra_mentions.iter().any(|id| id == member)
+                            {
+                                self.extra_mentions.push(member.clone());
+                            }
+                        }
+                        if !self.composer.contains("@todos") {
+                            if !self.composer.is_empty()
+                                && !self.composer.ends_with(char::is_whitespace)
+                            {
+                                self.composer.push(' ');
+                            }
+                            self.composer.push_str("@todos ");
+                        }
+                    }
+                    self.focus_composer = true;
+                }
+            }
+            Action::GbMentionAdmins(chat) => {
+                if self.open_chat.as_deref() == Some(chat.as_str())
+                    && let Some(known) = self.chat(&chat).cloned()
+                    && known.is_group()
+                    && known.can_send()
+                {
+                    let ours: Vec<String> = self.our_ids().into_iter().map(str::to_owned).collect();
+                    let admins = known
+                        .group_settings
+                        .as_ref()
+                        .map(|s| s.admins.clone())
+                        .unwrap_or_default();
+                    let mut added = 0usize;
+                    for admin in admins {
+                        if !ours.iter().any(|id| id == &admin)
+                            && !self.extra_mentions.iter().any(|id| id == &admin)
+                        {
+                            self.extra_mentions.push(admin);
+                            added += 1;
+                        }
+                    }
+                    if added > 0 || !self.extra_mentions.is_empty() {
+                        if !self.composer.contains("@admins") {
+                            if !self.composer.is_empty()
+                                && !self.composer.ends_with(char::is_whitespace)
+                            {
+                                self.composer.push(' ');
+                            }
+                            self.composer.push_str("@admins ");
+                        }
+                        self.focus_composer = true;
+                    } else {
+                        self.toast("No other admins found in this group");
+                    }
+                }
+            }
+            Action::CancelChatUploads(chat) => {
+                self.uploads
+                    .retain(|upload| upload.chat != chat || !upload.gate.cancel());
+            }
+            Action::SetPendingAsDocuments(as_docs) => {
+                for staged in &mut self.pending {
+                    match &staged.item {
+                        Pending::File(path) if as_docs => {
+                            staged.item = Pending::Document(path.clone());
+                        }
+                        Pending::Document(path) if !as_docs => {
+                            staged.item = Pending::File(path.clone());
+                        }
+                        _ => {}
+                    }
+                }
+                if as_docs {
+                    self.pending_view_once = false;
+                }
+            }
+            Action::SetAppLockMethod(method) => {
+                if let Some(form) = self.app_lock.form.as_mut() {
+                    form.set_method(method);
+                } else if self.settings.app_lock_hash.is_none() {
+                    self.settings.app_lock_method = method;
+                    self.app_lock.set_method(method);
+                    self.mark_settings_dirty();
+                }
+            }
+            Action::SetChatLockMethod(method) => {
+                if self.settings.chat_lock_code_hash.is_none() {
+                    self.settings.chat_lock_method = method;
+                    self.mark_settings_dirty();
+                }
+            }
+            Action::SetChatLockWithMethod { method, code } => {
+                let was_unset = self.settings.chat_lock_code_hash.is_none();
+                let in_unlock_dialog = self.dialog == Some(Dialog::UnlockLockedChats);
+                match self
+                    .settings
+                    .set_chat_lock_with_method(method, code.as_deref())
+                {
+                    Ok(()) => {
+                        self.chat_lock_error = false;
+                        self.mark_settings_dirty();
+                        if was_unset && in_unlock_dialog && code.is_some() {
+                            self.enter_locked_folder();
+                        } else {
+                            self.close_locked_folder();
+                            self.search.clear();
+                            self.search_hits.clear();
+                        }
+                    }
+                    Err(err) => {
+                        self.chat_lock_error = true;
+                        let msg = match err {
+                            crate::app_lock::FormError::InvalidPin => {
+                                crate::i18n::gettext(self.locale, "PIN must be 4 to 8 digits")
+                            }
+                            crate::app_lock::FormError::PatternTooShort => crate::i18n::gettext(
+                                self.locale,
+                                "Connect at least 4 dots for the pattern",
+                            ),
+                            _ => crate::i18n::gettext(self.locale, "Invalid lock code"),
+                        };
+                        self.toast_error(msg);
+                    }
                 }
             }
             Action::PlayVoice { message, path } => self.play_voice(message, path),
@@ -10076,6 +11133,8 @@ impl App {
                     self.forward_search.clear();
                     self.forward_recipients.clear();
                     self.forward_reviewing = false;
+                    self.gb.forward_strip_tag = self.settings.gb.strip_forward_tag;
+                    self.gb.forward_audio_as_voice = self.settings.gb.forward_audio_as_voice;
                     // Until the worker has read the messages' forwarding
                     // scores; it refuses a batch over the real limit anyway.
                     self.forward_limit = crate::model::FORWARD_LIMIT;
@@ -10122,6 +11181,8 @@ impl App {
                 self.forward_search.clear();
                 self.forward_recipients.clear();
                 self.forward_reviewing = false;
+                self.gb.forward_strip_tag = false;
+                self.gb.forward_audio_as_voice = false;
                 self.contact_edit = None;
                 self.group_name_edit = None;
                 self.group_description_edit = None;
@@ -10941,7 +12002,11 @@ impl App {
             Action::UnlockApp => {
                 if let Some(stored) = self.settings.app_lock_hash.clone() {
                     let waker = self.waker.clone();
-                    self.app_lock.try_unlock(&stored, move || waker.wake());
+                    self.app_lock.try_unlock_with(
+                        &stored,
+                        self.settings.app_lock_method,
+                        move || waker.wake(),
+                    );
                 }
             }
             Action::ForgotAppPassword(open) => {
@@ -10973,7 +12038,10 @@ impl App {
                     (mode == FormMode::Set) == self.settings.app_lock_hash.is_none()
                 };
                 if !self.app_lock.checking() {
-                    self.app_lock.form = mode.filter(|mode| fits(*mode)).map(Form::new);
+                    let method = self.settings.app_lock_method;
+                    self.app_lock.form = mode
+                        .filter(|mode| fits(*mode))
+                        .map(|mode| Form::with_method(mode, method));
                 }
             }
             Action::SubmitAppLockForm => {
@@ -11607,16 +12675,22 @@ impl App {
         };
         self.actions.push(Action::SwitchAccount(account));
         match request {
-            Deferred::Message(target) => {
-                // A call's notification has no message: switching to its
-                // account is all it asked for.
-                if let Some(message) = target.message {
-                    self.actions.push(Action::OpenMessage {
+            Deferred::Message(target) => match target.kind {
+                crate::notify::NotificationTargetKind::Message => match target.message {
+                    Some(message) => self.actions.push(Action::OpenMessage {
                         chat: target.chat,
                         message,
-                    });
+                    }),
+                    None => self.actions.push(Action::OpenChat(target.chat)),
+                },
+                // A call's notification has no message: switching to its
+                // account is all it asked for.
+                crate::notify::NotificationTargetKind::Call => {}
+                crate::notify::NotificationTargetKind::Status(status_id) => {
+                    self.gb.status_selected = Some(status_id);
+                    self.dialog = Some(Dialog::GbStatuses);
                 }
-            }
+            },
             Deferred::Chat(request) => {
                 self.actions.push(Action::ShowWindow);
                 self.actions.push(Action::StartChat {
@@ -11664,11 +12738,13 @@ impl App {
                     form.error = Some(FormError::WrongCurrent);
                 }
             }
-            Outcome::Set(verifier) => {
+            Outcome::Set { verifier, method } => {
                 if self.app_lock.form.take().is_none() {
                     return;
                 }
                 self.settings.app_lock_hash = Some(verifier);
+                self.settings.app_lock_method = method;
+                self.app_lock.set_method(method);
                 self.app_lock.note_input();
                 self.save_settings();
                 self.toast(crate::i18n::gettext(self.locale, "App lock password saved"));
@@ -11678,6 +12754,9 @@ impl App {
                     return;
                 }
                 self.settings.app_lock_hash = None;
+                self.settings.app_lock_method = crate::app_lock::LockMethod::Password;
+                self.app_lock
+                    .set_method(crate::app_lock::LockMethod::Password);
                 self.save_settings();
                 self.toast(crate::i18n::gettext(self.locale, "App lock turned off"));
             }
@@ -11690,7 +12769,10 @@ impl App {
         self.app_lock.form = None;
         self.app_lock.deferred.clear();
         self.app_lock.release();
+        self.app_lock
+            .set_method(crate::app_lock::LockMethod::Password);
         if self.settings.app_lock_hash.take().is_some() {
+            self.settings.app_lock_method = crate::app_lock::LockMethod::Password;
             self.save_settings();
         }
     }
@@ -12019,8 +13101,10 @@ impl App {
             return;
         }
         let sender = row.sender.clone();
+        let cfg = self.settings.gb.worker_config();
         let suppress_view_once =
-            self.settings.gb.preserve_view_once && row.content.is_view_once_media();
+            cfg.preserve_view_once_for(&chat) && row.content.is_view_once_media();
+        let suppress_receipts = cfg.hide_blue_ticks_for(&chat);
         self.played_told.insert(message.clone());
         self.backend.send(Command::MarkPlayed {
             chat,
@@ -12028,8 +13112,7 @@ impl App {
             sender,
             receipts: self.account().settings.send_read_receipts
                 && !suppress_view_once
-                && !self.settings.gb.ghost_mode
-                && !self.settings.gb.hide_second_tick
+                && !suppress_receipts
                 && !self.settings.gb.read_receipts_on_reply,
         });
     }
@@ -12331,11 +13414,7 @@ impl App {
                 };
                 self.flush_deferred_receipts(&chat);
                 let quoting = self.reply_to.take();
-                self.backend.send(Command::SendVoice {
-                    chat,
-                    samples,
-                    quoting,
-                });
+                self.dispatch_voice_command(chat, samples, quoting);
                 self.follow_outgoing();
             }
             return;
@@ -12366,11 +13445,7 @@ impl App {
                 }
                 self.flush_deferred_receipts(&chat);
                 let quoting = self.reply_to.take();
-                self.backend.send(Command::SendVoice {
-                    chat,
-                    samples,
-                    quoting,
-                });
+                self.dispatch_voice_command(chat, samples, quoting);
                 self.follow_sent_chat();
             }
             Err(error) => self.recording_failed(&error),
@@ -13316,10 +14391,80 @@ impl App {
     /// Pushes current GB privacy/media/status settings to all account workers.
     pub fn sync_gb_to_workers(&self) {
         let cfg = self.settings.gb.worker_config();
-        self.backend.send(Command::SetGbConfig(cfg));
+        self.backend.send(Command::SetGbConfig(cfg.clone()));
         for account in &self.accounts {
-            account.backend.send(Command::SetGbConfig(cfg));
+            account.backend.send(Command::SetGbConfig(cfg.clone()));
         }
+    }
+
+    /// Sends a voice note with or without an active voice-changer preset.
+    fn dispatch_voice_command(
+        &mut self,
+        chat: ChatId,
+        samples: Vec<f32>,
+        quoting: Option<crate::model::ReplyTarget>,
+    ) {
+        let effect = self.settings.gb.voice_changer;
+        if effect == crate::voice::VoiceEffect::None {
+            self.backend.send(Command::SendVoice {
+                chat,
+                samples,
+                quoting,
+            });
+        } else {
+            self.backend.send(Command::SendVoiceWithEffect {
+                chat,
+                samples,
+                quoting,
+                effect,
+            });
+        }
+    }
+
+    /// Builds a UTF-8 CSV table of group members respecting the active role/search filter.
+    fn build_group_members_csv(&self, chat: &Chat, filter: &str) -> String {
+        let mut out = String::from("name,jid,phone,role\n");
+        let filter_lower = filter.trim().to_ascii_lowercase();
+        let search_lower = self.gb.group_member_search.trim().to_ascii_lowercase();
+        for member in &chat.participants {
+            let is_creator = chat.is_group_creator(member);
+            let is_admin = is_creator || chat.is_group_admin(member);
+            let role = if is_creator {
+                "Creator"
+            } else if is_admin {
+                "Admin"
+            } else {
+                "Member"
+            };
+            match filter_lower.as_str() {
+                "admins" if !is_admin => continue,
+                "members" if is_admin => continue,
+                _ => {}
+            }
+            let name = self.display_name(member);
+            let phone = member
+                .split('@')
+                .next()
+                .unwrap_or_default()
+                .split(':')
+                .next()
+                .unwrap_or_default();
+            if !search_lower.is_empty()
+                && !name.to_ascii_lowercase().contains(&search_lower)
+                && !phone.to_ascii_lowercase().contains(&search_lower)
+            {
+                continue;
+            }
+            out.push_str(&csv_escape(&name));
+            out.push(',');
+            out.push_str(&csv_escape(member));
+            out.push(',');
+            out.push_str(&csv_escape(phone));
+            out.push(',');
+            out.push_str(role);
+            out.push('\n');
+        }
+        out
     }
 
     /// Sends deferred read receipts for `chat` once the user replies.
@@ -13327,8 +14472,7 @@ impl App {
         if self.gb.pending_read_receipts.remove(chat)
             && self.settings.gb.read_receipts_on_reply
             && self.account().settings.send_read_receipts
-            && !self.settings.gb.ghost_mode
-            && !self.settings.gb.hide_second_tick
+            && !self.settings.gb.worker_config().hide_blue_ticks_for(chat)
         {
             self.backend
                 .send(Command::FlushDeferredReceipts(chat.to_owned()));
@@ -13337,7 +14481,16 @@ impl App {
 
     /// Evaluates auto-reply rules against a newly arrived live message.
     fn maybe_auto_reply(&mut self, chat_id: &str, message: &Message) {
-        if !self.settings.gb.auto_reply_enabled || self.settings.gb.ghost_mode || message.from_me {
+        if !self.settings.gb.auto_reply_enabled
+            || self.settings.gb.ghost_mode
+            || self
+                .settings
+                .gb
+                .worker_config()
+                .effective_privacy(chat_id)
+                .ghost_mode
+            || message.from_me
+        {
             return;
         }
         let now = crate::util::now();
@@ -13382,8 +14535,37 @@ impl App {
     }
 
     /// Polls translations, background exports/dialogs, per-chat wallpaper decoding,
-    /// scheduled sends, and reminders.
+    /// integrated browser events, staged file thumbnails, scheduled sends, and reminders.
     fn tick_gb(&mut self, ctx: &egui::Context) {
+        if self.gb.browser.poll(ctx) {
+            ctx.request_repaint();
+        }
+        if let Some(rx) = &self.file_preview_res {
+            let mut updated = false;
+            while let Ok((target, image)) = rx.try_recv() {
+                let preview = std::sync::Arc::new(image);
+                if let Some(staged) = self.pending.iter_mut().find(|staged| staged.id == target)
+                    && matches!(staged.item, Pending::File(_))
+                    && staged.preview.is_none()
+                {
+                    staged.preview = Some(preview);
+                    updated = true;
+                } else if let Some(staged) = self.accounts[self.active]
+                    .attachment_drafts
+                    .values_mut()
+                    .flat_map(|draft| &mut draft.pending)
+                    .find(|staged| staged.id == target)
+                    && matches!(staged.item, Pending::File(_))
+                    && staged.preview.is_none()
+                {
+                    staged.preview = Some(preview);
+                    updated = true;
+                }
+            }
+            if updated {
+                ctx.request_repaint();
+            }
+        }
         if self.gb.poll_translations() {
             ctx.request_repaint();
         }
@@ -13422,18 +14604,84 @@ impl App {
                         }
                     }
                     crate::gb::GbBgEvent::ChatWallpaperPicked { chat, path } => {
-                        let entry = self
-                            .settings
-                            .gb
-                            .chat_wallpapers
-                            .entry(chat)
-                            .or_insert(crate::gb::ChatWallpaper {
+                        let entry = self.settings.gb.chat_wallpapers.entry(chat).or_insert(
+                            crate::gb::ChatWallpaper {
                                 color: None,
                                 image: None,
-                            });
+                            },
+                        );
                         entry.image = Some(path);
                         self.mark_settings_dirty();
                         self.toast("Imagem de papel de parede aplicada nesta conversa");
+                    }
+                    crate::gb::GbBgEvent::EmojiDirPicked(path) => {
+                        self.settings.gb.emoji_custom_dir = Some(path.clone());
+                        self.settings.gb.emoji_style = crate::emoji::EmojiStyle::CustomDir;
+                        self.mark_settings_dirty();
+                        crate::emoji::set_style(
+                            self.settings.gb.emoji_style,
+                            self.settings.gb.emoji_custom_dir.clone(),
+                            Some(self.dirs.cache.clone()),
+                        );
+                        self.toast(format!("Custom emoji folder set: {}", path.display()));
+                    }
+                    crate::gb::GbBgEvent::StatusMediaPicked {
+                        path,
+                        hd,
+                        segment_secs,
+                        caption,
+                    } => {
+                        self.gb.status_publish_busy = true;
+                        self.gb.status_publish_progress = None;
+                        let caption = Some(caption.trim().to_owned()).filter(|s| !s.is_empty());
+                        self.backend.send(Command::PublishStatusMedia {
+                            path,
+                            caption,
+                            hd,
+                            segment_secs,
+                            recipients_override: None,
+                        });
+                    }
+                    crate::gb::GbBgEvent::BackupExportTarget(dest) => {
+                        let passphrase =
+                            Some(self.gb.backup_passphrase.clone()).filter(|s| !s.is_empty());
+                        self.gb.backup_busy = true;
+                        self.gb.backup_status = None;
+                        self.backend.send(Command::ExportBackup {
+                            dest,
+                            options: crate::archive::backup::BackupOptions {
+                                passphrase,
+                                include_media: self.gb.backup_include_media,
+                                include_stickers: self.gb.backup_include_stickers,
+                            },
+                        });
+                    }
+                    crate::gb::GbBgEvent::BackupImportSource(source) => {
+                        let passphrase =
+                            Some(self.gb.backup_passphrase.clone()).filter(|s| !s.is_empty());
+                        self.gb.backup_busy = true;
+                        self.gb.backup_status = None;
+                        self.backend
+                            .send(Command::RestoreBackup { source, passphrase });
+                    }
+                    crate::gb::GbBgEvent::TransferExportTarget(dest) => {
+                        self.gb.transfer_busy = true;
+                        self.gb.transfer_status = None;
+                        self.backend.send(Command::ExportTransfer {
+                            dest,
+                            options: crate::archive::transfer::TransferOptions {
+                                passphrase: self.gb.transfer_passphrase.clone(),
+                                include_media: self.gb.transfer_include_media,
+                            },
+                        });
+                    }
+                    crate::gb::GbBgEvent::TransferImportSource(source) => {
+                        self.gb.transfer_busy = true;
+                        self.gb.transfer_status = None;
+                        self.backend.send(Command::ImportTransfer {
+                            source,
+                            passphrase: self.gb.transfer_passphrase.clone(),
+                        });
                     }
                 }
             }
@@ -13474,7 +14722,10 @@ impl App {
                             mentions: Vec::new(),
                             preview: None,
                         });
-                        self.toast(format!("Mensagem agendada enviada para {}", item.chat_label));
+                        self.toast(format!(
+                            "Mensagem agendada enviada para {}",
+                            item.chat_label
+                        ));
                     }
                 }
             }
@@ -13495,31 +14746,128 @@ impl App {
             if !fired.is_empty() {
                 self.mark_settings_dirty();
                 for rem in fired {
-                    let waker = self.waker.clone();
-                    let picture = self
-                        .avatar(&rem.chat)
-                        .or_else(|| self.cached_avatar(&rem.chat));
-                    let account_id = self.account().id.clone();
-                    let sound = self.settings.mention_sound.clone();
-                    self.notifications.show(
-                        format!("Lembrete: {}", rem.chat_label),
-                        rem.preview.clone(),
-                        picture,
-                        sound,
-                        crate::notify::NotificationTarget {
-                            account: account_id,
-                            chat: rem.chat.clone(),
-                            message: Some(rem.message_id.clone()),
-                        },
-                        std::sync::Arc::clone(&self.notification_opens),
-                        move || waker.wake(),
-                        false,
-                    );
+                    if !self.settings.gb.dnd_mode
+                        && self.account().settings.notifications
+                        && !self.power.conditions().display_off
+                    {
+                        let hide_sender = self.settings.gb.notify_hide_sender
+                            || self.app_lock.is_locked()
+                            || !self.settings.notification_content;
+                        let hide_preview = self.settings.gb.notify_hide_preview
+                            || self.app_lock.is_locked()
+                            || !self.settings.notification_content;
+                        let title = if hide_sender {
+                            "ZapFast Plus".to_owned()
+                        } else {
+                            format!("Lembrete: {}", rem.chat_label)
+                        };
+                        let body = if hide_preview {
+                            crate::i18n::pgettext(self.locale, "notification", "New message")
+                                .into_owned()
+                        } else {
+                            rem.preview.clone()
+                        };
+                        let picture = if hide_sender {
+                            None
+                        } else {
+                            self.avatar(&rem.chat)
+                                .or_else(|| self.cached_avatar(&rem.chat))
+                        };
+                        let waker = self.waker.clone();
+                        let account_id = self.account().id.clone();
+                        let sound = self.settings.mention_sound.clone();
+                        self.notifications.show(
+                            title,
+                            body,
+                            picture,
+                            sound,
+                            crate::notify::NotificationTarget::message(
+                                account_id,
+                                rem.chat.clone(),
+                                rem.message_id.clone(),
+                            ),
+                            std::sync::Arc::clone(&self.notification_opens),
+                            move || waker.wake(),
+                            false,
+                        );
+                    }
                     self.gb.active_reminders.push(rem);
                 }
             }
         }
     }
+}
+
+fn download_media_kind(content: &Content, card: Option<usize>) -> crate::gb::DownloadMediaKind {
+    use crate::gb::DownloadMediaKind;
+    match content {
+        Content::Image { .. } => DownloadMediaKind::Photo,
+        Content::Audio { .. } => DownloadMediaKind::Audio,
+        Content::Video { .. } => DownloadMediaKind::Video,
+        Content::Document { .. } => DownloadMediaKind::Document,
+        Content::Sticker { .. } => DownloadMediaKind::Sticker,
+        Content::Interactive { .. } if card.is_some() => DownloadMediaKind::Photo,
+        _ => DownloadMediaKind::Document,
+    }
+}
+
+fn csv_escape(value: &str) -> String {
+    if value.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_owned()
+    }
+}
+
+fn write_mono_pcm16_wav(
+    path: &std::path::Path,
+    sample_rate: u32,
+    samples: &[f32],
+) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let data_bytes = (samples.len() as u32).saturating_mul(2);
+    let mut bytes = Vec::with_capacity(44 + data_bytes as usize);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&36u32.saturating_add(data_bytes).to_le_bytes());
+    bytes.extend_from_slice(b"WAVE");
+    bytes.extend_from_slice(b"fmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes()); // PCM chunk size
+    bytes.extend_from_slice(&1u16.to_le_bytes()); // PCM format
+    bytes.extend_from_slice(&1u16.to_le_bytes()); // mono
+    bytes.extend_from_slice(&sample_rate.to_le_bytes());
+    bytes.extend_from_slice(&(sample_rate * 2).to_le_bytes()); // byte rate
+    bytes.extend_from_slice(&2u16.to_le_bytes()); // block align
+    bytes.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data_bytes.to_le_bytes());
+    for &sample in samples {
+        let clamped = sample.clamp(-1.0, 1.0);
+        let pcm = (clamped * i16::MAX as f32).round() as i16;
+        bytes.extend_from_slice(&pcm.to_le_bytes());
+    }
+    std::fs::write(path, bytes)
+}
+
+fn decode_bounded_file_preview(path: &std::path::Path) -> Option<egui::ColorImage> {
+    let reader = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
+    let decoded = reader.decode().ok()?;
+    let max_side = crate::backend::picture_edit::PREVIEW_SIDE.min(384) as u32;
+    let thumb = if decoded.width() > max_side || decoded.height() > max_side {
+        decoded.thumbnail(max_side, max_side)
+    } else {
+        decoded
+    };
+    let rgba = thumb.to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    Some(egui::ColorImage::from_rgba_unmultiplied(
+        size,
+        rgba.as_raw(),
+    ))
 }
 
 /// What may still happen while the app lock is on: the lock screen's own
@@ -16396,11 +17744,11 @@ mod tests {
         app.notification_opens
             .lock()
             .unwrap()
-            .push(crate::notify::NotificationTarget {
-                account: AccountId::parse("2").unwrap(),
-                chat: "15550003333@s.whatsapp.net".into(),
-                message: Some("m1".into()),
-            });
+            .push(crate::notify::NotificationTarget::message(
+                AccountId::parse("2").unwrap(),
+                "15550003333@s.whatsapp.net",
+                "m1",
+            ));
         app.handle_notification_opens();
         assert_eq!(
             app.account().id,
@@ -21591,11 +22939,11 @@ mod tests {
         app.notification_opens
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .push(crate::notify::NotificationTarget {
-                account: crate::model::AccountId::first(),
-                chat: chat.into(),
-                message: Some("secret".into()),
-            });
+            .push(crate::notify::NotificationTarget::message(
+                crate::model::AccountId::first(),
+                chat,
+                "secret",
+            ));
 
         app.handle_notification_opens();
         app.apply_actions(&ctx);
@@ -21617,11 +22965,11 @@ mod tests {
         app.notification_opens
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .push(crate::notify::NotificationTarget {
-                account: crate::model::AccountId::first(),
-                chat: chat.into(),
-                message: Some("second".into()),
-            });
+            .push(crate::notify::NotificationTarget::message(
+                crate::model::AccountId::first(),
+                chat,
+                "second",
+            ));
 
         app.handle_notification_opens();
         app.apply_actions(&ctx);
@@ -27605,19 +28953,20 @@ mod tests {
             }
         ));
 
-        let assert_flushes = |app: &mut App,
-                              commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>,
-                              label: &str,
-                              trigger: Box<dyn FnOnce(&mut App, &egui::Context)>| {
-            app.gb.pending_read_receipts.insert(chat.into());
-            trigger(app, &ctx);
-            let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
-            assert!(
-                sent.iter()
-                    .any(|c| matches!(c, Command::FlushDeferredReceipts(c_id) if c_id == chat)),
-                "{label}: expected Command::FlushDeferredReceipts, got {sent:?}"
-            );
-        };
+        let assert_flushes =
+            |app: &mut App,
+             commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>,
+             label: &str,
+             trigger: Box<dyn FnOnce(&mut App, &egui::Context)>| {
+                app.gb.pending_read_receipts.insert(chat.into());
+                trigger(app, &ctx);
+                let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
+                assert!(
+                    sent.iter()
+                        .any(|c| matches!(c, Command::FlushDeferredReceipts(c_id) if c_id == chat)),
+                    "{label}: expected Command::FlushDeferredReceipts, got {sent:?}"
+                );
+            };
 
         // Text
         assert_flushes(
@@ -28496,11 +29845,11 @@ mod app_lock_tests {
         app.notification_opens
             .lock()
             .unwrap()
-            .push(crate::notify::NotificationTarget {
-                account: crate::model::AccountId::first(),
-                chat: CHAT.into(),
-                message: Some("m1".into()),
-            });
+            .push(crate::notify::NotificationTarget::message(
+                crate::model::AccountId::first(),
+                CHAT,
+                "m1",
+            ));
         app.handle_notification_opens();
         app.apply_actions(&ctx);
         assert_eq!(app.open_chat, None, "not while locked");
@@ -28932,5 +30281,285 @@ mod app_lock_tests {
         assert!(!actions.contains(&Action::FocusComposer));
         let mut app = app_with(settings(None));
         assert!(!press(&mut app).contains(&Action::LockApp));
+    }
+
+    #[test]
+    fn wave2_dnd_notification_protection_and_status_notification_click() {
+        let ctx = egui::Context::default();
+        let mut app = unlocked_app();
+        app.link = LinkStatus::PausedDnd;
+        assert!(app.is_linked(), "PausedDnd keeps local chats usable");
+
+        // Notification protection hides sender/preview cleanly.
+        app.settings.gb.notify_hide_sender = true;
+        app.settings.gb.notify_hide_preview = true;
+        let msg = incoming(&mut app);
+        app.maybe_notify(CHAT, &msg);
+        let shown = app.notifications.shown.last().unwrap();
+        assert_eq!(shown.title, "ZapFast Plus");
+        assert_eq!(shown.body, "New message");
+        assert_eq!(shown.picture, None);
+
+        // Enabling DND silences message and status notifications.
+        app.notifications.shown.clear();
+        app.apply(Action::GbToggleDnd, &ctx);
+        assert!(app.settings.gb.dnd_mode);
+        app.maybe_notify(CHAT, &msg);
+        assert!(app.notifications.shown.is_empty());
+
+        // Turning DND off allows new status notifications and status click opens GbStatuses.
+        app.apply(Action::GbToggleDnd, &ctx);
+        assert!(!app.settings.gb.dnd_mode);
+        app.settings.gb.notify_new_status = true;
+        app.settings.gb.notify_hide_sender = false;
+        app.settings.gb.notify_hide_preview = false;
+        app.apply_backend_event(
+            Event::StatusUpdate(crate::gb::StatusEntry {
+                id: "st-99".into(),
+                sender: CHAT.into(),
+                sender_name: Some("Ada".into()),
+                timestamp: crate::util::now(),
+                kind: crate::gb::StatusKind::Text,
+                text: Some("Hello status".into()),
+                media_path: None,
+                mime: None,
+                deleted_by_sender: false,
+                viewed: false,
+            }),
+            true,
+        );
+        assert_eq!(app.notifications.shown.len(), 1);
+        assert_eq!(app.notifications.shown[0].title, "~Ada");
+        assert_eq!(app.notifications.shown[0].body, "Hello status");
+
+        app.notification_opens
+            .lock()
+            .unwrap()
+            .push(crate::notify::NotificationTarget::status(
+                crate::model::AccountId::first(),
+                CHAT,
+                "st-99",
+            ));
+        app.handle_notification_opens();
+        assert_eq!(app.dialog, Some(Dialog::GbStatuses));
+        assert_eq!(app.gb.status_selected.as_deref(), Some("st-99"));
+    }
+
+    #[test]
+    fn wave2_chat_lock_pin_and_pattern_methods() {
+        let ctx = egui::Context::default();
+        let mut app = unlocked_app();
+        app.apply(
+            Action::SetChatLockWithMethod {
+                method: crate::app_lock::LockMethod::Pin,
+                code: Some("4242".into()),
+            },
+            &ctx,
+        );
+        assert_eq!(
+            app.settings.chat_lock_method,
+            crate::app_lock::LockMethod::Pin
+        );
+        assert!(app.settings.verifies_chat_lock_code("4242"));
+        assert!(!app.settings.verifies_chat_lock_code("0000"));
+
+        app.apply(
+            Action::SetChatLockWithMethod {
+                method: crate::app_lock::LockMethod::Pattern,
+                code: Some("0-2-5-8".into()),
+            },
+            &ctx,
+        );
+        assert_eq!(
+            app.settings.chat_lock_method,
+            crate::app_lock::LockMethod::Pattern
+        );
+        assert!(app.settings.verifies_chat_lock_code("0-1-2-5-8"));
+    }
+
+    #[test]
+    fn wave2_batch_limit_document_toggle_and_extra_mentions() {
+        let ctx = egui::Context::default();
+        let mut app = unlocked_app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let group = "team@g.us";
+        let mut chat = Chat::new(group.into(), "Team".into());
+        chat.participants = vec![
+            "me@s.whatsapp.net".into(),
+            "a@s.whatsapp.net".into(),
+            "b@s.whatsapp.net".into(),
+        ];
+        chat.group_settings = Some(crate::model::GroupSettings {
+            admins: vec!["a@s.whatsapp.net".into()],
+            ..Default::default()
+        });
+        app.me = Some("me@s.whatsapp.net".into());
+        app.chats.push(chat);
+        app.open_chat(group.into());
+
+        // Stage 95 files -> capped at 90.
+        let paths = (0..95).map(|i| PathBuf::from(format!("/tmp/photo-{i}.jpg")));
+        app.stage_all(paths.map(Pending::File));
+        assert_eq!(app.pending.len(), crate::model::MAX_BATCH_ATTACHMENTS);
+
+        // Toggle pending items to documents and back.
+        app.apply(Action::SetPendingAsDocuments(true), &ctx);
+        assert!(
+            app.pending
+                .iter()
+                .all(|staged| matches!(staged.item, Pending::Document(_)))
+        );
+        app.apply(Action::SetPendingAsDocuments(false), &ctx);
+        assert!(
+            app.pending
+                .iter()
+                .all(|staged| matches!(staged.item, Pending::File(_)))
+        );
+
+        // Mention admins stages admin JIDs and merges them into outgoing mentions.
+        app.apply(Action::GbMentionAdmins(group.into()), &ctx);
+        assert_eq!(app.extra_mentions, vec!["a@s.whatsapp.net".to_owned()]);
+        while commands.try_recv().is_ok() {}
+        app.send_text(group.into(), "Hello @admins".into(), None);
+        assert!(app.extra_mentions.is_empty());
+        let sent = std::iter::from_fn(|| commands.try_recv().ok()).find_map(|cmd| match cmd {
+            Command::SendText { mentions, .. } => Some(mentions),
+            _ => None,
+        });
+        assert_eq!(sent, Some(vec!["a@s.whatsapp.net".to_owned()]));
+    }
+
+    #[test]
+    fn wave3_media_visibility_export_guards_and_forward_uncheck_override() {
+        let ctx = egui::Context::default();
+        let mut app = unlocked_app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let chat = "5511999990001@s.whatsapp.net";
+        let dest = "5511999990002@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Alice".into()));
+        app.chats.push(Chat::new(dest.into(), "Bob".into()));
+
+        // 1. Toggling media hidden sets all 3 flags and syncs SetGbConfig + SetGbMediaVisibility.
+        app.apply(Action::GbToggleChatMediaHidden(chat.into()), &ctx);
+        let vis = app.settings.gb.media_visibility_for(chat);
+        assert!(vis.hide_in_chat);
+        assert!(vis.skip_external_save);
+        assert!(vis.skip_media_export);
+        let drained: Vec<Command> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
+        assert!(drained.iter().any(|c| matches!(
+            c,
+            Command::SetGbConfig(cfg) if cfg.private_media_chats.contains(chat)
+        )));
+        assert!(drained.iter().any(|c| matches!(
+            c,
+            Command::SetGbMediaVisibility(set) if set.contains(chat)
+        )));
+
+        // 2. GbDownloadAllChatMedia is refused with translated toast when skip_media_export is true.
+        app.toasts.clear();
+        app.apply(Action::GbDownloadAllChatMedia(chat.into()), &ctx);
+        assert!(
+            app.toasts
+                .iter()
+                .any(|t| t.message == "Media export is disabled for this chat."),
+            "toasts: {:?}",
+            app.toasts
+        );
+
+        // 3. ExportChat with include_media: true forces include_media: false and notifies user.
+        app.toasts.clear();
+        app.apply(
+            Action::ExportChat {
+                chat: chat.into(),
+                include_media: true,
+            },
+            &ctx,
+        );
+        let export_cmd = std::iter::from_fn(|| commands.try_recv().ok()).find_map(|c| match c {
+            Command::ExportChat {
+                chat: c_id,
+                include_media,
+                ..
+            } => Some((c_id, include_media)),
+            _ => None,
+        });
+        assert_eq!(export_cmd, Some((chat.to_owned(), false)));
+        assert!(
+            app.toasts
+                .iter()
+                .any(|t| t.message == "Media export is disabled for this chat.")
+        );
+
+        // 4. Toggling media hidden OFF clears all 3 flags and removes chat from private_media_chats.
+        app.apply(Action::GbToggleChatMediaHidden(chat.into()), &ctx);
+        assert!(app.settings.gb.media_visibility_for(chat).is_default());
+        assert!(!app.settings.gb.chat_media_visibility.contains_key(chat));
+        let drained: Vec<Command> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
+        assert!(drained.iter().any(|c| matches!(
+            c,
+            Command::SetGbMediaVisibility(set) if set.is_empty()
+        )));
+
+        // 5. Per-forward uncheck overrides global defaults ON via Command::ForwardWithOptions.
+        app.settings.gb.strip_forward_tag = true;
+        app.settings.gb.forward_audio_as_voice = true;
+        app.apply(
+            Action::ShowDialog(Dialog::Forward {
+                chat: chat.into(),
+                messages: vec!["msg-1".into()],
+            }),
+            &ctx,
+        );
+        assert!(app.gb.forward_strip_tag);
+        assert!(app.gb.forward_audio_as_voice);
+        // User explicitly unchecks both options for this single forward.
+        app.gb.forward_strip_tag = false;
+        app.gb.forward_audio_as_voice = false;
+        app.forward_recipients = vec![dest.into()];
+        while commands.try_recv().is_ok() {}
+        app.apply(Action::ConfirmForward, &ctx);
+        let fwd_cmd = std::iter::from_fn(|| commands.try_recv().ok()).find(|c| {
+            matches!(
+                c,
+                Command::Forward { .. } | Command::ForwardWithOptions { .. }
+            )
+        });
+        assert!(
+            matches!(
+                fwd_cmd,
+                Some(Command::ForwardWithOptions {
+                    strip_tag: false,
+                    audio_as_voice: false,
+                    ..
+                })
+            ),
+            "expected ForwardWithOptions(false, false), got {fwd_cmd:?}"
+        );
+
+        // 6. When global defaults are OFF and checkboxes are unchecked, legacy Command::Forward is preserved.
+        app.settings.gb.strip_forward_tag = false;
+        app.settings.gb.forward_audio_as_voice = false;
+        app.apply(
+            Action::ShowDialog(Dialog::Forward {
+                chat: chat.into(),
+                messages: vec!["msg-2".into()],
+            }),
+            &ctx,
+        );
+        app.forward_recipients = vec![dest.into()];
+        while commands.try_recv().is_ok() {}
+        app.apply(Action::ConfirmForward, &ctx);
+        let legacy_cmd = std::iter::from_fn(|| commands.try_recv().ok()).find(|c| {
+            matches!(
+                c,
+                Command::Forward { .. } | Command::ForwardWithOptions { .. }
+            )
+        });
+        assert!(
+            matches!(legacy_cmd, Some(Command::Forward { .. })),
+            "expected legacy Command::Forward, got {legacy_cmd:?}"
+        );
     }
 }

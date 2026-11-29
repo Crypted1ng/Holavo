@@ -192,7 +192,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
         .into_iter()
         .filter(|destination| destination.offered(app))
         .collect();
-        let foot = (bottom.len() + 4) as f32 * (PLATE + GAP) + GAP + AVATAR + GAP;
+        let show_downloads =
+            !app.gb.active_downloads.is_empty() || app.settings.gb.download_rules.paused;
+        const GB_ICON: f32 = 18.0;
+        let gb_button_height = GB_ICON + theme::ICON_BUTTON_PAD;
+        let gb_buttons = 5 + usize::from(show_downloads);
+        let foot = bottom.len() as f32 * (PLATE + GAP)
+            + gb_buttons as f32 * (gb_button_height + GAP)
+            + GAP
+            + AVATAR
+            + GAP;
         let minimum = 2.0 * CELL
             + foot
             + if hidden {
@@ -269,30 +278,113 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                     } else {
                         palette.secondary
                     };
-                    if theme::icon_button(ui, Icon::CircleCheck, 18.0, status_color, palette.text, &status_tip).clicked() {
-                        app.actions.push(Action::ShowDialog(crate::model::Dialog::GbStatuses));
+                    if theme::icon_button(
+                        ui,
+                        Icon::CircleCheck,
+                        18.0,
+                        status_color,
+                        palette.text,
+                        &status_tip,
+                    )
+                    .clicked()
+                    {
+                        app.actions
+                            .push(Action::ShowDialog(crate::model::Dialog::GbStatuses));
                     }
                     ui.add_space(GAP);
                     let ghost_on = app.settings.gb.ghost_mode;
-                    let ghost_color = if ghost_on { palette.accent } else { palette.secondary };
+                    let ghost_color = if ghost_on {
+                        palette.accent
+                    } else {
+                        palette.secondary
+                    };
                     let ghost_tip = if ghost_on {
                         gettext(app.locale, "Ghost mode active (click to disable)")
                     } else {
                         gettext(app.locale, "Enable Ghost mode")
                     };
-                    if theme::icon_button(ui, Icon::ShieldOff, 18.0, ghost_color, palette.text, &ghost_tip).clicked() {
+                    if theme::icon_button(
+                        ui,
+                        Icon::ShieldOff,
+                        18.0,
+                        ghost_color,
+                        palette.text,
+                        &ghost_tip,
+                    )
+                    .clicked()
+                    {
                         app.actions.push(Action::GbToggleGhostMode);
                     }
                     ui.add_space(GAP);
                     let blur_on = app.settings.gb.privacy_blur_mode;
-                    let blur_color = if blur_on { palette.accent } else { palette.secondary };
+                    let blur_color = if blur_on {
+                        palette.accent
+                    } else {
+                        palette.secondary
+                    };
                     let blur_tip = if blur_on {
                         gettext(app.locale, "Privacy mode active (Ctrl+Shift+B)")
                     } else {
                         gettext(app.locale, "Enable screen privacy mode (Ctrl+Shift+B)")
                     };
-                    if theme::icon_button(ui, Icon::EyeOff, 18.0, blur_color, palette.text, &blur_tip).clicked() {
+                    if theme::icon_button(
+                        ui,
+                        Icon::EyeOff,
+                        18.0,
+                        blur_color,
+                        palette.text,
+                        &blur_tip,
+                    )
+                    .clicked()
+                    {
                         app.actions.push(Action::GbTogglePrivacyBlur);
+                    }
+                    ui.add_space(GAP);
+                    let dnd_on = app.settings.gb.dnd_mode;
+                    let dnd_color = if dnd_on {
+                        palette.accent
+                    } else {
+                        palette.secondary
+                    };
+                    let dnd_tip = if dnd_on {
+                        gettext(app.locale, "Do Not Disturb active (click to disable)")
+                    } else {
+                        gettext(app.locale, "Enable Do Not Disturb")
+                    };
+                    if theme::icon_button(
+                        ui,
+                        Icon::BellOff,
+                        18.0,
+                        dnd_color,
+                        palette.text,
+                        &dnd_tip,
+                    )
+                    .clicked()
+                    {
+                        app.actions.push(Action::GbToggleDnd);
+                    }
+                    if show_downloads {
+                        ui.add_space(GAP);
+                        let dl_paused = app.settings.gb.download_rules.paused;
+                        let dl_tip = if dl_paused {
+                            gettext(app.locale, "Downloads paused").into_owned()
+                        } else {
+                            gettext(app.locale, "Active downloads ({count})")
+                                .replace("{count}", &app.gb.active_downloads.len().to_string())
+                        };
+                        if theme::icon_button(
+                            ui,
+                            Icon::Download,
+                            18.0,
+                            palette.accent,
+                            palette.text,
+                            &dl_tip,
+                        )
+                        .clicked()
+                        {
+                            app.actions
+                                .push(Action::ShowDialog(crate::model::Dialog::GbDownloads));
+                        }
                     }
                 });
                 for destination in bottom {

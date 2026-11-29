@@ -1010,9 +1010,7 @@ impl Worker {
         }
         self.stickers_syncing = true;
         self.emit(Event::StickerSyncing(true));
-        log::info!(
-            "starting full sticker sync with phone (manual={manual})"
-        );
+        log::info!("starting full sticker sync with phone (manual={manual})");
         let commands = self.commands.clone();
         tokio::spawn(async move {
             use whatsapp_rust::WAPatchName;
@@ -1049,8 +1047,8 @@ impl Worker {
         self.emit_stickers();
         if manual {
             let fav_count = self.saved_stickers().len();
-            let pending_favs = self.favorite_fetches.len()
-                + usize::from(!self.sticker_pace.is_empty());
+            let pending_favs =
+                self.favorite_fetches.len() + usize::from(!self.sticker_pace.is_empty());
             if complete {
                 if pending_favs > 0 || self.picker_downloads() > 0 {
                     self.emit(Event::Info(format!(
@@ -2140,7 +2138,11 @@ mod tests {
         assert_eq!(std::fs::read(&saved_audio).ok(), Some(audio));
         assert_eq!(favorites_listed(&events), Some(vec![saved.clone()]));
         assert!(
-            worker.archive.favorite_sticker(&hash).expect("reads").is_none(),
+            worker
+                .archive
+                .favorite_sticker(&hash)
+                .expect("reads")
+                .is_none(),
             "local-only audio favorite must not queue a silent phone sync"
         );
         assert!(
@@ -2192,6 +2194,9 @@ mod tests {
 
         worker.favorite_sticker_update(&phone_favorite(&bytes, false, now_millis() + 1000));
         assert!(!saved.exists());
-        assert!(!saved_audio.exists(), "orphan .audio.ogg must be cleaned up");
+        assert!(
+            !saved_audio.exists(),
+            "orphan .audio.ogg must be cleaned up"
+        );
     }
 }

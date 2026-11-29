@@ -4,7 +4,7 @@
 use egui::{Align, Key, Layout, Modifiers};
 
 use crate::app::App;
-use crate::app_lock::Forgetting;
+use crate::app_lock::{Forgetting, LockMethod};
 use crate::i18n::gettext;
 use crate::model::Action;
 use crate::theme;
@@ -12,13 +12,21 @@ use crate::theme;
 /// The password field, which takes the keyboard as the screen appears.
 pub const PASSWORD_ID: &str = "app-lock-password";
 
+/// The PIN keypad focus id.
+pub const PIN_ID: &str = "app-lock-pin";
+
+/// The 3x3 pattern grid focus id.
+pub const PATTERN_ID: &str = "app-lock-pattern";
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     keys(app, ui.ctx());
-    let tagline = gettext(app.locale, "ZapFast is locked");
+    let method = app.settings.app_lock_method;
+    app.app_lock.set_method(method);
+    let tagline = gettext(app.locale, "ZapFast Plus is locked");
     super::login::card(app, ui, "lock", &tagline, |app, ui| {
         match app.app_lock.forgetting {
-            Forgetting::No => password(app, ui),
-            Forgetting::Confirming => confirm_unlink(app, ui),
+            Forgetting::No => unlock_body(app, ui, method),
+            Forgetting::Confirming => confirm_unlink(app, ui, method),
             Forgetting::Unlinking => {
                 let label = gettext(app.locale, "Unlinking this computer…");
                 super::login::busy(ui, app.palette.accent, &label);
@@ -44,51 +52,100 @@ fn keys(app: &mut App, ctx: &egui::Context) {
     });
 }
 
-fn password(app: &mut App, ui: &mut egui::Ui) {
+fn unlock_body(app: &mut App, ui: &mut egui::Ui, method: LockMethod) {
     let palette = app.palette;
     let locale = app.locale;
-    theme::paragraph(
-        ui,
-        gettext(locale, "Enter your password to unlock."),
-        theme::regular(13.5),
-        palette.secondary,
-    );
-    let id = egui::Id::new(PASSWORD_ID);
-    // TextEdit surrenders focus on Enter; take the key before drawing it.
-    let mut submit = ui.memory(|memory| memory.has_focus(id))
-        && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
     let checking = app.app_lock.checking();
-    let field = ui.add_enabled(
-        !checking,
-        egui::TextEdit::singleline(&mut app.app_lock.entry)
-            .id(id)
-            .password(true)
-            .hint_text(gettext(locale, "Password"))
-            .desired_width(f32::INFINITY),
-    );
-    if ui.memory(|memory| memory.focused().is_none()) && !checking {
-        field.request_focus();
+    let mut submit = false;
+
+    match method {
+        LockMethod::Password => {
+            theme::paragraph(
+                ui,
+                gettext(locale, "Enter your password to unlock."),
+                theme::regular(13.5),
+                palette.secondary,
+            );
+            let id = egui::Id::new(PASSWORD_ID);
+            // TextEdit surrenders focus on Enter; take the key before drawing it.
+            submit |= ui.memory(|memory| memory.has_focus(id))
+                && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+            let field = ui.add_enabled(
+                !checking,
+                egui::TextEdit::singleline(&mut app.app_lock.entry)
+                    .id(id)
+                    .password(true)
+                    .hint_text(gettext(locale, "Password"))
+                    .desired_width(f32::INFINITY),
+            );
+            if ui.memory(|memory| memory.focused().is_none()) && !checking {
+                field.request_focus();
+            }
+        }
+        LockMethod::Pin => {
+            theme::paragraph(
+                ui,
+                gettext(locale, "Enter your PIN to unlock."),
+                theme::regular(13.5),
+                palette.secondary,
+            );
+            let pad = super::lock_widgets::show_pin_pad(
+                ui,
+                &palette,
+                locale,
+                egui::Id::new(PIN_ID),
+                &mut app.app_lock.entry,
+                !checking,
+                app.app_lock.wrong,
+            );
+            submit |= pad.submitted;
+        }
+        LockMethod::Pattern => {
+            theme::paragraph(
+                ui,
+                gettext(locale, "Draw your pattern to unlock."),
+                theme::regular(13.5),
+                palette.secondary,
+            );
+            let pattern = super::lock_widgets::show_pattern_grid_localized(
+                ui,
+                &palette,
+                locale,
+                egui::Id::new(PATTERN_ID),
+                &mut app.app_lock.pattern_nodes,
+                !checking,
+                app.app_lock.wrong,
+            );
+            submit |= pattern.completed;
+        }
     }
+
     if let Some(wait) = app.app_lock.wait_left() {
         let seconds = wait.as_secs_f32().ceil().max(1.0) as u64;
-        let text = gettext(
-            locale,
-            "Too many wrong passwords. Try again in {seconds} s.",
-        )
-        .replace("{seconds}", &seconds.to_string());
+        let wait_template = match method {
+            LockMethod::Password => gettext(
+                locale,
+                "Too many wrong passwords. Try again in {seconds} s.",
+            ),
+            LockMethod::Pin | LockMethod::Pattern => {
+                gettext(locale, "Too many wrong attempts. Try again in {seconds} s.")
+            }
+        };
+        let text = wait_template.replace("{seconds}", &seconds.to_string());
         theme::paragraph(ui, text, theme::regular(13.0), palette.danger);
         ui.ctx()
             .request_repaint_after(wait.min(std::time::Duration::from_millis(250)));
     } else if app.app_lock.wrong {
-        theme::paragraph(
-            ui,
-            gettext(locale, "Wrong password. Try again."),
-            theme::regular(13.0),
-            palette.danger,
-        );
+        let wrong_text = match method {
+            LockMethod::Password => gettext(locale, "Wrong password. Try again."),
+            LockMethod::Pin => gettext(locale, "Wrong PIN. Try again."),
+            LockMethod::Pattern => gettext(locale, "Wrong pattern. Try again."),
+        };
+        theme::paragraph(ui, wrong_text, theme::regular(13.0), palette.danger);
     }
+
     ui.add_space(4.0);
-    let ready = app.app_lock.can_try();
+    let ready = app.app_lock.can_try_with(method);
     if checking {
         theme::spinner(ui, 20.0, palette.accent);
     } else {
@@ -103,19 +160,17 @@ fn password(app: &mut App, ui: &mut egui::Ui) {
         app.actions.push(Action::UnlockApp);
     }
     ui.add_space(10.0);
-    if theme::link(
-        ui,
-        gettext(locale, "Forgot password? Unlink this computer"),
-        theme::regular(13.0),
-        palette.accent,
-    )
-    .clicked()
-    {
+    let forgot_label = match method {
+        LockMethod::Password => gettext(locale, "Forgot password? Unlink this computer"),
+        LockMethod::Pin => gettext(locale, "Forgot PIN? Unlink this computer"),
+        LockMethod::Pattern => gettext(locale, "Forgot pattern? Unlink this computer"),
+    };
+    if theme::link(ui, forgot_label, theme::regular(13.0), palette.accent).clicked() {
         app.actions.push(Action::ForgotAppPassword(true));
     }
 }
 
-fn confirm_unlink(app: &mut App, ui: &mut egui::Ui) {
+fn confirm_unlink(app: &mut App, ui: &mut egui::Ui, method: LockMethod) {
     let palette = app.palette;
     let locale = app.locale;
     theme::text(
@@ -124,15 +179,21 @@ fn confirm_unlink(app: &mut App, ui: &mut egui::Ui) {
         theme::semibold(16.0),
         palette.text,
     );
-    theme::paragraph(
-        ui,
-        gettext(
+    let explanation = match method {
+        LockMethod::Password => gettext(
             locale,
             "Without the password, the only way back in is to unlink. This removes the device from WhatsApp, deletes the chats stored here, and turns the app lock off. You can link again with a new code.",
         ),
-        theme::regular(13.5),
-        palette.text,
-    );
+        LockMethod::Pin => gettext(
+            locale,
+            "Without the PIN, the only way back in is to unlink. This removes the device from WhatsApp, deletes the chats stored here, and turns the app lock off. You can link again with a new code.",
+        ),
+        LockMethod::Pattern => gettext(
+            locale,
+            "Without the pattern, the only way back in is to unlink. This removes the device from WhatsApp, deletes the chats stored here, and turns the app lock off. You can link again with a new code.",
+        ),
+    };
+    theme::paragraph(ui, explanation, theme::regular(13.5), palette.text);
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

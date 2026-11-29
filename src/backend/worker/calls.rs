@@ -769,10 +769,59 @@ impl Worker {
         if !calls::is_offer(action) {
             return;
         }
+        let group = calls::offer_is_group(incoming);
+        let chat = self.offer_chat(incoming, group);
+        let caller = self.canonical(&incoming.action.call_creator().to_non_ad());
+        let is_known_contact = self.contacts.contains_key(&caller)
+            || self.archive.contact(&caller).ok().flatten().is_some()
+            || self.archive.chat(&caller).ok().flatten().is_some();
+        let block_action = self
+            .gb
+            .call_block_for(&caller, is_known_contact)
+            .or_else(|| {
+                (!group && chat != caller)
+                    .then(|| self.gb.call_block_for(&chat, is_known_contact))
+                    .flatten()
+            });
+        match block_action {
+            Some(crate::gb::CallBlockAction::Reject) => {
+                if let Some(client) = self.client.as_ref() {
+                    match client.voip().reject(incoming).await {
+                        Ok(()) => log::info!(
+                            "[CALL] rejected blocked incoming offer call_id={}",
+                            action.call_id()
+                        ),
+                        Err(error) => {
+                            log::warn!("[CALL] could not reject blocked incoming offer: {error}")
+                        }
+                    }
+                }
+                self.file_call_entry(CallEntry {
+                    chat,
+                    caller: group.then_some(caller),
+                    call_id: action.call_id().to_owned(),
+                    from_me: false,
+                    timestamp: crate::util::now(),
+                    video: calls::offer_is_video(action),
+                    status: calls::CallOutcome::Declined,
+                    duration: 0,
+                    group,
+                    participants: None,
+                });
+                return;
+            }
+            Some(crate::gb::CallBlockAction::Silence) => {
+                log::debug!(
+                    "[CALL] silenced blocked incoming offer call_id={}",
+                    action.call_id()
+                );
+                return;
+            }
+            None => {}
+        }
         // A group call this device cannot join yet rings on the phone alone. Nothing goes back to
         // WhatsApp, not even while another call is up here, since a refusal could stop the phone
         // ringing; the window only says who is calling and to answer there.
-        let group = calls::offer_is_group(incoming);
         if group && !calls::group_calls_enabled() {
             self.ring_on_phone_only(incoming);
             return;
@@ -803,7 +852,6 @@ impl Worker {
             }
             return;
         }
-        let chat = self.offer_chat(incoming, group);
         // A broadcast or newsletter offer never reaches the call surface, and neither does a
         // group's offer that names something other than a group. The worker is the boundary: such
         // an offer is refused here rather than rung, so no call is created and no history entry is
@@ -2039,5 +2087,72 @@ mod tests {
             })
         ));
         assert!(missed_call_stub(StubType::GROUP_CREATE).is_none());
+    }
+
+    #[tokio::test]
+    async fn blocked_and_unknown_callers_are_rejected_or_silenced_before_ringing() {
+        use whatsapp_rust::wacore::types::call::{CallAction, IncomingCall};
+        const BLOCKED_REJECT: &str = "5511999991001@s.whatsapp.net";
+        const BLOCKED_SILENCE: &str = "5511999991002@s.whatsapp.net";
+        const UNKNOWN_CALLER: &str = "5511999991003@s.whatsapp.net";
+
+        let make_offer = |caller: &str, call_id: &str| {
+            IncomingCall::builder()
+                .from(caller.parse().unwrap())
+                .stanza_id(format!("stanza-{call_id}"))
+                .offline(false)
+                .action(CallAction::Offer {
+                    call_id: call_id.to_owned(),
+                    call_creator: caller.parse().unwrap(),
+                    caller_pn: None,
+                    caller_country_code: None,
+                    device_class: None,
+                    joinable: false,
+                    is_video: false,
+                    audio: Vec::new(),
+                    group_jid: None,
+                })
+                .build()
+        };
+
+        let (mut worker, _events, _inbox, _wa) = super::super::receipt_tests::worker();
+        worker
+            .gb
+            .blocked_callers
+            .insert(BLOCKED_REJECT.into(), crate::gb::CallBlockAction::Reject);
+        worker
+            .gb
+            .blocked_callers
+            .insert(BLOCKED_SILENCE.into(), crate::gb::CallBlockAction::Silence);
+        worker.gb.block_unknown_callers = true;
+
+        // 1. Reject rule does not ring and files a local Declined call entry.
+        worker
+            .call_signaling(&make_offer(BLOCKED_REJECT, "call-rej"))
+            .await;
+        assert!(worker.call.is_none());
+        let log = worker.archive.call_log(10).unwrap();
+        assert_eq!(log.len(), 1);
+        assert!(matches!(
+            log[0].content,
+            Content::Call {
+                status: calls::CallOutcome::Declined,
+                ..
+            }
+        ));
+
+        // 2. Silence rule neither rings nor files a declined entry.
+        worker
+            .call_signaling(&make_offer(BLOCKED_SILENCE, "call-sil"))
+            .await;
+        assert!(worker.call.is_none());
+        assert_eq!(worker.archive.call_log(10).unwrap().len(), 1);
+
+        // 3. Unknown caller is auto-rejected and logged as Declined.
+        worker
+            .call_signaling(&make_offer(UNKNOWN_CALLER, "call-unk"))
+            .await;
+        assert!(worker.call.is_none());
+        assert_eq!(worker.archive.call_log(10).unwrap().len(), 2);
     }
 }

@@ -342,6 +342,14 @@ pub struct GroupSettings {
     pub super_admins: Vec<String>,
 }
 
+/// A pending group membership approval request returned by WhatsApp.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupJoinRequest {
+    pub jid: String,
+    pub requested_at: Option<i64>,
+    pub request_method: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct LastMessage {
     pub from_me: bool,
@@ -1895,6 +1903,15 @@ fn with_caption(label: &str, caption: &Option<String>) -> String {
 /// Maximum size of an attachment downloaded without the reader asking.
 pub(crate) const ATTACHMENT_DOWNLOAD_LIMIT: u64 = 64 * 1024 * 1024;
 
+/// Maximum size of a WhatsApp document upload (2 GiB).
+pub const WHATSAPP_MAX_DOCUMENT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// Minimum attachment size that uses streaming disk-backed encryption and upload (16 MiB).
+pub const STREAM_UPLOAD_THRESHOLD: u64 = 16 * 1024 * 1024;
+
+/// Maximum attachments staged in a single batch (module 38).
+pub const MAX_BATCH_ATTACHMENTS: usize = 90;
+
 /// Attachment metadata, download state, and optional local file. Download keys
 /// remain in the archive's raw message.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2767,6 +2784,20 @@ pub enum Dialog {
     GbSelectText(String),
     /// Sets a custom wallpaper colour or image for a single conversation.
     GbChatWallpaper(ChatId),
+    /// In-app web reader / integrated browser dialog (module 26).
+    GbBrowser,
+    /// Per-contact or per-group privacy overrides dialog (modules 9 & 10).
+    GbChatPrivacy(ChatId),
+    /// Incoming call blocker rules manager (module 11).
+    GbCallBlocker,
+    /// Selective archive message and media cleanup dialog (module 25).
+    GbSelectiveCleanup,
+    /// Local encrypted `.zfbackup` backup and restore dialog (module 75).
+    GbBackupRestore,
+    /// Encrypted `.zftransfer` device-to-device history transfer dialog (module 76).
+    GbHistoryTransfer,
+    /// Active and queued attachment downloads manager (module 42).
+    GbDownloads,
 }
 
 /// One recipient's receipts for one of our group messages.
@@ -3768,6 +3799,127 @@ pub enum Action {
     GbHideViewOnce {
         chat: ChatId,
         message: String,
+    },
+    /// Opens a URL directly in the system default browser, bypassing the integrated reader.
+    OpenUrlExternal(String),
+    /// Navigates the integrated browser to `url` and opens `Dialog::GbBrowser`.
+    GbBrowserNavigate(String),
+    /// Steps back in the integrated browser history.
+    GbBrowserBack,
+    /// Steps forward in the integrated browser history.
+    GbBrowserForward,
+    /// Reloads the current page in the integrated browser.
+    GbBrowserReload,
+    /// Changes the active emoji rendering style at runtime (module 47).
+    GbSetEmojiStyle(crate::emoji::EmojiStyle),
+    /// Opens a folder picker for a custom emoji image directory (module 47).
+    GbPickEmojiDir,
+    /// Clears cached downloaded emoji style images from disk (module 47).
+    GbClearEmojiCache,
+    /// Toggles internal Do Not Disturb mode (pauses WhatsApp link and silences notifications).
+    GbToggleDnd,
+    /// Selects the active voice-changer preset for outgoing voice notes (module 22).
+    GbSetVoiceEffect(crate::voice::VoiceEffect),
+    /// Generates a local preview of the pending voice recording with the active effect (module 22).
+    GbPreviewVoiceEffect,
+    /// Opens forwarding for an audio message configured to re-encode as a fresh voice note (module 20b).
+    GbForwardAudioAsVoice {
+        chat: ChatId,
+        message: String,
+    },
+    /// Toggles inline media hiding for a single conversation (module 41).
+    GbToggleChatMediaHidden(ChatId),
+    /// Replaces all per-chat media visibility flags for `chat` (module 41).
+    GbSetChatMediaVisibility(ChatId, crate::gb::ChatMediaVisibility),
+    /// Reveals one hidden media bubble for the current session (module 41).
+    GbRevealHiddenMedia {
+        chat: ChatId,
+        message: String,
+    },
+    /// Re-hides a previously revealed hidden media bubble (module 41).
+    GbHideMedia {
+        chat: ChatId,
+        message: String,
+    },
+    /// Opens the per-chat privacy dialog for `chat` (modules 9 & 10).
+    GbOpenChatPrivacy(ChatId),
+    /// Saves per-chat privacy overrides for `chat` (modules 9 & 10).
+    GbSetChatPrivacy(ChatId, crate::gb::ChatPrivacyOverride),
+    /// Removes per-chat privacy overrides for `chat` (modules 9 & 10).
+    GbClearChatPrivacy(ChatId),
+    /// Sets or clears (`None`) an incoming call block rule for `chat` (module 11).
+    GbSetCallBlock(ChatId, Option<crate::gb::CallBlockAction>),
+    /// Publishes a text WhatsApp Status update (`status@broadcast`).
+    GbPublishStatusText {
+        text: String,
+    },
+    /// Picks an image or video file and publishes it as a Status update (modules 30 & 31).
+    GbPickStatusMedia {
+        hd: bool,
+        segment_secs: u32,
+        caption: String,
+    },
+    /// Toggles per-contact new-status notifications (module 32).
+    GbToggleWatchStatus(ChatId),
+    /// Requests a dry-run preview for the current selective cleanup filter (module 25).
+    GbPreviewSelectiveCleanup,
+    /// Executes selective cleanup for the current filter (module 25).
+    GbExecuteSelectiveCleanup,
+    /// Opens a save picker and exports a `.zfbackup` archive (module 75).
+    GbExportBackup,
+    /// Opens a file picker and restores a `.zfbackup` archive (module 75).
+    GbImportBackup,
+    /// Opens a save picker and exports an encrypted `.zftransfer` bundle (module 76).
+    GbExportTransfer,
+    /// Opens a file picker and merges an encrypted `.zftransfer` bundle (module 76).
+    GbImportTransfer,
+    /// Cancels an active or queued attachment download (module 42).
+    GbCancelDownload {
+        chat: ChatId,
+        message: String,
+        card: Option<usize>,
+    },
+    /// Pauses or resumes automatic background attachment downloads (module 42).
+    GbPauseDownloads(bool),
+    /// Updates the per-chat automatic download policy override (module 42).
+    GbSetChatDownloadPolicy(ChatId, crate::gb::ChatDownloadPolicy),
+    /// Applies a promote/demote/remove operation to multiple group members at once (module 69).
+    GbBulkGroupMembers {
+        chat: ChatId,
+        members: Vec<String>,
+        change: crate::group_admin::MemberChange,
+    },
+    /// Fetches pending membership approval requests for `chat` (module 69).
+    GbRefreshGroupRequests(ChatId),
+    /// Approves or rejects a pending membership request (module 69).
+    GbHandleGroupRequest {
+        chat: ChatId,
+        participant: String,
+        approve: bool,
+    },
+    /// Exports the group's member list as UTF-8 CSV respecting `filter` (module 69).
+    GbExportGroupMembersCsv {
+        chat: ChatId,
+        filter: String,
+    },
+    /// Inserts or stages a mention of all group members in the composer (module 69).
+    GbMentionAll(ChatId),
+    /// Inserts or stages mentions of all group admins in the composer (module 69).
+    GbMentionAdmins(ChatId),
+    /// Requests fresh group metadata from WhatsApp (module 69).
+    GbRefreshGroupInfo(ChatId),
+    /// Cancels every in-flight upload belonging to `chat` (module 38).
+    CancelChatUploads(ChatId),
+    /// Switches staged attachments between media mode and lossless document mode (module 36).
+    SetPendingAsDocuments(bool),
+    /// Selects the unlock method (Password, PIN, Pattern) for the app lock form (modules 55 & 57).
+    SetAppLockMethod(crate::app_lock::LockMethod),
+    /// Selects the unlock method (Password, PIN, Pattern) for locked chats (modules 55 & 57).
+    SetChatLockMethod(crate::app_lock::LockMethod),
+    /// Sets or clears the locked-chats verifier using an explicit lock method (modules 55 & 57).
+    SetChatLockWithMethod {
+        method: crate::app_lock::LockMethod,
+        code: Option<String>,
     },
 }
 

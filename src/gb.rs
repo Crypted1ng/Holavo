@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{ChatId, Message};
+use crate::model::{ChatId, GroupJoinRequest, Message};
 use crate::settings::WallpaperColor;
 
 /// Quick reply template expanded from `/shortcut` in the composer.
@@ -152,6 +152,308 @@ impl ViewOncePairingProfile {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_max_inline_video_mb() -> u32 {
+    64
+}
+
+fn default_max_batch_attachments() -> usize {
+    crate::model::MAX_BATCH_ATTACHMENTS
+}
+
+fn default_max_auto_mb() -> u32 {
+    64
+}
+
+fn default_max_concurrent() -> u8 {
+    3
+}
+
+fn default_status_video_segment_secs() -> u32 {
+    30
+}
+
+/// How outgoing videos larger than `max_inline_video_mb` (or non-MP4 formats) are handled (module 36).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VideoSendMode {
+    /// Compress videos above `max_inline_video_mb` or non-MP4; send very large files as document.
+    #[default]
+    AutoSmart,
+    /// Always compress/transcode to fit inline within `max_inline_video_mb`.
+    CompressToFit,
+    /// Send videos above `max_inline_video_mb` losslessly as documents (up to 2 GiB).
+    SendLargeAsDocument,
+}
+
+impl VideoSendMode {
+    pub const ALL: [Self; 3] = [
+        Self::AutoSmart,
+        Self::CompressToFit,
+        Self::SendLargeAsDocument,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::AutoSmart => "Smart (compress or send as document)",
+            Self::CompressToFit => "Always compress to fit inline",
+            Self::SendLargeAsDocument => "Send large videos as document",
+        }
+    }
+}
+
+/// Per-chat media visibility and external-storage privacy settings (module 41).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChatMediaVisibility {
+    /// Mask media inline in the conversation and info gallery until clicked.
+    pub hide_in_chat: bool,
+    /// Keep downloaded files in the private cache instead of `download_folder`.
+    pub skip_external_save: bool,
+    /// Exclude this chat from bulk "Download all media" and media exports.
+    pub skip_media_export: bool,
+}
+
+impl ChatMediaVisibility {
+    pub const fn is_default(self) -> bool {
+        !self.hide_in_chat && !self.skip_external_save && !self.skip_media_export
+    }
+}
+
+/// Attachment media category evaluated by [`DownloadRules::allows_auto`] (module 42).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DownloadMediaKind {
+    Photo,
+    Audio,
+    Video,
+    Document,
+    Sticker,
+}
+
+/// Per-chat automatic download policy override (module 42).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatDownloadPolicy {
+    /// Follow the global automatic download rules.
+    #[default]
+    Inherit,
+    /// Always auto-download eligible attachments in this chat (up to `max_auto_mb`).
+    AlwaysAuto,
+    /// Never auto-download attachments in this chat.
+    ManualOnly,
+    /// Auto-download only lightweight media (photos, audio/voice, stickers).
+    WifiLight,
+}
+
+impl ChatDownloadPolicy {
+    pub const ALL: [Self; 4] = [
+        Self::Inherit,
+        Self::AlwaysAuto,
+        Self::ManualOnly,
+        Self::WifiLight,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Inherit => "Follow global rules",
+            Self::AlwaysAuto => "Always auto-download",
+            Self::ManualOnly => "Manual only",
+            Self::WifiLight => "Light (photos & audio only)",
+        }
+    }
+}
+
+/// Advanced automatic and concurrent attachment download rules (module 42).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DownloadRules {
+    #[serde(default = "default_true")]
+    pub auto_photos: bool,
+    #[serde(default = "default_true")]
+    pub auto_audio: bool,
+    #[serde(default = "default_true")]
+    pub auto_videos: bool,
+    #[serde(default = "default_true")]
+    pub auto_documents: bool,
+    #[serde(default = "default_true")]
+    pub auto_stickers: bool,
+    /// Maximum automatic download size in MiB (`1..=512`, default `64`).
+    #[serde(default = "default_max_auto_mb")]
+    pub max_auto_mb: u32,
+    /// Maximum concurrent attachment downloads (`1..=8`, default `3`).
+    #[serde(default = "default_max_concurrent")]
+    pub max_concurrent: u8,
+    /// Pause all automatic background downloads (manual clicks still proceed).
+    pub paused: bool,
+    /// Per-chat automatic download policy overrides.
+    pub chat_overrides: BTreeMap<ChatId, ChatDownloadPolicy>,
+}
+
+impl Default for DownloadRules {
+    fn default() -> Self {
+        Self {
+            auto_photos: true,
+            auto_audio: true,
+            auto_videos: true,
+            auto_documents: true,
+            auto_stickers: true,
+            max_auto_mb: 64,
+            max_concurrent: 3,
+            paused: false,
+            chat_overrides: BTreeMap::new(),
+        }
+    }
+}
+
+impl DownloadRules {
+    /// Maximum automatic download size in bytes, clamped to `1..=512` MiB.
+    pub fn max_auto_bytes(&self) -> u64 {
+        u64::from(self.max_auto_mb.clamp(1, 512)) * 1024 * 1024
+    }
+
+    /// Maximum simultaneous downloads, clamped to `1..=8`.
+    pub fn effective_max_concurrent(&self) -> usize {
+        usize::from(self.max_concurrent.clamp(1, 8))
+    }
+
+    /// Effective download policy configured for `chat`.
+    pub fn policy_for(&self, chat: &str) -> ChatDownloadPolicy {
+        self.chat_overrides
+            .get(chat)
+            .copied()
+            .unwrap_or(ChatDownloadPolicy::Inherit)
+    }
+
+    /// Whether an attachment of `kind` and `size` bytes in `chat` may auto-download
+    /// given the account's master `global_auto` toggle.
+    pub fn allows_auto(
+        &self,
+        global_auto: bool,
+        chat: &str,
+        kind: DownloadMediaKind,
+        size: u64,
+    ) -> bool {
+        if self.paused {
+            return false;
+        }
+        if size > self.max_auto_bytes() {
+            return false;
+        }
+        match self.policy_for(chat) {
+            ChatDownloadPolicy::ManualOnly => false,
+            ChatDownloadPolicy::AlwaysAuto => true,
+            ChatDownloadPolicy::WifiLight => matches!(
+                kind,
+                DownloadMediaKind::Photo | DownloadMediaKind::Audio | DownloadMediaKind::Sticker
+            ),
+            ChatDownloadPolicy::Inherit => {
+                if !global_auto {
+                    return false;
+                }
+                match kind {
+                    DownloadMediaKind::Photo => self.auto_photos,
+                    DownloadMediaKind::Audio => self.auto_audio,
+                    DownloadMediaKind::Video => self.auto_videos,
+                    DownloadMediaKind::Document => self.auto_documents,
+                    DownloadMediaKind::Sticker => self.auto_stickers,
+                }
+            }
+        }
+    }
+}
+
+/// Snapshot of an active or queued attachment download reported by the worker (module 42).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DownloadItemSnapshot {
+    pub chat: ChatId,
+    pub message: String,
+    pub card: Option<usize>,
+    pub name: String,
+    pub size: u64,
+    pub percent: u8,
+    pub manual: bool,
+    pub queued: bool,
+}
+
+/// Per-contact or per-group privacy overrides (modules 9 & 10).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChatPrivacyOverride {
+    /// Suppress read/played receipts (blue ticks) for this chat.
+    pub hide_blue_ticks: bool,
+    /// Suppress active delivery receipts (second tick) for this chat.
+    pub hide_second_tick: bool,
+    /// Suppress typing and recording indicators in this chat.
+    pub hide_typing_recording: bool,
+    /// Suppress status view receipts for this contact's statuses.
+    pub hide_status_view: bool,
+    /// Override global View-Once preservation (`None` inherits the global setting).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hide_view_once: Option<bool>,
+    /// Per-chat Ghost Mode: hides blue ticks, typing/recording, status views, and skips auto-replies.
+    pub ghost_mode: bool,
+}
+
+impl ChatPrivacyOverride {
+    pub const fn is_default(self) -> bool {
+        !self.hide_blue_ticks
+            && !self.hide_second_tick
+            && !self.hide_typing_recording
+            && !self.hide_status_view
+            && self.hide_view_once.is_none()
+            && !self.ghost_mode
+    }
+
+    /// Merges two overrides (for example when a `@lid` key canonicalizes onto an existing PN key),
+    /// preserving any enabled privacy protection from either side.
+    pub const fn merge(self, other: Self) -> Self {
+        Self {
+            hide_blue_ticks: self.hide_blue_ticks || other.hide_blue_ticks,
+            hide_second_tick: self.hide_second_tick || other.hide_second_tick,
+            hide_typing_recording: self.hide_typing_recording || other.hide_typing_recording,
+            hide_status_view: self.hide_status_view || other.hide_status_view,
+            hide_view_once: match (self.hide_view_once, other.hide_view_once) {
+                (Some(a), Some(b)) => Some(a || b),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                (None, None) => None,
+            },
+            ghost_mode: self.ghost_mode || other.ghost_mode,
+        }
+    }
+}
+
+/// Action applied when a blocked caller places an incoming call (module 11).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallBlockAction {
+    /// Actively decline the call with a `<reject>` stanza and log a declined call.
+    #[default]
+    Reject,
+    /// Silently suppress the offer locally without ringing or notifying.
+    Silence,
+}
+
+impl CallBlockAction {
+    pub const ALL: [Self; 2] = [Self::Reject, Self::Silence];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Reject => "Reject call",
+            Self::Silence => "Silence (ignore)",
+        }
+    }
+}
+
+/// Role filter for the group members list in the info panel (module 69).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GroupMemberFilter {
+    #[default]
+    All,
+    Admins,
+    Members,
 }
 
 /// Archive metadata key storing this account's pre-Ghost server privacy snapshot.
@@ -356,7 +658,7 @@ impl GhostSavedPrivacy {
 }
 
 /// Backend-side GB flags forwarded to the WhatsApp worker via `Command::SetGbConfig`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GbWorkerConfig {
     pub freeze_last_seen: bool,
     pub hide_second_tick: bool,
@@ -376,6 +678,34 @@ pub struct GbWorkerConfig {
     pub view_once_android_business: bool,
     /// Selected companion pairing profile when `view_once_android_pairing` is enabled.
     pub view_once_pairing_profile: ViewOncePairingProfile,
+    /// Per-contact and per-group privacy overrides (modules 9 & 10).
+    pub chat_privacy: BTreeMap<ChatId, ChatPrivacyOverride>,
+    /// Per-contact call block rules (module 11).
+    pub blocked_callers: BTreeMap<ChatId, CallBlockAction>,
+    /// Automatically reject incoming calls from numbers not in the address book (module 11).
+    pub block_unknown_callers: bool,
+    /// Keep WhatsApp availability online via periodic heartbeats (module 13).
+    pub always_online: bool,
+    /// Internal Do Not Disturb mode: pauses WhatsApp connection and silences notifications.
+    pub dnd_mode: bool,
+    /// Strip forwarded tag when forwarding messages (module 20).
+    pub strip_forward_tag: bool,
+    /// Re-encode forwarded audio messages as freshly recorded voice notes by default (module 20b).
+    pub forward_audio_as_voice: bool,
+    /// Active voice-changer effect for outgoing voice notes (module 22).
+    pub voice_changer: crate::voice::VoiceEffect,
+    /// Handling strategy for large or non-MP4 outgoing videos (module 36).
+    pub video_send_mode: VideoSendMode,
+    /// Inline video size cap in MiB (`16..=100`, default `64`) (module 36).
+    pub max_inline_video_mb: u32,
+    /// Chats whose downloaded media stays inside the private app cache (module 41).
+    pub private_media_chats: HashSet<ChatId>,
+    /// Advanced automatic and concurrent attachment download rules (module 42).
+    pub download_rules: DownloadRules,
+    /// Publish outgoing Status images/videos in high quality (module 31).
+    pub status_hd_quality: bool,
+    /// Segment length in seconds (`30` or `60`) when splitting long Status videos (module 30).
+    pub status_video_segment_secs: u32,
 }
 
 impl Default for GbWorkerConfig {
@@ -394,7 +724,108 @@ impl Default for GbWorkerConfig {
             view_once_android_pairing: false,
             view_once_android_business: false,
             view_once_pairing_profile: ViewOncePairingProfile::default(),
+            chat_privacy: BTreeMap::new(),
+            blocked_callers: BTreeMap::new(),
+            block_unknown_callers: false,
+            always_online: false,
+            dnd_mode: false,
+            strip_forward_tag: false,
+            forward_audio_as_voice: false,
+            voice_changer: crate::voice::VoiceEffect::default(),
+            video_send_mode: VideoSendMode::default(),
+            max_inline_video_mb: 64,
+            private_media_chats: HashSet::new(),
+            download_rules: DownloadRules::default(),
+            status_hd_quality: true,
+            status_video_segment_secs: 30,
         }
+    }
+}
+
+impl GbWorkerConfig {
+    /// Returns the effective merged privacy flags for `chat` (combining global
+    /// settings with any per-chat `chat_privacy` override).
+    pub fn effective_privacy(&self, chat: &str) -> ChatPrivacyOverride {
+        let ov = self.chat_privacy.get(chat).copied().unwrap_or_default();
+        let ghost = self.ghost_mode || ov.ghost_mode;
+        ChatPrivacyOverride {
+            hide_blue_ticks: ghost
+                || self.hide_second_tick
+                || ov.hide_blue_ticks
+                || ov.hide_second_tick,
+            hide_second_tick: ghost || self.hide_second_tick || ov.hide_second_tick,
+            hide_typing_recording: ghost || ov.hide_typing_recording,
+            hide_status_view: ghost || self.anonymous_status_view || ov.hide_status_view,
+            hide_view_once: Some(self.preserve_view_once_for(chat)),
+            ghost_mode: ghost,
+        }
+    }
+
+    /// Whether read/played receipts (blue ticks) are suppressed for `chat`.
+    pub fn hide_blue_ticks_for(&self, chat: &str) -> bool {
+        let ov = self.chat_privacy.get(chat).copied().unwrap_or_default();
+        self.ghost_mode
+            || self.hide_second_tick
+            || ov.ghost_mode
+            || ov.hide_blue_ticks
+            || ov.hide_second_tick
+    }
+
+    /// Whether active delivery receipts (second tick) are suppressed for `chat`.
+    pub fn hide_second_tick_for(&self, chat: &str) -> bool {
+        let ov = self.chat_privacy.get(chat).copied().unwrap_or_default();
+        self.ghost_mode || self.hide_second_tick || ov.ghost_mode || ov.hide_second_tick
+    }
+
+    /// Whether any global or per-chat setting requires passive delivery receipts.
+    pub fn any_hide_second_tick(&self) -> bool {
+        self.ghost_mode
+            || self.hide_second_tick
+            || self
+                .chat_privacy
+                .values()
+                .any(|ov| ov.hide_second_tick || ov.ghost_mode)
+    }
+
+    /// Whether typing and recording chat-state indicators are suppressed for `chat`.
+    pub fn hide_typing_for(&self, chat: &str) -> bool {
+        let ov = self.chat_privacy.get(chat).copied().unwrap_or_default();
+        self.ghost_mode || ov.ghost_mode || ov.hide_typing_recording
+    }
+
+    /// Whether status view receipts are suppressed for `sender`.
+    pub fn hide_status_view_for(&self, sender: &str) -> bool {
+        let ov = self.chat_privacy.get(sender).copied().unwrap_or_default();
+        self.ghost_mode || self.anonymous_status_view || ov.ghost_mode || ov.hide_status_view
+    }
+
+    /// Whether incoming View-Once media in `chat` should be preserved locally.
+    pub fn preserve_view_once_for(&self, chat: &str) -> bool {
+        let ov = self.chat_privacy.get(chat).copied().unwrap_or_default();
+        match ov.hide_view_once {
+            Some(explicit) => explicit,
+            None => self.preserve_view_once || ov.ghost_mode,
+        }
+    }
+
+    /// Returns the incoming call blocking action for `chat`, if any.
+    pub fn call_block_for(&self, chat: &str, is_known_contact: bool) -> Option<CallBlockAction> {
+        if let Some(&action) = self.blocked_callers.get(chat) {
+            return Some(action);
+        }
+        if self.block_unknown_callers && !is_known_contact {
+            return Some(CallBlockAction::Reject);
+        }
+        None
+    }
+
+    /// Whether Always Online mode is actively allowed (passive presence and DND take precedence).
+    pub fn effective_always_online(&self) -> bool {
+        self.always_online
+            && !self.ghost_mode
+            && !self.freeze_last_seen
+            && !self.hide_second_tick
+            && !self.dnd_mode
     }
 }
 
@@ -484,6 +915,60 @@ pub struct GbSettings {
     pub monospace_messages: bool,
     /// 30. Per-chat wallpaper overrides (colour or image path).
     pub chat_wallpapers: BTreeMap<ChatId, ChatWallpaper>,
+
+    // --- Encaminhamento, voz, navegador e mídia avançada ---
+    /// 20. Strip the "Forwarded" tag when forwarding messages.
+    pub strip_forward_tag: bool,
+    /// 20b. Re-encode forwarded audio as freshly recorded voice notes by default.
+    pub forward_audio_as_voice: bool,
+    /// 22. Active voice-changer preset applied to outgoing voice recordings.
+    pub voice_changer: crate::voice::VoiceEffect,
+    /// 26. Open HTTP/HTTPS links inside the built-in reader browser instead of externally.
+    pub integrated_browser: bool,
+    /// 36. Handling mode for large or non-MP4 outgoing videos.
+    pub video_send_mode: VideoSendMode,
+    /// 36b. Inline video size ceiling in MiB (`16..=100`, default `64`).
+    #[serde(default = "default_max_inline_video_mb")]
+    pub max_inline_video_mb: u32,
+    /// 38. Maximum number of attachments staged in one batch (default `90`).
+    #[serde(default = "default_max_batch_attachments")]
+    pub max_batch_attachments: usize,
+    /// 41. Per-chat media visibility and external-save privacy controls.
+    pub chat_media_visibility: BTreeMap<ChatId, ChatMediaVisibility>,
+    /// 42. Advanced automatic and concurrent attachment download rules.
+    pub download_rules: DownloadRules,
+
+    // --- Status, privacidade granular, chamadas, notificações, emojis e DND ---
+    /// 31. Upload outgoing Status images and videos in high quality (HD).
+    #[serde(default = "default_true")]
+    pub status_hd_quality: bool,
+    /// 30. Target clip length in seconds (`30` or `60`) when auto-splitting long Status videos.
+    #[serde(default = "default_status_video_segment_secs")]
+    pub status_video_segment_secs: u32,
+    /// 32. Notify when contacts publish a new Status update.
+    pub notify_new_status: bool,
+    /// 32b. Specific contacts watched for new Status notifications (empty = all contacts).
+    pub notify_status_contacts: Vec<ChatId>,
+    /// 9 & 10. Per-contact and per-group privacy overrides.
+    pub chat_privacy: BTreeMap<ChatId, ChatPrivacyOverride>,
+    /// 11. Per-contact incoming call block rules (Reject or Silence).
+    pub blocked_callers: BTreeMap<ChatId, CallBlockAction>,
+    /// 11b. Automatically reject incoming calls from unknown callers.
+    pub block_unknown_callers: bool,
+    /// 13. Always Online mode: keep presence available while connected.
+    pub always_online: bool,
+    /// 61a. Hide sender/chat name and avatar in desktop notifications.
+    pub notify_hide_sender: bool,
+    /// 61b. Hide message body preview in desktop notifications.
+    pub notify_hide_preview: bool,
+    /// 61c. Hide caller name in incoming call notifications.
+    pub notify_hide_caller: bool,
+    /// 47. Runtime-switchable emoji rendering style.
+    pub emoji_style: crate::emoji::EmojiStyle,
+    /// 47b. Custom directory for `EmojiStyle::CustomDir` PNG/SVG overrides.
+    pub emoji_custom_dir: Option<PathBuf>,
+    /// DND. Internal Do Not Disturb mode (pauses WhatsApp connection and silences alerts).
+    pub dnd_mode: bool,
 }
 
 impl Default for GbSettings {
@@ -534,6 +1019,29 @@ impl Default for GbSettings {
             message_font_scale: 1.0,
             monospace_messages: false,
             chat_wallpapers: BTreeMap::new(),
+            strip_forward_tag: false,
+            forward_audio_as_voice: false,
+            voice_changer: crate::voice::VoiceEffect::default(),
+            integrated_browser: false,
+            video_send_mode: VideoSendMode::default(),
+            max_inline_video_mb: 64,
+            max_batch_attachments: crate::model::MAX_BATCH_ATTACHMENTS,
+            chat_media_visibility: BTreeMap::new(),
+            download_rules: DownloadRules::default(),
+            status_hd_quality: true,
+            status_video_segment_secs: 30,
+            notify_new_status: false,
+            notify_status_contacts: Vec::new(),
+            chat_privacy: BTreeMap::new(),
+            blocked_callers: BTreeMap::new(),
+            block_unknown_callers: false,
+            always_online: false,
+            notify_hide_sender: false,
+            notify_hide_preview: false,
+            notify_hide_caller: false,
+            emoji_style: crate::emoji::EmojiStyle::default(),
+            emoji_custom_dir: None,
+            dnd_mode: false,
         }
     }
 }
@@ -555,6 +1063,56 @@ impl GbSettings {
         self.view_once_android_business = profile == ViewOncePairingProfile::Business;
     }
 
+    /// Clamped inline video size ceiling in MiB (`16..=100`).
+    pub fn effective_max_inline_video_mb(&self) -> u32 {
+        self.max_inline_video_mb.clamp(16, 100)
+    }
+
+    /// Clamped Status video split segment length in seconds (`15..=60`).
+    pub fn effective_status_segment_secs(&self) -> u32 {
+        self.status_video_segment_secs.clamp(15, 60)
+    }
+
+    /// Returns media visibility rules for `chat` (defaulting to all false).
+    pub fn media_visibility_for(&self, chat: &str) -> ChatMediaVisibility {
+        self.chat_media_visibility
+            .get(chat)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Set of chats whose downloaded files must remain in the private app cache.
+    pub fn private_media_chats(&self) -> HashSet<ChatId> {
+        self.chat_media_visibility
+            .iter()
+            .filter(|(_, vis)| vis.skip_external_save)
+            .map(|(chat, _)| chat.clone())
+            .collect()
+    }
+
+    /// Returns per-chat privacy overrides for `chat` (defaulting to all false/`None`).
+    pub fn chat_privacy_for(&self, chat: &str) -> ChatPrivacyOverride {
+        self.chat_privacy.get(chat).copied().unwrap_or_default()
+    }
+
+    /// Whether a new status published by `sender` should trigger a notification.
+    pub fn should_notify_status(&self, sender: &str) -> bool {
+        self.notify_new_status
+            && (self.notify_status_contacts.is_empty()
+                || self.notify_status_contacts.iter().any(|id| id == sender))
+    }
+
+    /// Toggles `chat` in the per-contact new-status notification watch list.
+    pub fn toggle_watch_status(&mut self, chat: &str) -> bool {
+        if let Some(pos) = self.notify_status_contacts.iter().position(|id| id == chat) {
+            self.notify_status_contacts.remove(pos);
+            false
+        } else {
+            self.notify_status_contacts.push(chat.to_owned());
+            true
+        }
+    }
+
     pub fn worker_config(&self) -> GbWorkerConfig {
         let view_once_pairing_profile = self.effective_view_once_pairing_profile();
         GbWorkerConfig {
@@ -572,6 +1130,20 @@ impl GbSettings {
             view_once_android_business: view_once_pairing_profile
                 == ViewOncePairingProfile::Business,
             view_once_pairing_profile,
+            chat_privacy: self.chat_privacy.clone(),
+            blocked_callers: self.blocked_callers.clone(),
+            block_unknown_callers: self.block_unknown_callers,
+            always_online: self.always_online,
+            dnd_mode: self.dnd_mode,
+            strip_forward_tag: self.strip_forward_tag,
+            forward_audio_as_voice: self.forward_audio_as_voice,
+            voice_changer: self.voice_changer,
+            video_send_mode: self.video_send_mode,
+            max_inline_video_mb: self.effective_max_inline_video_mb(),
+            private_media_chats: self.private_media_chats(),
+            download_rules: self.download_rules.clone(),
+            status_hd_quality: self.status_hd_quality,
+            status_video_segment_secs: self.effective_status_segment_secs(),
         }
     }
 
@@ -612,7 +1184,6 @@ impl GbSettings {
 }
 
 /// Ephemeral runtime state for GB features (never serialized directly into `settings.json`).
-#[derive(Default)]
 pub struct GbRuntimeState {
     /// Chats with deferred read receipts waiting for the user to send a reply (#3).
     pub pending_read_receipts: HashSet<ChatId>,
@@ -620,6 +1191,53 @@ pub struct GbRuntimeState {
     pub revoked_preserved: HashSet<(ChatId, String)>,
     /// Preserved view-once messages revealed in the current session.
     pub revealed_view_once: HashSet<(ChatId, String)>,
+    /// Hidden per-chat media messages revealed in the current session (module 41).
+    pub revealed_hidden_media: HashSet<(ChatId, String)>,
+    /// Integrated reader/browser runtime state (module 26).
+    pub browser: crate::browser::BrowserState,
+    /// Selective cleanup dialog filter and status (module 25).
+    pub cleanup_filter: crate::archive::cleanup::SelectiveCleanFilter,
+    pub cleanup_preview: Option<crate::archive::cleanup::SelectiveCleanupPreview>,
+    pub cleanup_busy: bool,
+    pub cleanup_status: Option<String>,
+    /// Local backup/restore dialog form and status (module 75).
+    pub backup_passphrase: String,
+    pub backup_include_media: bool,
+    pub backup_include_stickers: bool,
+    pub backup_busy: bool,
+    pub backup_status: Option<String>,
+    /// Device history transfer dialog form and status (module 76).
+    pub transfer_passphrase: String,
+    pub transfer_include_media: bool,
+    pub transfer_busy: bool,
+    pub transfer_status: Option<String>,
+    /// Status publisher form and progress (modules 30 & 31).
+    pub status_publish_busy: bool,
+    pub status_publish_progress: Option<(usize, usize)>,
+    pub status_publish_caption: String,
+    pub status_publish_hd: bool,
+    pub status_publish_seg_secs: u32,
+    pub status_publish_text: String,
+    /// Active chat whose per-chat privacy dialog is open (modules 9 & 10).
+    pub privacy_edit_chat: Option<ChatId>,
+    /// Active and queued attachment downloads snapshot (module 42).
+    pub active_downloads: Vec<DownloadItemSnapshot>,
+    /// Voice-changer local preview state (module 22).
+    pub voice_preview_samples: Option<Vec<f32>>,
+    pub voice_preview_effect: crate::voice::VoiceEffect,
+    pub voice_preview_busy: bool,
+    /// Per-dispatch checkboxes bound inside `Dialog::Forward` (modules 20 & 20b).
+    pub forward_strip_tag: bool,
+    pub forward_audio_as_voice: bool,
+    /// Advanced group member search/filter/selection & join requests (module 69).
+    pub group_member_search: String,
+    pub group_member_filter: GroupMemberFilter,
+    pub group_member_selected: HashSet<ChatId>,
+    pub group_join_requests: HashMap<ChatId, Vec<GroupJoinRequest>>,
+    pub group_requests_loading: HashSet<ChatId>,
+    pub show_invite_qr: bool,
+    /// Search filter in `Dialog::GbCallBlocker` (module 11).
+    pub call_blocker_search: String,
     /// Captured status updates (`status@broadcast`) newest first (#6, #7, #21).
     pub statuses: Vec<StatusEntry>,
     /// Inline translation results keyed by `(chat_id, message_id)` (#16).
@@ -665,6 +1283,86 @@ pub struct GbRuntimeState {
     pub last_tick_sec: i64,
 }
 
+impl Default for GbRuntimeState {
+    fn default() -> Self {
+        Self {
+            pending_read_receipts: HashSet::new(),
+            revoked_preserved: HashSet::new(),
+            revealed_view_once: HashSet::new(),
+            revealed_hidden_media: HashSet::new(),
+            browser: crate::browser::BrowserState::default(),
+            cleanup_filter: crate::archive::cleanup::SelectiveCleanFilter {
+                exclude_starred: true,
+                exclude_pinned: true,
+                delete_media_files: true,
+                ..Default::default()
+            },
+            cleanup_preview: None,
+            cleanup_busy: false,
+            cleanup_status: None,
+            backup_passphrase: String::new(),
+            backup_include_media: false,
+            backup_include_stickers: true,
+            backup_busy: false,
+            backup_status: None,
+            transfer_passphrase: String::new(),
+            transfer_include_media: true,
+            transfer_busy: false,
+            transfer_status: None,
+            status_publish_busy: false,
+            status_publish_progress: None,
+            status_publish_caption: String::new(),
+            status_publish_hd: true,
+            status_publish_seg_secs: 30,
+            status_publish_text: String::new(),
+            privacy_edit_chat: None,
+            active_downloads: Vec::new(),
+            voice_preview_samples: None,
+            voice_preview_effect: crate::voice::VoiceEffect::default(),
+            voice_preview_busy: false,
+            forward_strip_tag: false,
+            forward_audio_as_voice: false,
+            group_member_search: String::new(),
+            group_member_filter: GroupMemberFilter::default(),
+            group_member_selected: HashSet::new(),
+            group_join_requests: HashMap::new(),
+            group_requests_loading: HashSet::new(),
+            show_invite_qr: false,
+            call_blocker_search: String::new(),
+            statuses: Vec::new(),
+            translations: HashMap::new(),
+            translation_tx: None,
+            translation_rx: None,
+            bg_tx: None,
+            bg_rx: None,
+            auto_reply_cooldowns: HashMap::new(),
+            active_reminders: Vec::new(),
+            known_online: HashSet::new(),
+            chat_wallpaper: Default::default(),
+            pending_sticker_confirm: None,
+            pending_voice_confirm: None,
+            pending_call_confirm: None,
+            draft_phone: String::new(),
+            draft_phone_msg: String::new(),
+            draft_sched_chat: String::new(),
+            draft_sched_text: String::new(),
+            draft_sched_minutes: 0,
+            draft_qr_shortcut: String::new(),
+            draft_qr_text: String::new(),
+            draft_ar_keyword: String::new(),
+            draft_ar_reply: String::new(),
+            draft_ar_start_hour: 0,
+            draft_ar_end_hour: 0,
+            draft_ar_groups: false,
+            draft_broadcast_text: String::new(),
+            draft_broadcast_search: String::new(),
+            draft_broadcast_targets: HashSet::new(),
+            status_selected: None,
+            last_tick_sec: 0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TranslationState {
     Loading,
@@ -692,6 +1390,23 @@ pub enum GbBgEvent {
         chat: ChatId,
         path: PathBuf,
     },
+    /// User picked a folder for `EmojiStyle::CustomDir` (module 47).
+    EmojiDirPicked(PathBuf),
+    /// User picked an image or video file to publish as a Status update (modules 30 & 31).
+    StatusMediaPicked {
+        path: PathBuf,
+        hd: bool,
+        segment_secs: u32,
+        caption: String,
+    },
+    /// User picked a destination `.zfbackup` file for local backup export (module 75).
+    BackupExportTarget(PathBuf),
+    /// User picked an existing `.zfbackup` file to restore (module 75).
+    BackupImportSource(PathBuf),
+    /// User picked a destination `.zftransfer` file for device transfer export (module 76).
+    TransferExportTarget(PathBuf),
+    /// User picked an existing `.zftransfer` file to merge import (module 76).
+    TransferImportSource(PathBuf),
 }
 
 impl GbRuntimeState {
@@ -760,7 +1475,9 @@ impl GbRuntimeState {
         serde_json::to_string_pretty(&self.statuses).ok()
     }
 
-    pub fn upsert_status(&mut self, entry: StatusEntry) {
+    /// Inserts a newly captured status update or updates an existing entry's
+    /// local media/caption metadata. Returns `true` only when `entry.id` is new.
+    pub fn upsert_status(&mut self, entry: StatusEntry) -> bool {
         if let Some(existing) = self.statuses.iter_mut().find(|s| s.id == entry.id) {
             if entry.media_path.is_some() {
                 existing.media_path = entry.media_path;
@@ -771,12 +1488,13 @@ impl GbRuntimeState {
             if entry.sender_name.is_some() {
                 existing.sender_name = entry.sender_name;
             }
-            return;
+            return false;
         }
         self.statuses.insert(0, entry);
         if self.statuses.len() > 200 {
             self.statuses.truncate(200);
         }
+        true
     }
 
     pub fn handle_status_revoke(&mut self, status_id: &str, anti_delete: bool) -> bool {
@@ -1504,5 +2222,184 @@ mod tests {
         assert_eq!(blacklist_snap.last, None);
         assert_eq!(blacklist_snap.online.as_deref(), Some("all"));
         assert_eq!(blacklist_snap.read_receipts.as_deref(), Some("all"));
+    }
+
+    #[test]
+    fn upsert_status_returns_true_only_for_new_ids() {
+        let mut rt = GbRuntimeState::default();
+        let entry = StatusEntry {
+            id: "st-new".into(),
+            sender: "5511@s.whatsapp.net".into(),
+            sender_name: Some("Ana".into()),
+            timestamp: 100,
+            kind: StatusKind::Image,
+            text: None,
+            media_path: None,
+            mime: Some("image/jpeg".into()),
+            deleted_by_sender: false,
+            viewed: false,
+        };
+        assert!(rt.upsert_status(entry.clone()));
+        let mut updated = entry;
+        updated.media_path = Some(PathBuf::from("/tmp/status.jpg"));
+        assert!(!rt.upsert_status(updated));
+        assert_eq!(rt.statuses.len(), 1);
+        assert_eq!(
+            rt.statuses[0].media_path.as_deref(),
+            Some(Path::new("/tmp/status.jpg"))
+        );
+    }
+
+    #[test]
+    fn new_gb_settings_fields_deserialize_with_defaults_from_legacy_json() {
+        let legacy: GbSettings = serde_json::from_str("{}").unwrap();
+        assert!(!legacy.strip_forward_tag);
+        assert!(!legacy.forward_audio_as_voice);
+        assert_eq!(legacy.voice_changer, crate::voice::VoiceEffect::None);
+        assert!(!legacy.integrated_browser);
+        assert_eq!(legacy.video_send_mode, VideoSendMode::AutoSmart);
+        assert_eq!(legacy.max_inline_video_mb, 64);
+        assert_eq!(legacy.max_batch_attachments, crate::model::MAX_BATCH_ATTACHMENTS);
+        assert!(legacy.chat_media_visibility.is_empty());
+        assert!(legacy.download_rules.auto_photos);
+        assert!(legacy.download_rules.auto_audio);
+        assert!(legacy.download_rules.auto_videos);
+        assert!(legacy.download_rules.auto_documents);
+        assert!(legacy.download_rules.auto_stickers);
+        assert_eq!(legacy.download_rules.max_auto_mb, 64);
+        assert_eq!(legacy.download_rules.max_concurrent, 3);
+        assert!(!legacy.download_rules.paused);
+        assert!(legacy.status_hd_quality);
+        assert_eq!(legacy.status_video_segment_secs, 30);
+        assert!(!legacy.notify_new_status);
+        assert!(legacy.notify_status_contacts.is_empty());
+        assert!(legacy.chat_privacy.is_empty());
+        assert!(legacy.blocked_callers.is_empty());
+        assert!(!legacy.block_unknown_callers);
+        assert!(!legacy.always_online);
+        assert!(!legacy.notify_hide_sender);
+        assert!(!legacy.notify_hide_preview);
+        assert!(!legacy.notify_hide_caller);
+        assert_eq!(legacy.emoji_style, crate::emoji::EmojiStyle::System);
+        assert_eq!(legacy.emoji_custom_dir, None);
+        assert!(!legacy.dnd_mode);
+    }
+
+    #[test]
+    fn download_rules_allows_auto_enforces_pause_limit_and_per_chat_policies() {
+        let mut rules = DownloadRules::default();
+        rules.max_auto_mb = 10;
+        rules.auto_videos = false;
+        rules
+            .chat_overrides
+            .insert("always@s.whatsapp.net".into(), ChatDownloadPolicy::AlwaysAuto);
+        rules
+            .chat_overrides
+            .insert("manual@s.whatsapp.net".into(), ChatDownloadPolicy::ManualOnly);
+        rules
+            .chat_overrides
+            .insert("light@g.us".into(), ChatDownloadPolicy::WifiLight);
+
+        let five_mb = 5 * 1024 * 1024;
+        let eleven_mb = 11 * 1024 * 1024;
+
+        assert!(rules.allows_auto(true, "other@s.whatsapp.net", DownloadMediaKind::Photo, five_mb));
+        assert!(!rules.allows_auto(true, "other@s.whatsapp.net", DownloadMediaKind::Video, five_mb));
+        assert!(!rules.allows_auto(false, "other@s.whatsapp.net", DownloadMediaKind::Photo, five_mb));
+        assert!(!rules.allows_auto(true, "other@s.whatsapp.net", DownloadMediaKind::Photo, eleven_mb));
+
+        assert!(rules.allows_auto(false, "always@s.whatsapp.net", DownloadMediaKind::Video, five_mb));
+        assert!(!rules.allows_auto(true, "always@s.whatsapp.net", DownloadMediaKind::Video, eleven_mb));
+
+        assert!(!rules.allows_auto(true, "manual@s.whatsapp.net", DownloadMediaKind::Photo, five_mb));
+
+        assert!(rules.allows_auto(false, "light@g.us", DownloadMediaKind::Photo, five_mb));
+        assert!(rules.allows_auto(false, "light@g.us", DownloadMediaKind::Audio, five_mb));
+        assert!(!rules.allows_auto(true, "light@g.us", DownloadMediaKind::Video, five_mb));
+        assert!(!rules.allows_auto(true, "light@g.us", DownloadMediaKind::Document, five_mb));
+
+        rules.paused = true;
+        assert!(!rules.allows_auto(true, "always@s.whatsapp.net", DownloadMediaKind::Photo, five_mb));
+    }
+
+    #[test]
+    fn worker_config_privacy_and_call_blocker_helpers_work_per_chat() {
+        let mut settings = GbSettings::default();
+        settings.preserve_view_once = true;
+        settings.always_online = true;
+        settings.chat_privacy.insert(
+            "alice@s.whatsapp.net".into(),
+            ChatPrivacyOverride {
+                hide_blue_ticks: true,
+                hide_second_tick: false,
+                hide_typing_recording: true,
+                hide_status_view: true,
+                hide_view_once: Some(false),
+                ghost_mode: false,
+            },
+        );
+        // Without any hide_second_tick or ghost_mode override, passive delivery is off.
+        assert!(!settings.worker_config().any_hide_second_tick());
+
+        settings.chat_privacy.insert(
+            "group@g.us".into(),
+            ChatPrivacyOverride {
+                ghost_mode: true,
+                ..Default::default()
+            },
+        );
+        settings
+            .blocked_callers
+            .insert("spam@s.whatsapp.net".into(), CallBlockAction::Silence);
+        settings.block_unknown_callers = true;
+
+        let cfg = settings.worker_config();
+        assert!(cfg.effective_always_online());
+        assert!(cfg.hide_blue_ticks_for("alice@s.whatsapp.net"));
+        assert!(!cfg.hide_second_tick_for("alice@s.whatsapp.net"));
+        assert!(cfg.hide_second_tick_for("group@g.us"));
+        assert!(
+            cfg.any_hide_second_tick(),
+            "per-chat ghost_mode must activate passive delivery receipts"
+        );
+        assert!(cfg.hide_typing_for("alice@s.whatsapp.net"));
+        assert!(cfg.hide_status_view_for("alice@s.whatsapp.net"));
+        assert!(!cfg.preserve_view_once_for("alice@s.whatsapp.net"));
+
+        assert!(cfg.hide_blue_ticks_for("group@g.us"));
+        assert!(cfg.hide_typing_for("group@g.us"));
+        assert!(cfg.preserve_view_once_for("group@g.us"));
+
+        let merged = ChatPrivacyOverride {
+            hide_blue_ticks: true,
+            hide_view_once: Some(false),
+            ..Default::default()
+        }
+        .merge(ChatPrivacyOverride {
+            hide_typing_recording: true,
+            ghost_mode: true,
+            hide_view_once: Some(true),
+            ..Default::default()
+        });
+        assert!(merged.hide_blue_ticks);
+        assert!(merged.hide_typing_recording);
+        assert!(merged.ghost_mode);
+        assert_eq!(merged.hide_view_once, Some(true));
+
+        assert!(!cfg.hide_blue_ticks_for("bob@s.whatsapp.net"));
+        assert!(cfg.preserve_view_once_for("bob@s.whatsapp.net"));
+
+        assert_eq!(
+            cfg.call_block_for("spam@s.whatsapp.net", true),
+            Some(CallBlockAction::Silence)
+        );
+        assert_eq!(
+            cfg.call_block_for("unknown@s.whatsapp.net", false),
+            Some(CallBlockAction::Reject)
+        );
+        assert_eq!(cfg.call_block_for("friend@s.whatsapp.net", true), None);
+
+        settings.dnd_mode = true;
+        assert!(!settings.worker_config().effective_always_online());
     }
 }

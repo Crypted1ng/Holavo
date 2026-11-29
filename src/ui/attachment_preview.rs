@@ -45,7 +45,15 @@ fn editable(item: &Pending) -> bool {
     }
 }
 
-/// Reuses one bounded preview texture for a pasted picture, in its tile and on the stage.
+/// Whether `path` is a picture or video file that can be toggled between media
+/// and lossless document sending.
+fn is_media_file(path: &std::path::Path) -> bool {
+    Pending::is_picture_file(path) || crate::backend::status_publisher::is_video_path(path)
+}
+
+/// Reuses one bounded preview texture for a pasted picture or staged photo file,
+/// in its tile and on the stage, avoiding decoding 90 full-resolution bitmaps on
+/// the UI thread.
 fn image(ui: &egui::Ui, staged: &mut Staged) -> Option<egui::Image<'static>> {
     match &mut staged.item {
         Pending::Picture {
@@ -80,7 +88,24 @@ fn image(ui: &egui::Ui, staged: &mut Staged) -> Option<egui::Image<'static>> {
             Some(egui::Image::from_texture(handle))
         }
         Pending::File(path) if Pending::is_picture_file(path) => {
-            Some(widgets::file_image(ui, path))
+            if let Some(preview) = &staged.preview {
+                let key = egui::Id::new(("pending-file-preview", staged.id));
+                let handle = ui.ctx().data_mut(|data| {
+                    data.get_temp::<egui::TextureHandle>(key)
+                        .unwrap_or_else(|| {
+                            let tex = ui.ctx().load_texture(
+                                format!("pending-file-preview-{}", staged.id),
+                                std::sync::Arc::clone(preview),
+                                egui::TextureOptions::LINEAR,
+                            );
+                            data.insert_temp(key, tex.clone());
+                            tex
+                        })
+                });
+                Some(egui::Image::from_texture(&handle))
+            } else {
+                Some(widgets::file_image(ui, path))
+            }
         }
         _ => None,
     }
@@ -143,20 +168,27 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui) -> bool {
                                             });
                                         }
                                     }
-                                    let button = add_tile(ui, &palette);
-                                    button.widget_info(|| {
-                                        egui::WidgetInfo::labeled(
-                                            egui::WidgetType::Button,
-                                            true,
-                                            crate::i18n::gettext(locale, "Add attachments"),
-                                        )
-                                    });
-                                    add = button
-                                        .on_hover_text(crate::i18n::gettext(
-                                            locale,
-                                            "Add attachments",
-                                        ))
-                                        .clicked();
+                                    let max_batch = app
+                                        .settings
+                                        .gb
+                                        .max_batch_attachments
+                                        .clamp(1, crate::model::MAX_BATCH_ATTACHMENTS);
+                                    if app.pending.len() < max_batch {
+                                        let button = add_tile(ui, &palette);
+                                        button.widget_info(|| {
+                                            egui::WidgetInfo::labeled(
+                                                egui::WidgetType::Button,
+                                                true,
+                                                crate::i18n::gettext(locale, "Add attachments"),
+                                            )
+                                        });
+                                        add = button
+                                            .on_hover_text(crate::i18n::gettext(
+                                                locale,
+                                                "Add attachments",
+                                            ))
+                                            .clicked();
+                                    }
                                 });
                             });
                     },
@@ -290,31 +322,102 @@ fn tile(
 /// Large selected file, below the chat header and above its existing caption field.
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
+    let locale = app.locale;
     let selected = selected(app, ui.ctx());
+    let total = app.pending.len();
+    let has_media_files = app.pending.iter().any(|staged| match &staged.item {
+        Pending::File(path) | Pending::Document(path) => is_media_file(path),
+        Pending::Picture { .. } => false,
+    });
+    let mut as_documents = has_media_files
+        && app
+            .pending
+            .iter()
+            .filter(|staged| match &staged.item {
+                Pending::File(path) | Pending::Document(path) => is_media_file(path),
+                Pending::Picture { .. } => false,
+            })
+            .all(|staged| matches!(&staged.item, Pending::Document(_)));
+    let max_inline_video_bytes =
+        u64::from(app.settings.gb.effective_max_inline_video_mb()) * 1024 * 1024;
     let Some(item) = app.pending.get_mut(selected) else {
         return;
     };
     let target = item.id;
     let can_edit = editable(&item.item);
     let name = file_name(&item.item);
+    let selected_size = match &item.item {
+        Pending::Picture { .. } => None,
+        Pending::File(path) | Pending::Document(path) => file_size(ui.ctx(), path),
+    };
+    let is_inline_video = match &item.item {
+        Pending::File(path) => crate::backend::status_publisher::is_video_path(path),
+        _ => false,
+    };
+    let exceeds_limit =
+        selected_size.is_some_and(|size| size > crate::model::WHATSAPP_MAX_DOCUMENT_BYTES);
     let mut edit = false;
     let mut close = false;
+    let mut toggle_documents: Option<bool> = None;
     ui.painter()
         .rect_filled(ui.available_rect_before_wrap(), 0.0, palette.surface);
     ui.add_space(6.0);
     ui.horizontal(|ui| {
+        ui.add_space(12.0);
+        if total > 1 {
+            let counter = format!("{} / {}", selected + 1, total);
+            Frame::new()
+                .fill(palette.surface_hover)
+                .corner_radius(10.0)
+                .inner_margin(Margin::symmetric(8, 3))
+                .show(ui, |ui| {
+                    theme::text(
+                        ui,
+                        counter,
+                        theme::tabular(fastframe_fonts::Weight::Medium, 12.0),
+                        palette.text,
+                    );
+                });
+            if theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::Trash),
+                &crate::i18n::gettext(locale, "Clear all"),
+                false,
+            )
+            .clicked()
+            {
+                close = true;
+            }
+        }
+        if let Some(size) = selected_size {
+            let size_color = if exceeds_limit {
+                palette.danger
+            } else {
+                palette.secondary
+            };
+            theme::text(
+                ui,
+                crate::util::bytes(size),
+                theme::tabular(fastframe_fonts::Weight::Medium, 12.0),
+                size_color,
+            );
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(8.0);
-            close = theme::icon_button(
+            if theme::icon_button(
                 ui,
                 Icon::X,
                 20.0,
                 palette.secondary,
                 palette.text,
-                &crate::i18n::gettext(app.locale, "Discard attachments"),
+                &crate::i18n::gettext(locale, "Discard attachments"),
             )
             .tab_stop(Stop::ReviewClose)
-            .clicked();
+            .clicked()
+            {
+                close = true;
+            }
             if can_edit {
                 edit = theme::icon_button(
                     ui,
@@ -322,13 +425,52 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     20.0,
                     palette.secondary,
                     palette.text,
-                    &crate::i18n::gettext(app.locale, "Edit picture"),
+                    &crate::i18n::gettext(locale, "Edit picture"),
                 )
                 .tab_stop(Stop::ReviewEdit)
                 .clicked();
             }
         });
     });
+    if has_media_files || exceeds_limit {
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(12.0);
+            if has_media_files {
+                let label = crate::i18n::gettext(
+                    locale,
+                    "Send as document (original quality, up to 2 GB)",
+                );
+                if ui.checkbox(&mut as_documents, label.as_ref()).changed() {
+                    toggle_documents = Some(as_documents);
+                }
+            }
+            if exceeds_limit {
+                theme::icon(ui, Icon::CircleAlert, 15.0, palette.danger);
+                theme::text(
+                    ui,
+                    crate::i18n::gettext(
+                        locale,
+                        "File exceeds WhatsApp's 2 GB limit and cannot be sent.",
+                    ),
+                    theme::medium(12.0),
+                    palette.danger,
+                );
+            } else if is_inline_video
+                && selected_size.is_some_and(|size| size > max_inline_video_bytes)
+            {
+                theme::text(
+                    ui,
+                    crate::i18n::gettext(
+                        locale,
+                        "Large video: will be compressed or sent as document according to settings.",
+                    ),
+                    theme::regular(11.5),
+                    palette.secondary,
+                );
+            }
+        });
+    }
     let rect = ui.available_rect_before_wrap().shrink(20.0);
     if rect.is_positive() {
         if let Some(image) = image(ui, item) {
@@ -358,14 +500,19 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             let (icon, _) = body.allocate_exact_size(Vec2::splat(64.0), Sense::hover());
             theme::paint_icon(&body, Icon::FileText, icon, 54.0, palette.secondary);
             body.add(egui::Label::new(egui::RichText::new(name).color(palette.text)).wrap());
-            let size = match &item.item {
-                Pending::Picture { .. } => None,
-                Pending::File(path) | Pending::Document(path) => file_size(ui.ctx(), path),
-            };
-            if let Some(size) = size {
-                body.label(egui::RichText::new(crate::util::bytes(size)).color(palette.secondary));
+            if let Some(size) = selected_size {
+                body.label(
+                    egui::RichText::new(crate::util::bytes(size)).color(if exceeds_limit {
+                        palette.danger
+                    } else {
+                        palette.secondary
+                    }),
+                );
             }
         }
+    }
+    if let Some(as_docs) = toggle_documents {
+        app.actions.push(Action::SetPendingAsDocuments(as_docs));
     }
     if edit {
         app.actions.push(Action::EditPicture(target));

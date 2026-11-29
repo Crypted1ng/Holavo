@@ -795,6 +795,10 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
             }
         });
     }
+    if shown.has_chat && !mine {
+        ui.add_space(8.0);
+        gb_chat_controls(app, ui, shown);
+    }
     if leave {
         app.actions
             .push(Action::ShowDialog(Dialog::ConfirmLeaveGroup(id.to_owned())));
@@ -918,10 +922,183 @@ fn actions(app: &mut App, ui: &mut egui::Ui, shown: &Shown, mine: bool, editable
     }
 }
 
+/// Compact GB quick-action rows in the chat Info panel: per-chat privacy,
+/// media visibility, automatic download policy, and (for DMs) call blocking.
+fn gb_chat_controls(app: &mut App, ui: &mut egui::Ui, shown: &Shown) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let id = shown.id.as_str();
+    let has_custom_privacy = !app.settings.gb.chat_privacy_for(id).is_default();
+    let media_hidden = app.settings.gb.media_visibility_for(id).hide_in_chat;
+    let dl_policy = app.settings.gb.download_rules.policy_for(id);
+    let call_block = app.settings.gb.blocked_callers.get(id).copied();
+
+    Frame::new()
+        .fill(palette.surface.gamma_multiply(0.6))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+
+            // (9)/(10) Per-chat privacy dialog button
+            ui.horizontal(|ui| {
+                theme::icon(
+                    ui,
+                    Icon::Shield,
+                    15.0,
+                    if has_custom_privacy {
+                        palette.accent
+                    } else {
+                        palette.secondary
+                    },
+                );
+                let label = crate::i18n::gettext(locale, "Chat privacy");
+                theme::text(ui, label.as_ref(), theme::regular(13.0), palette.text);
+                if has_custom_privacy {
+                    theme::text(
+                        ui,
+                        crate::i18n::gettext(locale, "Custom"),
+                        theme::medium(11.0),
+                        palette.accent,
+                    );
+                }
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    if theme::soft_button(
+                        ui,
+                        &palette,
+                        None,
+                        &crate::i18n::gettext(locale, "Configure…"),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        app.actions.push(Action::GbOpenChatPrivacy(id.to_owned()));
+                    }
+                });
+            });
+
+            // (41) Per-chat media visibility toggle
+            ui.horizontal(|ui| {
+                theme::icon(
+                    ui,
+                    if media_hidden {
+                        Icon::EyeOff
+                    } else {
+                        Icon::Eye
+                    },
+                    15.0,
+                    if media_hidden {
+                        palette.accent
+                    } else {
+                        palette.secondary
+                    },
+                );
+                let mut hide = media_hidden;
+                let label = crate::i18n::gettext(locale, "Hide media in this chat");
+                if ui.checkbox(&mut hide, label.as_ref()).changed() {
+                    app.actions
+                        .push(Action::GbToggleChatMediaHidden(id.to_owned()));
+                }
+            });
+
+            // (42) Per-chat download policy ComboBox
+            ui.horizontal(|ui| {
+                theme::icon(ui, Icon::Download, 15.0, palette.secondary);
+                theme::text(
+                    ui,
+                    crate::i18n::gettext(locale, "Downloads"),
+                    theme::regular(13.0),
+                    palette.text,
+                );
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    let current = crate::i18n::gettext(locale, dl_policy.label());
+                    egui::ComboBox::from_id_salt(("gb-chat-dl-policy", id))
+                        .selected_text(current.as_ref())
+                        .width(156.0)
+                        .show_ui(ui, |ui| {
+                            for policy in crate::gb::ChatDownloadPolicy::ALL {
+                                let label = crate::i18n::gettext(locale, policy.label());
+                                if ui
+                                    .selectable_label(policy == dl_policy, label.as_ref())
+                                    .clicked()
+                                    && policy != dl_policy
+                                {
+                                    app.actions.push(Action::GbSetChatDownloadPolicy(
+                                        id.to_owned(),
+                                        policy,
+                                    ));
+                                }
+                            }
+                        });
+                });
+            });
+
+            // (11) Per-contact call blocker ComboBox (DMs only)
+            if !shown.group && !shown.channel {
+                ui.horizontal(|ui| {
+                    theme::icon(
+                        ui,
+                        Icon::PhoneOff,
+                        15.0,
+                        if call_block.is_some() {
+                            palette.danger
+                        } else {
+                            palette.secondary
+                        },
+                    );
+                    theme::text(
+                        ui,
+                        crate::i18n::gettext(locale, "Incoming calls"),
+                        theme::regular(13.0),
+                        palette.text,
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        let selected_label = match call_block {
+                            None => crate::i18n::gettext(locale, "Allow"),
+                            Some(action) => crate::i18n::gettext(locale, action.label()),
+                        };
+                        egui::ComboBox::from_id_salt(("gb-chat-call-block", id))
+                            .selected_text(selected_label.as_ref())
+                            .width(156.0)
+                            .show_ui(ui, |ui| {
+                                let allow_label = crate::i18n::gettext(locale, "Allow");
+                                if ui
+                                    .selectable_label(call_block.is_none(), allow_label.as_ref())
+                                    .clicked()
+                                    && call_block.is_some()
+                                {
+                                    app.actions
+                                        .push(Action::GbSetCallBlock(id.to_owned(), None));
+                                }
+                                for action in crate::gb::CallBlockAction::ALL {
+                                    let label = crate::i18n::gettext(locale, action.label());
+                                    if ui
+                                        .selectable_label(
+                                            call_block == Some(action),
+                                            label.as_ref(),
+                                        )
+                                        .clicked()
+                                        && call_block != Some(action)
+                                    {
+                                        app.actions.push(Action::GbSetCallBlock(
+                                            id.to_owned(),
+                                            Some(action),
+                                        ));
+                                    }
+                                }
+                            });
+                    });
+                });
+            }
+        });
+}
+
 /// The group's members, each opening their own panel. They are sorted once
 /// per change of the chat list or the contacts, not every frame.
 fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: f32) {
     let palette = app.palette;
+    let locale = app.locale;
     let id = shown.id.as_str();
     if app.info_members.as_ref().is_none_or(|(chat, _)| chat != id) {
         let list = app
@@ -929,20 +1106,64 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
             .map(|chat| app.participant_list(chat))
             .unwrap_or_default();
         app.info_members = Some((id.to_owned(), list));
+        app.gb.group_member_search.clear();
+        app.gb.group_member_filter = crate::gb::GroupMemberFilter::All;
+        app.gb.group_member_selected.clear();
+        app.gb.show_invite_qr = false;
     }
     // Taken for the frame rather than cloned: the rows only push actions.
     let Some((_, members)) = app.info_members.take() else {
         return;
     };
-    theme::text(
-        ui,
-        format!("Members ({})", members.len()),
-        theme::medium(12.5),
-        palette.secondary,
+    let tools_id = egui::Id::new(("gb-group-tools-open", id));
+    let mut tools_toggled = ui
+        .ctx()
+        .data(|data| data.get_temp::<bool>(tools_id).unwrap_or(false));
+    let tools_expanded = tools_toggled
+        || members.len() > 8
+        || !app.gb.group_member_search.is_empty()
+        || app.gb.group_member_filter != crate::gb::GroupMemberFilter::All
+        || !app.gb.group_member_selected.is_empty();
+    let members_heading = crate::i18n::gettext(locale, "Members ({count})")
+        .replace("{count}", &members.len().to_string());
+    let heading_rect =
+        theme::text(ui, members_heading, theme::medium(12.5), palette.secondary).rect;
+    let tip = if tools_expanded {
+        crate::i18n::gettext(locale, "Hide group tools")
+    } else {
+        crate::i18n::gettext(locale, "Search, filter & group tools")
+    };
+    let toggle_rect = Rect::from_center_size(
+        pos2(ui.max_rect().right() - 10.0, heading_rect.center().y),
+        vec2(20.0, 18.0),
     );
+    let resp = ui.interact(toggle_rect, tools_id.with("btn"), Sense::click());
+    let tint = if tools_expanded {
+        palette.accent
+    } else if resp.hovered() {
+        palette.text
+    } else {
+        palette.secondary
+    };
+    if ui.is_rect_visible(toggle_rect) {
+        theme::paint_icon(ui, Icon::Search, toggle_rect, 13.0, tint);
+    }
+    if resp
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tip.as_ref())
+        .clicked()
+    {
+        tools_toggled = !tools_expanded;
+        if !tools_toggled {
+            app.gb.group_member_search.clear();
+            app.gb.group_member_filter = crate::gb::GroupMemberFilter::All;
+        }
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(tools_id, tools_toggled));
+    }
     ui.add_space(4.0);
     if shown.can_add {
-        let label = crate::i18n::gettext(app.locale, "Add members");
+        let label = crate::i18n::gettext(locale, "Add members");
         let response = nav_row(app, ui, Icon::UserPlus, &label, ADD_MEMBERS_STOP);
         ui.ctx()
             .data_mut(|data| data.insert_temp(add_members_row_id(), response.rect));
@@ -959,10 +1180,315 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
         .chat(id)
         .map(crate::group_admin::Roles::of)
         .unwrap_or_default();
+    let can_send = app.chat(id).is_some_and(crate::model::Chat::can_send);
     let ours: Vec<String> = app.our_ids().into_iter().map(str::to_owned).collect();
     let ours: Vec<&str> = ours.iter().map(String::as_str).collect();
-    let locale = app.locale;
+    let is_creator = |member: &str| roles.creators.iter().any(|c| c == member);
+    let is_any_admin = |member: &str| roles.is_admin(member) || is_creator(member);
+
+    let total_count = members.len();
+    let admin_count = members.iter().filter(|(m, _)| is_any_admin(m)).count();
+    let regular_count = total_count.saturating_sub(admin_count);
+
+    if tools_expanded {
+        // Search input (matches display name or phone digits).
+        ui.horizontal(|ui| {
+            let hint = crate::i18n::gettext(locale, "Search members…");
+            let clear_space = if app.gb.group_member_search.is_empty() {
+                0.0
+            } else {
+                24.0
+            };
+            ui.add(
+                egui::TextEdit::singleline(&mut app.gb.group_member_search)
+                    .id_salt(("group-member-search", id))
+                    .hint_text(hint.as_ref())
+                    .desired_width((ui.available_width() - clear_space).max(80.0)),
+            );
+            if !app.gb.group_member_search.is_empty()
+                && theme::icon_button(
+                    ui,
+                    Icon::X,
+                    14.0,
+                    palette.secondary,
+                    palette.text,
+                    &crate::i18n::gettext(locale, "Clear search"),
+                )
+                .clicked()
+            {
+                app.gb.group_member_search.clear();
+            }
+        });
+        ui.add_space(4.0);
+
+        // Role filter chips with live counts.
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let chips = [
+                (
+                    crate::gb::GroupMemberFilter::All,
+                    crate::i18n::gettext(locale, "All"),
+                    total_count,
+                ),
+                (
+                    crate::gb::GroupMemberFilter::Admins,
+                    crate::i18n::gettext(locale, "Admins"),
+                    admin_count,
+                ),
+                (
+                    crate::gb::GroupMemberFilter::Members,
+                    crate::i18n::gettext(locale, "Members"),
+                    regular_count,
+                ),
+            ];
+            for (filter, label, count) in chips {
+                if widgets::filter_chip(
+                    ui,
+                    &palette,
+                    label.as_ref(),
+                    count,
+                    app.gb.group_member_filter == filter,
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+                {
+                    app.gb.group_member_filter = filter;
+                }
+            }
+        });
+        ui.add_space(4.0);
+    }
+
+    let needle = app.gb.group_member_search.trim().to_lowercase();
+    let needle_digits: String = needle.chars().filter(|c| c.is_ascii_digit()).collect();
+    let active_filter = app.gb.group_member_filter;
+    let filtered: Vec<usize> = members
+        .iter()
+        .enumerate()
+        .filter(|(_, (member, name))| {
+            let role_ok = match active_filter {
+                crate::gb::GroupMemberFilter::All => true,
+                crate::gb::GroupMemberFilter::Admins => is_any_admin(member),
+                crate::gb::GroupMemberFilter::Members => !is_any_admin(member),
+            };
+            if !role_ok {
+                return false;
+            }
+            if needle.is_empty() {
+                return true;
+            }
+            if name.to_lowercase().contains(&needle) {
+                return true;
+            }
+            if let Some(phone) = crate::model::phone_of(member) {
+                if phone.contains(&needle)
+                    || (!needle_digits.is_empty() && phone.contains(&needle_digits))
+                {
+                    return true;
+                }
+            }
+            false
+        })
+        .map(|(idx, _)| idx)
+        .collect();
+
+    if tools_expanded {
+        // Group management toolbar: Copy list, Export CSV, Refresh, @all, @admins.
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            if theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::Copy),
+                &crate::i18n::gettext(locale, "Copy list"),
+                false,
+            )
+            .clicked()
+            {
+                let lines: Vec<String> = filtered
+                    .iter()
+                    .map(|&idx| {
+                        let (member, name) = &members[idx];
+                        let phone = crate::model::phone_of(member)
+                            .map(|digits| format!(" (+{digits})"))
+                            .unwrap_or_default();
+                        let role_tag = if is_creator(member) {
+                            " [Creator]"
+                        } else if roles.is_admin(member) {
+                            " [Admin]"
+                        } else {
+                            ""
+                        };
+                        format!("{name}{phone}{role_tag}")
+                    })
+                    .collect();
+                app.actions.push(Action::CopyText(lines.join("\n")));
+            }
+            if theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::Download),
+                &crate::i18n::gettext(locale, "Export CSV"),
+                false,
+            )
+            .clicked()
+            {
+                let filter_str = match active_filter {
+                    crate::gb::GroupMemberFilter::All => "all",
+                    crate::gb::GroupMemberFilter::Admins => "admins",
+                    crate::gb::GroupMemberFilter::Members => "members",
+                };
+                app.actions.push(Action::GbExportGroupMembersCsv {
+                    chat: id.to_owned(),
+                    filter: filter_str.to_owned(),
+                });
+            }
+            if theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::Refresh),
+                &crate::i18n::gettext(locale, "Refresh"),
+                false,
+            )
+            .clicked()
+            {
+                app.actions.push(Action::GbRefreshGroupInfo(id.to_owned()));
+            }
+            if can_send {
+                if theme::soft_button(
+                    ui,
+                    &palette,
+                    Some(Icon::Users),
+                    &crate::i18n::gettext(locale, "@all"),
+                    false,
+                )
+                .clicked()
+                {
+                    app.actions.push(Action::GbMentionAll(id.to_owned()));
+                }
+                if theme::soft_button(
+                    ui,
+                    &palette,
+                    Some(Icon::Shield),
+                    &crate::i18n::gettext(locale, "@admins"),
+                    false,
+                )
+                .clicked()
+                {
+                    app.actions.push(Action::GbMentionAdmins(id.to_owned()));
+                }
+            }
+        });
+        ui.add_space(4.0);
+    }
+
+    // Prune any selected members that are no longer manageable.
+    if roles.manage {
+        app.gb.group_member_selected.retain(|selected_id| {
+            members.iter().any(|(m, _)| m == selected_id)
+                && !roles.changes(selected_id, &ours).is_empty()
+        });
+    } else if !app.gb.group_member_selected.is_empty() {
+        app.gb.group_member_selected.clear();
+    }
+
+    // Bulk action bar when admin has selected one or more members.
+    if roles.manage && !app.gb.group_member_selected.is_empty() {
+        let selected_count = app.gb.group_member_selected.len();
+        let to_promote: Vec<String> = app
+            .gb
+            .group_member_selected
+            .iter()
+            .filter(|m| !roles.is_admin(m))
+            .cloned()
+            .collect();
+        let to_demote: Vec<String> = app
+            .gb
+            .group_member_selected
+            .iter()
+            .filter(|m| roles.is_admin(m))
+            .cloned()
+            .collect();
+        let to_remove: Vec<String> = app.gb.group_member_selected.iter().cloned().collect();
+        Frame::new()
+            .fill(palette.accent.gamma_multiply(0.12))
+            .corner_radius(CornerRadius::same(6))
+            .inner_margin(Margin::symmetric(8, 6))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                    let count_text = crate::i18n::gettext(locale, "{count} selected")
+                        .replace("{count}", &selected_count.to_string());
+                    theme::text(ui, count_text, theme::medium(12.0), palette.accent);
+                    if !to_promote.is_empty()
+                        && theme::soft_button(
+                            ui,
+                            &palette,
+                            Some(Icon::Shield),
+                            &crate::i18n::gettext(locale, "Promote"),
+                            false,
+                        )
+                        .clicked()
+                    {
+                        app.actions.push(Action::GbBulkGroupMembers {
+                            chat: id.to_owned(),
+                            members: to_promote.clone(),
+                            change: crate::group_admin::MemberChange::Promote,
+                        });
+                        app.gb.group_member_selected.clear();
+                    }
+                    if !to_demote.is_empty()
+                        && theme::soft_button(
+                            ui,
+                            &palette,
+                            Some(Icon::ShieldOff),
+                            &crate::i18n::gettext(locale, "Demote"),
+                            false,
+                        )
+                        .clicked()
+                    {
+                        app.actions.push(Action::GbBulkGroupMembers {
+                            chat: id.to_owned(),
+                            members: to_demote.clone(),
+                            change: crate::group_admin::MemberChange::Demote,
+                        });
+                        app.gb.group_member_selected.clear();
+                    }
+                    if theme::soft_button(
+                        ui,
+                        &palette,
+                        Some(Icon::Trash),
+                        &crate::i18n::gettext(locale, "Remove"),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        app.actions.push(Action::GbBulkGroupMembers {
+                            chat: id.to_owned(),
+                            members: to_remove.clone(),
+                            change: crate::group_admin::MemberChange::Remove,
+                        });
+                        app.gb.group_member_selected.clear();
+                    }
+                    if theme::soft_button(
+                        ui,
+                        &palette,
+                        Some(Icon::X),
+                        &crate::i18n::gettext(locale, "Clear"),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        app.gb.group_member_selected.clear();
+                    }
+                });
+            });
+        ui.add_space(4.0);
+    }
+
     let mut chosen: Option<(String, crate::group_admin::MemberChange)> = None;
+    let mut toggled_selection: Option<String> = None;
     // Limit the visible rows because groups can have thousands of members.
     let row_height = 30.0;
     let rows = ((window - photo - 300.0) / row_height)
@@ -975,8 +1501,9 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
         .id_salt(("members", id))
         .max_height(row_height * rows)
         .auto_shrink([false, true])
-        .show_rows(ui, row_height, members.len(), |ui, range| {
-            for (member, name) in &members[range] {
+        .show_rows(ui, row_height, filtered.len(), |ui, range| {
+            for &idx in &filtered[range] {
+                let (member, name) = &members[idx];
                 let (rect, response) = ui.allocate_exact_size(
                     egui::vec2(ui.available_width(), row_height),
                     egui::Sense::click(),
@@ -984,8 +1511,46 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name)
                 });
+                let creator = is_creator(member);
                 let admin = roles.is_admin(member);
                 let changes = roles.changes(member, &ours);
+                let selectable = roles.manage && !changes.is_empty();
+                let is_selected = app.gb.group_member_selected.contains(member);
+                let check_offset = if roles.manage { 22.0 } else { 0.0 };
+                let checkbox_clicked = if selectable {
+                    let box_rect = Rect::from_center_size(
+                        pos2(rect.left() + 10.0, rect.center().y),
+                        Vec2::splat(16.0),
+                    );
+                    let cb = ui
+                        .interact(
+                            box_rect.expand(3.0),
+                            ui.id().with(("member-select", member)),
+                            Sense::click(),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if ui.is_rect_visible(box_rect) {
+                        if is_selected {
+                            ui.painter().rect_filled(box_rect, 4.0, palette.accent);
+                            theme::paint_icon(ui, Icon::Check, box_rect, 11.0, palette.on_accent);
+                        } else {
+                            ui.painter().rect_stroke(
+                                box_rect,
+                                4.0,
+                                Stroke::new(1.2, palette.secondary),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                    }
+                    if cb.clicked() {
+                        toggled_selection = Some(member.clone());
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
                 // The menu's button sits at the row's end, over the row.
                 let more = (!changes.is_empty()).then(|| {
                     let spot = Rect::from_center_size(
@@ -1016,7 +1581,7 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
                     }
                     let picture = app.avatar(member);
                     let avatar = egui::Rect::from_center_size(
-                        egui::pos2(rect.left() + 16.0, rect.center().y),
+                        egui::pos2(rect.left() + check_offset + 16.0, rect.center().y),
                         egui::Vec2::splat(24.0),
                     );
                     widgets::paint_avatar(
@@ -1027,7 +1592,7 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
                         member,
                         picture.as_deref(),
                     );
-                    // The end of the row: the admin tag and the menu button.
+                    // The end of the row: the creator/admin tag and the menu button.
                     let mut end = rect.right() - 4.0;
                     if let Some(more) = &more {
                         let color = if more.hovered() {
@@ -1045,12 +1610,17 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
                         theme::paint_icon(ui, Icon::Ellipsis, more.rect, 16.0, color);
                         end = more.rect.left() - 4.0;
                     }
-                    if admin {
+                    if creator || admin {
+                        let (badge_text, badge_color) = if creator {
+                            (crate::i18n::gettext(locale, "Creator"), palette.link)
+                        } else {
+                            (crate::i18n::gettext(locale, "Group admin"), palette.accent)
+                        };
                         let tag = widgets::line(
                             ui,
-                            &crate::i18n::gettext(locale, "Group admin"),
+                            badge_text.as_ref(),
                             theme::regular(11.5),
-                            palette.accent,
+                            badge_color,
                             90.0,
                             1,
                         );
@@ -1062,21 +1632,22 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
                             tag.size() + vec2(12.0, 4.0),
                         );
                         ui.painter()
-                            .rect_filled(pill, 6.0, palette.accent.gamma_multiply(0.14));
-                        tag.paint(ui, pill.min + vec2(6.0, 2.0), palette.accent);
+                            .rect_filled(pill, 6.0, badge_color.gamma_multiply(0.14));
+                        tag.paint(ui, pill.min + vec2(6.0, 2.0), badge_color);
                         end = pill.left() - 6.0;
                     }
+                    let text_left = rect.left() + check_offset + 34.0;
                     let line = widgets::line(
                         ui,
                         name,
                         theme::regular(13.0),
                         palette.text,
-                        (end - rect.left() - 34.0).max(20.0),
+                        (end - text_left).max(20.0),
                         1,
                     );
                     line.paint(
                         ui,
-                        egui::pos2(rect.left() + 34.0, rect.center().y - line.size().y / 2.0),
+                        egui::pos2(text_left, rect.center().y - line.size().y / 2.0),
                         palette.text,
                     );
                 }
@@ -1098,14 +1669,20 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
                             });
                     }
                 }
-                if response
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
+                if !checkbox_clicked
+                    && response
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
                 {
                     open = Some(member.clone());
                 }
             }
         });
+    if let Some(toggled) = toggled_selection {
+        if !app.gb.group_member_selected.remove(&toggled) {
+            app.gb.group_member_selected.insert(toggled);
+        }
+    }
     app.info_members = Some((id.to_owned(), members));
     if let Some((member, change)) = chosen {
         app.actions.push(match change {
@@ -1126,6 +1703,122 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
         && Some(member.as_str()) != app.me.as_deref()
     {
         app.actions.push(Action::OpenInfo(member));
+    }
+
+    // Pending join requests collapsible section when admin.
+    if roles.manage {
+        ui.add_space(8.0);
+        let requests: Vec<crate::model::GroupJoinRequest> = app
+            .gb
+            .group_join_requests
+            .get(id)
+            .cloned()
+            .unwrap_or_default();
+        let loading = app.gb.group_requests_loading.contains(id);
+        let header_title = if requests.is_empty() {
+            crate::i18n::gettext(locale, "Join requests").into_owned()
+        } else {
+            crate::i18n::gettext(locale, "Join requests ({count})")
+                .replace("{count}", &requests.len().to_string())
+        };
+        egui::CollapsingHeader::new(header_title)
+            .id_salt(("group-join-requests", id))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                ui.horizontal(|ui| {
+                    let btn = ui
+                        .add_enabled_ui(!loading, |ui| {
+                            theme::soft_button(
+                                ui,
+                                &palette,
+                                Some(Icon::Refresh),
+                                &crate::i18n::gettext(locale, "Refresh"),
+                                false,
+                            )
+                        })
+                        .inner;
+                    if btn.clicked() {
+                        app.actions
+                            .push(Action::GbRefreshGroupRequests(id.to_owned()));
+                    }
+                    if loading {
+                        theme::spinner(ui, 13.0, palette.secondary);
+                        theme::text(
+                            ui,
+                            crate::i18n::gettext(locale, "Loading…"),
+                            theme::regular(12.0),
+                            palette.dim,
+                        );
+                    }
+                });
+                if requests.is_empty() && !loading {
+                    theme::text(
+                        ui,
+                        crate::i18n::gettext(locale, "No pending join requests."),
+                        theme::regular(12.0),
+                        palette.dim,
+                    );
+                }
+                for req in &requests {
+                    let display = app.display_name(&req.jid);
+                    let phone = crate::model::phone_of(&req.jid).map(crate::util::phone);
+                    Frame::new()
+                        .fill(palette.surface)
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::symmetric(8, 6))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 1.0;
+                                    theme::text(ui, &display, theme::medium(12.5), palette.text);
+                                    if let Some(phone) = &phone
+                                        && phone != &display
+                                    {
+                                        theme::text(
+                                            ui,
+                                            phone,
+                                            theme::regular(11.5),
+                                            palette.secondary,
+                                        );
+                                    }
+                                });
+                                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                    if theme::soft_button(
+                                        ui,
+                                        &palette,
+                                        Some(Icon::X),
+                                        &crate::i18n::gettext(locale, "Reject"),
+                                        false,
+                                    )
+                                    .clicked()
+                                    {
+                                        app.actions.push(Action::GbHandleGroupRequest {
+                                            chat: id.to_owned(),
+                                            participant: req.jid.clone(),
+                                            approve: false,
+                                        });
+                                    }
+                                    if theme::soft_button(
+                                        ui,
+                                        &palette,
+                                        Some(Icon::Check),
+                                        &crate::i18n::gettext(locale, "Approve"),
+                                        false,
+                                    )
+                                    .clicked()
+                                    {
+                                        app.actions.push(Action::GbHandleGroupRequest {
+                                            chat: id.to_owned(),
+                                            participant: req.jid.clone(),
+                                            approve: true,
+                                        });
+                                    }
+                                });
+                            });
+                        });
+                }
+            });
     }
 }
 
@@ -1318,6 +2011,30 @@ fn media_row(app: &mut App, ui: &mut egui::Ui, chat: &str, overlay: bool) {
     if let Some(media) = shown
         && !media.media.is_empty()
     {
+        if app.settings.gb.media_visibility_for(chat).hide_in_chat {
+            ui.horizontal(|ui| {
+                theme::icon(ui, Icon::EyeOff, 13.0, palette.accent);
+                theme::text(
+                    ui,
+                    crate::i18n::gettext(app.locale, "Media hidden in this chat"),
+                    theme::regular(11.5),
+                    palette.secondary,
+                );
+                if theme::soft_button(
+                    ui,
+                    &palette,
+                    Some(Icon::Eye),
+                    &crate::i18n::gettext(app.locale, "Show media"),
+                    false,
+                )
+                .clicked()
+                {
+                    app.actions
+                        .push(Action::GbToggleChatMediaHidden(chat.to_owned()));
+                }
+            });
+            ui.add_space(4.0);
+        }
         let cell = ((ui.available_width() - 2.0 * GAP) / 3.0).min(110.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
@@ -1525,6 +2242,63 @@ fn media_cell(
     overlay: bool,
 ) {
     let palette = app.palette;
+    let hidden_masked = app
+        .settings
+        .gb
+        .media_visibility_for(&message.chat)
+        .hide_in_chat
+        && !app
+            .gb
+            .revealed_hidden_media
+            .contains(&(message.chat.clone(), message.id.clone()));
+    if hidden_masked {
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::WidgetType::Button,
+                true,
+                crate::i18n::gettext(app.locale, "Hidden media, click to reveal"),
+            )
+        });
+        if ui.is_rect_visible(rect) {
+            ui.painter().rect_filled(rect, 6.0, palette.surface);
+            ui.painter().rect_stroke(
+                rect,
+                6.0,
+                Stroke::new(1.0, palette.outline),
+                egui::StrokeKind::Inside,
+            );
+            let icon_rect = if rect.height() >= 60.0 {
+                Rect::from_center_size(rect.center() - vec2(0.0, 8.0), Vec2::splat(20.0))
+            } else {
+                rect
+            };
+            theme::paint_icon(ui, Icon::EyeOff, icon_rect, 18.0, palette.secondary);
+            if rect.height() >= 60.0 {
+                ui.painter().text(
+                    rect.center() + vec2(0.0, 14.0),
+                    Align2::CENTER_CENTER,
+                    crate::i18n::gettext(app.locale, "Hidden"),
+                    theme::regular(11.0),
+                    palette.secondary,
+                );
+            }
+            if response.hovered() {
+                ui.painter()
+                    .rect_filled(rect, 6.0, Color32::from_white_alpha(20));
+            }
+        }
+        if response
+            .on_hover_text(crate::i18n::gettext(app.locale, "Click to reveal").as_ref())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            app.actions.push(Action::GbRevealHiddenMedia {
+                chat: message.chat.clone(),
+                message: message.id.clone(),
+            });
+        }
+        return;
+    }
     let video = matches!(message.content, Content::Video { .. });
     let seconds = match &message.content {
         Content::Video { seconds, .. } => *seconds,
@@ -1861,12 +2635,43 @@ fn invite_link(app: &mut App, ui: &mut egui::Ui, id: &str, can_reset: bool) {
         ui.add_space(2.0);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            theme::text(
+            let title_rect = theme::text(
                 ui,
                 crate::i18n::gettext(locale, "Invite via link"),
                 theme::medium(13.5),
                 palette.text,
-            );
+            )
+            .rect;
+            if matches!(state, LinkState::Known(_)) {
+                let qr_tip = if app.gb.show_invite_qr {
+                    crate::i18n::gettext(locale, "Hide QR")
+                } else {
+                    crate::i18n::gettext(locale, "QR code")
+                };
+                let qr_rect = Rect::from_center_size(
+                    pos2(title_rect.right() + 14.0, title_rect.center().y),
+                    vec2(20.0, 18.0),
+                );
+                let qr_resp =
+                    ui.interact(qr_rect, egui::Id::new(("invite-qr-btn", id)), Sense::click());
+                let qr_tint = if app.gb.show_invite_qr {
+                    palette.accent
+                } else if qr_resp.hovered() {
+                    palette.text
+                } else {
+                    palette.secondary
+                };
+                if ui.is_rect_visible(qr_rect) {
+                    theme::paint_icon(ui, Icon::QrCode, qr_rect, 14.0, qr_tint);
+                }
+                if qr_resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(qr_tip.as_ref())
+                    .clicked()
+                {
+                    app.gb.show_invite_qr = !app.gb.show_invite_qr;
+                }
+            }
             match &state {
                 LinkState::Loading => {
                     ui.horizontal(|ui| {
@@ -1943,6 +2748,27 @@ fn invite_link(app: &mut App, ui: &mut egui::Ui, id: &str, can_reset: bool) {
                     }
                 }
             });
+            if app.gb.show_invite_qr
+                && let LinkState::Known(link) = &state
+            {
+                ui.add_space(6.0);
+                let qr_key = egui::Id::new(("invite-link-qr", link.as_str()));
+                let qr = ui.ctx().data_mut(|data| {
+                    data.get_temp::<std::sync::Arc<crate::qr::Qr>>(qr_key)
+                        .or_else(|| {
+                            let encoded =
+                                crate::qr::Qr::encode(link.as_str()).map(std::sync::Arc::new);
+                            if let Some(ref arc) = encoded {
+                                data.insert_temp(qr_key, std::sync::Arc::clone(arc));
+                            }
+                            encoded
+                        })
+                });
+                if let Some(qr) = qr {
+                    let (qr_rect, _) = ui.allocate_exact_size(Vec2::splat(168.0), Sense::hover());
+                    qr.paint(ui, qr_rect, Color32::BLACK, Color32::WHITE);
+                }
+            }
         });
     });
     ui.ctx()

@@ -630,13 +630,24 @@ fn filter_chips(app: &mut App, ui: &mut egui::Ui) {
                 };
                 let (rect, resp) = ui.allocate_exact_size(vec2(tab_w, 30.0), Sense::click());
                 if resp.hovered() && !selected {
-                    ui.painter()
-                        .rect_filled(rect, egui::CornerRadius::same(6), palette.surface_hover);
+                    ui.painter().rect_filled(
+                        rect,
+                        egui::CornerRadius::same(6),
+                        palette.surface_hover,
+                    );
                 }
-                let color = if selected { palette.accent } else { palette.secondary };
+                let color = if selected {
+                    palette.accent
+                } else {
+                    palette.secondary
+                };
                 let galley = ui.painter().layout_no_wrap(
                     text,
-                    if selected { theme::semibold(12.0) } else { theme::medium(12.0) },
+                    if selected {
+                        theme::semibold(12.0)
+                    } else {
+                        theme::medium(12.0)
+                    },
                     color,
                 );
                 let pos = pos2(
@@ -652,7 +663,10 @@ fn filter_chips(app: &mut App, ui: &mut egui::Ui) {
                     ui.painter()
                         .rect_filled(bar, egui::CornerRadius::same(2), palette.accent);
                 }
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
                     let next = if selected { ChatFilter::All } else { filter };
                     app.actions.push(Action::SetChatFilter(next));
                 }
@@ -1673,7 +1687,11 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
         } else {
             theme::medium(14.5)
         };
-        let shown_title: &str = if blur_row { "••••••••" } else { &title };
+        let shown_title: &str = if blur_row {
+            "••••••••"
+        } else {
+            &title
+        };
         let name = widgets::line(ui, shown_title, name_font, palette.text, name_width, 1);
         name.paint(ui, pos2(left, name_top), palette.text);
 
@@ -1854,6 +1872,11 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
             &crate::i18n::gettext(app.locale, "Leave group"),
             &crate::i18n::gettext(app.locale, "Leave channel"),
             "Unlock chat",
+            &crate::i18n::gettext(app.locale, "Chat privacy…"),
+            &crate::i18n::gettext(app.locale, "Hide media in chat"),
+            &crate::i18n::gettext(app.locale, "Show media in chat"),
+            &crate::i18n::gettext(app.locale, "Block calls from contact"),
+            &crate::i18n::gettext(app.locale, "Unblock calls"),
             "Copy number",
             &crate::i18n::gettext(app.locale, "Clear chat"),
             &crate::i18n::gettext(app.locale, "Delete chat"),
@@ -2305,6 +2328,51 @@ fn context_menu(app: &mut App, ui: &mut egui::Ui, chat: &Chat, palette: &Palette
         } else {
             Action::ShowDialog(Dialog::ConfirmLockChat(chat.id.clone()))
         });
+    }
+    if widgets::menu_item(
+        ui,
+        palette,
+        Some(Icon::Shield),
+        &crate::i18n::gettext(locale, "Chat privacy…"),
+    ) {
+        app.actions.push(Action::GbOpenChatPrivacy(chat.id.clone()));
+    }
+    let media_hidden = app.settings.gb.media_visibility_for(&chat.id).hide_in_chat;
+    let media_label = if media_hidden {
+        crate::i18n::gettext(locale, "Show media in chat")
+    } else {
+        crate::i18n::gettext(locale, "Hide media in chat")
+    };
+    if widgets::menu_item(
+        ui,
+        palette,
+        Some(if media_hidden {
+            Icon::Eye
+        } else {
+            Icon::EyeOff
+        }),
+        media_label.as_ref(),
+    ) {
+        app.actions
+            .push(Action::GbToggleChatMediaHidden(chat.id.clone()));
+    }
+    if !chat.is_group() && !chat.is_channel() {
+        let call_blocked = app.settings.gb.blocked_callers.contains_key(&chat.id);
+        let call_label = if call_blocked {
+            crate::i18n::gettext(locale, "Unblock calls")
+        } else {
+            crate::i18n::gettext(locale, "Block calls from contact")
+        };
+        if widgets::menu_item(ui, palette, Some(Icon::PhoneOff), call_label.as_ref()) {
+            app.actions.push(Action::GbSetCallBlock(
+                chat.id.clone(),
+                if call_blocked {
+                    None
+                } else {
+                    Some(crate::gb::CallBlockAction::Reject)
+                },
+            ));
+        }
     }
     widgets::menu_separator(ui, palette);
     if let Some(phone) = chat.phone()

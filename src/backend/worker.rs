@@ -42,6 +42,7 @@ use whatsapp_rust::{
 };
 
 mod archive_chats;
+mod backup;
 mod blocking;
 mod bot_replies;
 mod calls;
@@ -109,6 +110,7 @@ const SHELF_REFRESH_EVERY: usize = 4;
 const STARRED_LIMIT: usize = 200;
 const ATTACHMENT_LIMIT_ERROR: &str =
     "This attachment is larger than the 64 MiB automatic download limit";
+const DOWNLOAD_CANCELLED: &str = "Download cancelled";
 
 /// The deadline of a download of unknown or small size.
 const ATTACHMENT_TIMEOUT: Duration = Duration::from_secs(120);
@@ -225,6 +227,8 @@ struct LimitedWriter<W> {
     limit: u64,
     /// Reports how much of the declared length has arrived.
     progress: Option<(Progress, u64)>,
+    /// Shared cancel flag set by [`Command::CancelDownload`].
+    cancel: Option<Arc<AtomicBool>>,
 }
 
 impl<W> LimitedWriter<W> {
@@ -233,12 +237,25 @@ impl<W> LimitedWriter<W> {
             inner,
             limit,
             progress,
+            cancel: None,
         }
+    }
+
+    fn with_cancel(mut self, cancel: Option<Arc<AtomicBool>>) -> Self {
+        self.cancel = cancel;
+        self
     }
 }
 
 impl<W: Write + Seek> Write for LimitedWriter<W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self
+            .cancel
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Acquire))
+        {
+            return Err(io::Error::other(DOWNLOAD_CANCELLED));
+        }
         let position = self.inner.stream_position()?;
         let remaining = self.limit.saturating_sub(position);
         if bytes.len() as u64 > remaining {
@@ -303,6 +320,38 @@ async fn fetch_attachment(
     cache: Option<&Path>,
     progress: Option<Progress>,
 ) -> Result<PathBuf, String> {
+    fetch_attachment_cancellable(
+        client,
+        downloadable,
+        dir,
+        path,
+        limit,
+        keep_others,
+        cache,
+        progress,
+        None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn fetch_attachment_cancellable(
+    client: &Client,
+    downloadable: &dyn Downloadable,
+    dir: &Path,
+    path: &Path,
+    limit: u64,
+    keep_others: bool,
+    cache: Option<&Path>,
+    progress: Option<Progress>,
+    cancel: Option<Arc<AtomicBool>>,
+) -> Result<PathBuf, String> {
+    if cancel
+        .as_ref()
+        .is_some_and(|flag| flag.load(Ordering::Acquire))
+    {
+        return Err(DOWNLOAD_CANCELLED.to_owned());
+    }
     if downloadable.file_length().is_some_and(|size| size > limit) {
         return Err(ATTACHMENT_LIMIT_ERROR.to_owned());
     }
@@ -312,7 +361,8 @@ async fn fetch_attachment(
     let result = client
         .download_to_writer(
             downloadable,
-            LimitedWriter::new(file, limit, progress.zip(downloadable.file_length())),
+            LimitedWriter::new(file, limit, progress.zip(downloadable.file_length()))
+                .with_cancel(cancel),
             Default::default(),
         )
         .await;
@@ -326,7 +376,9 @@ async fn fetch_attachment(
         }
         Err(error) => {
             let error = error.to_string();
-            if error.contains(ATTACHMENT_LIMIT_ERROR) {
+            if error.contains(DOWNLOAD_CANCELLED) {
+                Err(DOWNLOAD_CANCELLED.to_owned())
+            } else if error.contains(ATTACHMENT_LIMIT_ERROR) {
                 Err(ATTACHMENT_LIMIT_ERROR.to_owned())
             } else {
                 Err(error)
@@ -1006,9 +1058,7 @@ fn allowlisted_conflict_type(raw: Option<&str>) -> &'static str {
 
 /// Privacy-safe summary of a `LoggedOut` event's wire stanza (no JIDs, tokens,
 /// or free-form server text).
-fn logged_out_log_fields(
-    info: &wa_events::LoggedOut,
-) -> (&'static str, String, &'static str) {
+fn logged_out_log_fields(info: &wa_events::LoggedOut) -> (&'static str, String, &'static str) {
     let Some(raw) = info.raw.as_ref() else {
         return ("none", "none".to_owned(), "none");
     };
@@ -1033,9 +1083,7 @@ fn logged_out_log_fields(
 /// Privacy-safe pairing X-ray summary for raw stanzas received before first
 /// `Event::Connected`. Never prints JIDs, phone numbers, keys, bytes, or
 /// untrusted strings.
-fn pairing_raw_node_summary(
-    node: &whatsapp_rust::wacore_binary::NodeRef<'_>,
-) -> Option<String> {
+fn pairing_raw_node_summary(node: &whatsapp_rust::wacore_binary::NodeRef<'_>) -> Option<String> {
     match node.tag.as_ref() {
         "stream:error" => {
             let code = allowlisted_numeric_code(node.attrs().optional_string("code"));
@@ -1314,6 +1362,7 @@ pub async fn run(
         preview_fetch: None,
         online_wanted: false,
         online_changed: Instant::now(),
+        last_presence_heartbeat: Instant::now(),
         online_sent: None,
         presence_in_flight: false,
         presence_refresh_pending: false,
@@ -1330,11 +1379,12 @@ pub async fn run(
         emoji_cache: HashMap::new(),
         favorite_fetches: HashSet::new(),
         sticker_pace: Default::default(),
-        gb: initial_gb,
+        gb: initial_gb.clone(),
         deferred_receipts: HashMap::new(),
-        suppress_call_receipts: Arc::new(AtomicBool::new(
-            initial_gb.ghost_mode || initial_gb.hide_second_tick,
-        )),
+        call_intercept_rules: Arc::new(std::sync::RwLock::new(CallInterceptRules {
+            suppress_all: initial_gb.ghost_mode || initial_gb.hide_second_tick,
+            silenced_jids: HashSet::new(),
+        })),
         call_interceptor: None,
         ghost_privacy_generation: 0,
         ghost_privacy_in_flight: false,
@@ -1355,7 +1405,8 @@ pub async fn run(
         first_names_recovering: false,
         stars_recovered,
         stars_recovering: false,
-        downloads: HashSet::new(),
+        downloads: DownloadManager::default(),
+        send_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
         read_sync: ReadSync::default(),
         favorite_chats: Default::default(),
         poll_decrypting: 0,
@@ -1376,13 +1427,20 @@ pub async fn run(
         forward_queue: None,
     };
     worker.load_state();
+    worker.sync_call_intercept_rules();
     worker.backfill();
     worker.backfill_lottie_stickers();
     worker.backfill_audio_stickers();
     worker.backfill_media_albums();
     worker.backfill_video_notes();
     worker.backfill_view_once();
-    if worker.gb.preserve_view_once {
+    if worker.gb.preserve_view_once
+        || worker
+            .gb
+            .chat_privacy
+            .values()
+            .any(|ov| ov.hide_view_once == Some(true) || ov.ghost_mode)
+    {
         worker.upgrade_archived_view_once();
     }
     worker.backfill_motion_photos();
@@ -1397,7 +1455,11 @@ pub async fn run(
     // file never is: a favourite fetched when the process died would
     // otherwise stay there forever, this folder having no other sweep.
     discard_attachment_staging(&worker.dirs.saved_sticker_dir());
-    worker.start_bot().await;
+    if worker.gb.dnd_mode {
+        worker.set_status(LinkStatus::PausedDnd);
+    } else {
+        worker.start_bot().await;
+    }
     let mut wa_events = wa_events;
     let mut tick = tokio::time::interval(link_watch::CHECK_INTERVAL);
     'commands: loop {
@@ -1581,20 +1643,234 @@ impl Worker {
     }
 }
 
+/// Dynamic call-stanza suppression rules read by [`GhostCallInterceptor`].
+#[derive(Clone, Debug, Default)]
+struct CallInterceptRules {
+    /// Suppress every incoming `<call>` stanza (global Ghost Mode / Hide Second Tick).
+    suppress_all: bool,
+    /// Specific caller JIDs (PN + known LID aliases) whose `<call>` offers are silenced.
+    silenced_jids: HashSet<String>,
+}
+
+/// Normalizes a stanza attribute value (`from` or `call-creator`) to a bare non-AD JID string
+/// (`user@server`) suitable for lookup in [`CallInterceptRules::silenced_jids`].
+fn normalize_stanza_jid(value: &whatsapp_rust::wacore_binary::node::ValueRef<'_>) -> String {
+    use whatsapp_rust::wacore_binary::node::ValueRef;
+    match value {
+        ValueRef::Jid(jid) => format!("{}@{}", jid.user, jid.server.as_str()),
+        ValueRef::String(raw) => {
+            let s: &str = raw.as_ref();
+            if let Some((user_part, server)) = s.split_once('@') {
+                let bare_user = user_part.split(':').next().unwrap_or(user_part);
+                format!("{bare_user}@{server}")
+            } else {
+                s.to_owned()
+            }
+        }
+    }
+}
+
 /// Inbound stanza interceptor that suppresses `<call>` stanzas before
 /// `whatsapp-rust`'s `CallHandler` emits `<receipt><offer/></receipt>` while
-/// Ghost Mode or Hide Second Tick is active.
+/// Ghost Mode, Hide Second Tick, or per-contact call silencing is active.
 struct GhostCallInterceptor {
-    suppress_calls: Arc<AtomicBool>,
+    rules: Arc<std::sync::RwLock<CallInterceptRules>>,
 }
 
 impl StanzaInterceptor for GhostCallInterceptor {
     fn intercept(&self, node: &whatsapp_rust::wacore_binary::node::OwnedNodeRef) -> Interception {
-        if self.suppress_calls.load(Ordering::Relaxed) && node.tag() == "call" {
-            Interception::Handled
-        } else {
-            Interception::Pass
+        if node.tag() != "call" {
+            return Interception::Pass;
         }
+        let rules = self
+            .rules
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if rules.suppress_all {
+            return Interception::Handled;
+        }
+        if !rules.silenced_jids.is_empty() {
+            let root = node.get();
+            if let Some(from) = root.get_attr("from")
+                && rules.silenced_jids.contains(&normalize_stanza_jid(from))
+            {
+                return Interception::Handled;
+            }
+            if let Some(offer) = root.get_optional_child_by_tag(&["offer"])
+                && let Some(creator) = offer.get_attr("call-creator")
+                && rules.silenced_jids.contains(&normalize_stanza_jid(creator))
+            {
+                return Interception::Handled;
+            }
+        }
+        Interception::Pass
+    }
+}
+
+type DownloadKey = (ChatId, String, Option<usize>);
+
+struct ActiveDownload {
+    cancel: Arc<AtomicBool>,
+    name: String,
+    size: u64,
+    percent: Arc<std::sync::atomic::AtomicU8>,
+    manual: bool,
+}
+
+struct QueuedDownload {
+    chat: ChatId,
+    id: String,
+    card: Option<usize>,
+    manual: bool,
+    name: String,
+    size: u64,
+}
+
+/// Tracks active and queued attachment downloads with concurrency bounds and cancellation.
+#[derive(Default)]
+struct DownloadManager {
+    active: HashMap<DownloadKey, ActiveDownload>,
+    queue: VecDeque<QueuedDownload>,
+}
+
+impl DownloadManager {
+    pub(super) fn contains(&self, key: &DownloadKey) -> bool {
+        self.active.contains_key(key)
+            || self
+                .queue
+                .iter()
+                .any(|item| (&item.chat, &item.id, item.card) == (&key.0, &key.1, key.2))
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_empty(&self) -> bool {
+        self.active.is_empty() && self.queue.is_empty()
+    }
+
+    /// Backwards-compatible active insertion used by tests and internal stubs.
+    #[cfg(test)]
+    pub(super) fn insert(&mut self, key: DownloadKey) -> bool {
+        if self.contains(&key) {
+            return false;
+        }
+        self.active.insert(
+            key,
+            ActiveDownload {
+                cancel: Arc::new(AtomicBool::new(false)),
+                name: String::new(),
+                size: 0,
+                percent: Arc::new(std::sync::atomic::AtomicU8::new(0)),
+                manual: true,
+            },
+        );
+        true
+    }
+
+    pub(super) fn remove(&mut self, key: &DownloadKey) -> bool {
+        let removed_active = self.active.remove(key).is_some();
+        let before = self.queue.len();
+        self.queue
+            .retain(|item| (&item.chat, &item.id, item.card) != (&key.0, &key.1, key.2));
+        removed_active || self.queue.len() != before
+    }
+
+    fn start_active(
+        &mut self,
+        key: DownloadKey,
+        name: String,
+        size: u64,
+        manual: bool,
+    ) -> (Arc<AtomicBool>, Arc<std::sync::atomic::AtomicU8>) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let percent = Arc::new(std::sync::atomic::AtomicU8::new(0));
+        self.active.insert(
+            key,
+            ActiveDownload {
+                cancel: Arc::clone(&cancel),
+                name,
+                size,
+                percent: Arc::clone(&percent),
+                manual,
+            },
+        );
+        (cancel, percent)
+    }
+
+    /// Enqueues a download (manual items go to the front; automatic items go to the back).
+    /// Returns `true` if the item was newly added or promoted to manual.
+    fn enqueue(&mut self, item: QueuedDownload) -> bool {
+        let key = (item.chat.clone(), item.id.clone(), item.card);
+        if self.active.contains_key(&key) {
+            return false;
+        }
+        if let Some(pos) = self.queue.iter().position(|existing| {
+            (&existing.chat, &existing.id, existing.card) == (&key.0, &key.1, key.2)
+        }) {
+            if item.manual && !self.queue[pos].manual {
+                if let Some(mut existing) = self.queue.remove(pos) {
+                    existing.manual = true;
+                    self.queue.push_front(existing);
+                    return true;
+                }
+            }
+            return false;
+        }
+        if item.manual {
+            self.queue.push_front(item);
+        } else {
+            self.queue.push_back(item);
+        }
+        true
+    }
+
+    /// Pops the next eligible queued download respecting `max_concurrent` and `paused`.
+    fn pop_next(&mut self, max_concurrent: usize, paused: bool) -> Option<QueuedDownload> {
+        if self.active.len() >= max_concurrent.max(1) {
+            return None;
+        }
+        let index = self.queue.iter().position(|item| item.manual || !paused)?;
+        self.queue.remove(index)
+    }
+
+    /// Cancels an active download via its atomic flag or removes a queued download.
+    fn cancel(&mut self, key: &DownloadKey) -> bool {
+        if let Some(active) = self.active.get(key) {
+            active.cancel.store(true, Ordering::Release);
+            return true;
+        }
+        let before = self.queue.len();
+        self.queue
+            .retain(|item| (&item.chat, &item.id, item.card) != (&key.0, &key.1, key.2));
+        self.queue.len() != before
+    }
+
+    fn snapshot(&self) -> Vec<crate::gb::DownloadItemSnapshot> {
+        let mut items = Vec::with_capacity(self.active.len() + self.queue.len());
+        for ((chat, message, card), active) in &self.active {
+            items.push(crate::gb::DownloadItemSnapshot {
+                chat: chat.clone(),
+                message: message.clone(),
+                card: *card,
+                name: active.name.clone(),
+                size: active.size,
+                percent: active.percent.load(Ordering::Relaxed),
+                manual: active.manual,
+                queued: false,
+            });
+        }
+        for queued in &self.queue {
+            items.push(crate::gb::DownloadItemSnapshot {
+                chat: queued.chat.clone(),
+                message: queued.id.clone(),
+                card: queued.card,
+                name: queued.name.clone(),
+                size: queued.size,
+                percent: 0,
+                manual: queued.manual,
+                queued: true,
+            });
+        }
+        items
     }
 }
 
@@ -1967,6 +2243,8 @@ struct Worker {
     online_wanted: bool,
     /// When `online_wanted` last changed.
     online_changed: Instant,
+    /// When the last `set_available()` presence heartbeat was sent (Always Online mode).
+    last_presence_heartbeat: Instant,
     /// The presence last confirmed on this connection.
     online_sent: Option<bool>,
     /// A presence request currently awaiting its result.
@@ -2006,8 +2284,8 @@ struct Worker {
     gb: crate::gb::GbWorkerConfig,
     /// Unread incoming message ids held back when `read_receipts_on_reply` is active.
     deferred_receipts: HashMap<ChatId, Vec<(String, String)>>,
-    /// Shared flag read by `GhostCallInterceptor` to block `<call>` offer receipts.
-    suppress_call_receipts: Arc<AtomicBool>,
+    /// Shared rules read by `GhostCallInterceptor` to block `<call>` offer receipts.
+    call_intercept_rules: Arc<std::sync::RwLock<CallInterceptRules>>,
     /// Handle keeping `GhostCallInterceptor` registered for the active client.
     call_interceptor: Option<InterceptorHandle>,
     /// Invalidates Ghost Mode server-privacy completions from an older connection.
@@ -2052,8 +2330,10 @@ struct Worker {
     stars_recovered: bool,
     /// That replay is running.
     stars_recovering: bool,
-    /// Active attachment downloads by chat, message id, and carousel card.
-    downloads: HashSet<(ChatId, String, Option<usize>)>,
+    /// Active and queued attachment downloads with concurrency and cancellation control.
+    downloads: DownloadManager,
+    /// Bounds concurrent file I/O, transcoding, and CDN uploads in `send_files` (90-photo batches).
+    send_semaphore: Arc<tokio::sync::Semaphore>,
     /// Serial forward in flight. The next send waits for the running one.
     forward_queue: Option<ForwardQueue<ForwardJob>>,
     call: Option<calls::CallRuntime>,
@@ -2826,6 +3106,9 @@ impl Worker {
     /// reports it (fastframe-power's `Resumed`, on Linux and Windows). See
     /// `link_watch`.
     fn resumed(&mut self) {
+        if self.gb.dnd_mode {
+            return;
+        }
         let Some(client) = self
             .client
             .clone()
@@ -2843,6 +3126,9 @@ impl Worker {
     /// for longer than a working one can, or whose socket was lost without a
     /// matching disconnect event. See `link_watch`.
     fn watch_link(&mut self) {
+        if self.gb.dnd_mode {
+            return;
+        }
         let client = self
             .client
             .clone()
@@ -2933,6 +3219,8 @@ impl Worker {
         if let Ok(lids) = self.archive.lids() {
             self.lid_to_pn = lids.into_iter().collect();
         }
+        self.normalize_gb_keys();
+        self.sync_call_intercept_rules();
         if let Ok(contacts) = self.archive.contacts() {
             self.contacts = contacts
                 .into_iter()
@@ -3199,9 +3487,11 @@ impl Worker {
                 continue;
             }
             let base = unwrap_view_once_base(&message);
-            let Some(mut content) =
-                classify_with_options(&message, self.gb.preserve_view_once && !existing.from_me)
-            else {
+            let canonical = self.canonical_str(&chat);
+            let Some(mut content) = classify_with_options(
+                &message,
+                self.gb.preserve_view_once_for(&canonical) && !existing.from_me,
+            ) else {
                 continue;
             };
             content.keep_local_paths(&existing.content);
@@ -3344,6 +3634,10 @@ impl Worker {
         };
         let mut updated = 0;
         for (chat, id, raw) in rows {
+            let canonical = self.canonical_str(&chat);
+            if !self.gb.preserve_view_once_for(&canonical) {
+                continue;
+            }
             let Ok(message) = wa::Message::decode_from_slice(&raw) else {
                 continue;
             };
@@ -3681,13 +3975,10 @@ impl Worker {
                     );
                     client.set_client_profile(profile).await;
                 }
-                self.suppress_call_receipts.store(
-                    self.gb.ghost_mode || self.gb.hide_second_tick,
-                    Ordering::Relaxed,
-                );
+                self.sync_call_intercept_rules();
                 self.call_interceptor = Some(client.add_stanza_interceptor(Arc::new(
                     GhostCallInterceptor {
-                        suppress_calls: Arc::clone(&self.suppress_call_receipts),
+                        rules: Arc::clone(&self.call_intercept_rules),
                     },
                 )));
                 let unlinked = client.pn().is_none() && client.lid().is_none();
@@ -3704,12 +3995,56 @@ impl Worker {
         }
     }
 
+    /// Recomputes `CallInterceptRules` from `self.gb` and `self.lid_to_pn` so
+    /// `GhostCallInterceptor` blocks offer receipts for global ghost/hide-second-tick,
+    /// per-chat hide-second-tick/ghost overrides, and silenced callers (PN + LID aliases).
+    fn sync_call_intercept_rules(&self) {
+        let suppress_all = self.gb.ghost_mode || self.gb.hide_second_tick;
+        let mut silenced_jids = HashSet::new();
+        let mut insert_with_aliases = |raw_chat: &str| {
+            let canonical = self.canonical_str(raw_chat);
+            silenced_jids.insert(canonical.clone());
+            if raw_chat != canonical {
+                silenced_jids.insert(raw_chat.to_owned());
+            }
+            if let Some(pn_user) = canonical.strip_suffix("@s.whatsapp.net") {
+                for (lid, pn) in &self.lid_to_pn {
+                    if pn == pn_user {
+                        silenced_jids.insert(format!("{lid}@lid"));
+                    }
+                }
+            }
+        };
+        for (chat, action) in &self.gb.blocked_callers {
+            if *action == crate::gb::CallBlockAction::Silence {
+                insert_with_aliases(chat);
+            }
+        }
+        for (chat, ov) in &self.gb.chat_privacy {
+            if ov.ghost_mode || ov.hide_second_tick {
+                insert_with_aliases(chat);
+            }
+        }
+        let mut guard = self
+            .call_intercept_rules
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.suppress_all = suppress_all;
+        guard.silenced_jids = silenced_jids;
+    }
+
     /// New downloads use account/chat folders inside the chosen destination.
     /// An unavailable destination falls back to the cache, so an unplugged
     /// drive does not stop downloads.
     fn download_dir(&self, chat: &str) -> PathBuf {
+        let canonical = self.canonical_str(chat);
+        if self.gb.private_media_chats.contains(&canonical)
+            || self.gb.private_media_chats.contains(chat)
+        {
+            return self.dirs.media_cache_dir();
+        }
         if let Some(root) = &self.download_folder {
-            let chat = self.canonical_str(chat);
+            let chat = canonical;
             let name = self
                 .contact_name(&chat)
                 .or_else(|| {
@@ -3759,6 +4094,17 @@ impl Worker {
             }
             return;
         }
+        if self.gb.effective_always_online() {
+            if self.online_sent != Some(true) {
+                self.announce_presence(true);
+            } else if matches!(self.status, LinkStatus::Connected)
+                && !self.presence_in_flight
+                && self.last_presence_heartbeat.elapsed() >= Duration::from_secs(45)
+            {
+                self.send_presence(true, true);
+            }
+            return;
+        }
         if self.online_wanted || self.unavailable_due() {
             self.announce_presence(self.online_wanted);
         }
@@ -3773,8 +4119,19 @@ impl Worker {
     /// WhatsApp holds back push notifications on the phone while a linked
     /// device is available, as WhatsApp Web does while its tab has focus.
     fn announce_presence(&mut self, online: bool) {
+        self.send_presence(online, false);
+    }
+
+    fn send_presence(&mut self, online: bool, force: bool) {
         let passive_only = self.gb_passive_presence();
-        let online = if passive_only { false } else { online };
+        let always_online = self.gb.effective_always_online();
+        let online = if passive_only {
+            false
+        } else if always_online {
+            true
+        } else {
+            online
+        };
         if passive_only && let Some(client) = &self.client {
             client.set_force_active_delivery_receipts(false);
         }
@@ -3787,12 +4144,15 @@ impl Worker {
             }
             return;
         }
-        if self.online_sent == Some(online) {
+        if !force && self.online_sent == Some(online) {
             return;
         }
         let Some(client) = self.client.clone() else {
             return;
         };
+        if online {
+            self.last_presence_heartbeat = Instant::now();
+        }
         self.presence_in_flight = true;
         let generation = self.presence_generation;
         let sender = self.wa_sender.clone();
@@ -4049,6 +4409,8 @@ impl Worker {
             }
         };
         self.lid_to_pn.insert(lid.to_owned(), pn.to_owned());
+        self.normalize_gb_keys();
+        self.sync_call_intercept_rules();
         let chat = format!("{pn}@s.whatsapp.net");
         let lid_chat = format!("{lid}@lid");
         let blocks_changed = self.blocklist.ids.as_mut().is_some_and(|ids| {
@@ -4136,6 +4498,63 @@ impl Worker {
             Ok(jid) => self.canonical(&jid),
             Err(_) => id.to_owned(),
         }
+    }
+
+    /// Re-keys per-chat GB maps (`chat_privacy`, `blocked_callers`,
+    /// `private_media_chats`, and `download_rules.chat_overrides`) under
+    /// `self.canonical_str(...)` so `@lid`-keyed overrides still match once
+    /// resolved to a phone number, merging without losing entries if both exist.
+    fn normalize_gb_keys(&mut self) {
+        let raw_privacy = std::mem::take(&mut self.gb.chat_privacy);
+        let mut chat_privacy = std::collections::BTreeMap::new();
+        for (key, ov) in raw_privacy {
+            let canonical = self.canonical_str(&key);
+            chat_privacy
+                .entry(canonical)
+                .and_modify(|existing: &mut crate::gb::ChatPrivacyOverride| {
+                    *existing = existing.merge(ov);
+                })
+                .or_insert(ov);
+        }
+        self.gb.chat_privacy = chat_privacy;
+
+        let raw_callers = std::mem::take(&mut self.gb.blocked_callers);
+        let mut blocked_callers = std::collections::BTreeMap::new();
+        let mut caller_aliases = Vec::new();
+        for (key, action) in raw_callers {
+            let canonical = self.canonical_str(&key);
+            if key == canonical {
+                blocked_callers.insert(canonical, action);
+            } else {
+                caller_aliases.push((canonical, action));
+            }
+        }
+        for (canonical, action) in caller_aliases {
+            blocked_callers.entry(canonical).or_insert(action);
+        }
+        self.gb.blocked_callers = blocked_callers;
+
+        let raw_private = std::mem::take(&mut self.gb.private_media_chats);
+        self.gb.private_media_chats = raw_private
+            .into_iter()
+            .map(|key| self.canonical_str(&key))
+            .collect();
+
+        let raw_dl = std::mem::take(&mut self.gb.download_rules.chat_overrides);
+        let mut chat_overrides = std::collections::BTreeMap::new();
+        let mut dl_aliases = Vec::new();
+        for (key, policy) in raw_dl {
+            let canonical = self.canonical_str(&key);
+            if key == canonical {
+                chat_overrides.insert(canonical, policy);
+            } else {
+                dl_aliases.push((canonical, policy));
+            }
+        }
+        for (canonical, policy) in dl_aliases {
+            chat_overrides.entry(canonical).or_insert(policy);
+        }
+        self.gb.download_rules.chat_overrides = chat_overrides;
     }
 
     /// The archive id of the chat a message belongs in. A contact's message
@@ -5020,8 +5439,7 @@ impl Worker {
                                     let _ =
                                         channels.send(Command::ChannelNames { generation, names });
                                     let _ = channels.send(Command::ChannelMutes(mutes));
-                                    let _ =
-                                        channels.send(Command::ChannelPictures(Some(pictures)));
+                                    let _ = channels.send(Command::ChannelPictures(Some(pictures)));
                                 }
                                 Err(error) => {
                                     log::debug!("followed channels not listed: {error}");
@@ -6240,12 +6658,15 @@ impl Worker {
                 }
                 Some(Type::MESSAGE_EDIT) => {
                     self.edits.remove(&(chat.clone(), target.clone()));
+                    let canonical = self.canonical_str(&chat);
                     if let Some(edited) = protocol.edited_message.as_option()
-                        && let Some(mut content) =
-                            classify_with_options(edited, self.gb.preserve_view_once)
+                        && let Some(mut content) = classify_with_options(
+                            edited,
+                            self.gb.preserve_view_once_for(&canonical),
+                        )
                     {
-                        let mentions = self
-                            .mentions_of(&recorded_mention_ids(unwrap_view_once_base(edited)));
+                        let mentions =
+                            self.mentions_of(&recorded_mention_ids(unwrap_view_once_base(edited)));
                         // Preserve downloaded media when updating a caption.
                         let existing = self.archive.message(&chat, &target).ok().flatten();
                         if let Some(existing) = &existing {
@@ -6318,7 +6739,9 @@ impl Worker {
             self.file_motion_clip(&chat, &parent, &sender, &clip);
             return;
         }
-        let Some(mut content) = classify_with_options(message, self.gb.preserve_view_once) else {
+        let canonical_chat = self.canonical_str(&chat);
+        let preserve_view_once = self.gb.preserve_view_once_for(&canonical_chat);
+        let Some(mut content) = classify_with_options(message, preserve_view_once) else {
             return;
         };
         if let Content::PhoneOnly { live_location, .. } = &mut content
@@ -6384,7 +6807,7 @@ impl Worker {
             poll_baseline,
         );
         if !from_me
-            && self.gb.preserve_view_once
+            && preserve_view_once
             && self.client.is_some()
             && self
                 .archive
@@ -8299,6 +8722,7 @@ impl Worker {
             Command::SendText { chat, .. }
             | Command::ReplyInteractive { chat, .. }
             | Command::SendVoice { chat, .. }
+            | Command::SendVoiceWithEffect { chat, .. }
             | Command::SendFiles { chat, .. }
             | Command::SendImage { chat, .. }
             | Command::SendSticker { chat, .. }
@@ -8306,7 +8730,9 @@ impl Worker {
             | Command::SendLocation { chat, .. }
             | Command::CreatePoll { chat, .. } => Some(chat),
             // A batch goes to every recipient or to none of them.
-            Command::Forward { to_chats, .. } => to_chats
+            Command::Forward { to_chats, .. }
+            | Command::ForwardWithOptions { to_chats, .. }
+            | Command::ForwardAudioAsVoice { to_chats, .. } => to_chats
                 .iter()
                 .find(|chat| !self.forward_writable(chat))
                 .or_else(|| to_chats.first()),
@@ -8320,7 +8746,9 @@ impl Worker {
             _ => None,
         };
         let writable = |chat: &str| match &command {
-            Command::Forward { .. } => self.forward_writable(chat),
+            Command::Forward { .. }
+            | Command::ForwardWithOptions { .. }
+            | Command::ForwardAudioAsVoice { .. } => self.forward_writable(chat),
             _ => self.destination_writable(chat),
         };
         if let Some(chat) = destination
@@ -8433,7 +8861,35 @@ impl Worker {
                 from_chat,
                 messages,
                 to_chats,
-            } => self.forward_to_chats(from_chat, messages, to_chats),
+            } => {
+                let strip_tag = self.gb.strip_forward_tag;
+                let audio_as_voice = self.gb.forward_audio_as_voice;
+                self.forward_to_chats_with_options(
+                    from_chat,
+                    messages,
+                    to_chats,
+                    strip_tag,
+                    audio_as_voice,
+                );
+            }
+            Command::ForwardWithOptions {
+                from_chat,
+                messages,
+                to_chats,
+                strip_tag,
+                audio_as_voice,
+            } => self.forward_to_chats_with_options(
+                from_chat,
+                messages,
+                to_chats,
+                strip_tag,
+                audio_as_voice,
+            ),
+            Command::ForwardAudioAsVoice {
+                from_chat,
+                message_id,
+                to_chats,
+            } => self.forward_audio_as_voice_to_chats(from_chat, message_id, to_chats),
             Command::ForwardLimit {
                 from_chat,
                 messages,
@@ -8456,7 +8912,8 @@ impl Worker {
                 }
             }
             Command::Composing { chat, composing } => {
-                if self.gb_passive_presence() {
+                let canonical = self.canonical_str(&chat);
+                if self.gb_passive_presence() || self.gb.hide_typing_for(&canonical) {
                     return;
                 }
                 let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
@@ -9406,7 +9863,22 @@ impl Worker {
                 chat,
                 samples,
                 quoting,
-            } => self.send_voice(chat, samples, quoting),
+            } => self.send_voice(chat, samples, quoting, crate::voice::VoiceEffect::None),
+            Command::SendVoiceWithEffect {
+                chat,
+                samples,
+                quoting,
+                effect,
+            } => self.send_voice(chat, samples, quoting, effect),
+            Command::PreviewVoiceEffect { samples, effect } => {
+                let events = self.events.clone();
+                let waker = self.waker.clone();
+                tokio::task::spawn_blocking(move || {
+                    let result = crate::voice::apply_effect(&samples, effect);
+                    let _ = events.send(Event::VoiceEffectPreviewReady { effect, result });
+                    waker.wake();
+                });
+            }
             Command::MarkPlayed {
                 chat,
                 message,
@@ -9414,7 +9886,8 @@ impl Worker {
                 receipts,
             } => {
                 self.store_played(&chat, &message);
-                let suppress_view_once = self.gb.preserve_view_once
+                let canonical = self.canonical_str(&chat);
+                let suppress_view_once = self.gb.preserve_view_once_for(&canonical)
                     && self
                         .archive
                         .message(&chat, &message)
@@ -9423,8 +9896,7 @@ impl Worker {
                         .is_some_and(|row| row.content.is_view_once_media());
                 if receipts
                     && !suppress_view_once
-                    && !self.gb.ghost_mode
-                    && !self.gb.hide_second_tick
+                    && !self.gb.hide_blue_ticks_for(&canonical)
                     && !self.gb.read_receipts_on_reply
                 {
                     self.mark_played(chat, message, sender);
@@ -9737,9 +10209,7 @@ impl Worker {
                 let commands = self.commands.clone();
                 let dir = self.dirs.sticker_cache_dir().join("preview");
                 tokio::task::spawn_blocking(move || {
-                    if let Ok(path) =
-                        super::sticker_maker::extract_video_frame(&source, at, &dir)
-                    {
+                    if let Ok(path) = super::sticker_maker::extract_video_frame(&source, at, &dir) {
                         let _ = commands.send(Command::StickerPreviewFrame(path));
                     }
                 });
@@ -9767,19 +10237,17 @@ impl Worker {
             Command::CheckForUpdates => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();
-                tokio::task::spawn_blocking(move || {
-                    match crate::updates::check_for_update() {
-                        Ok(Some(release)) => {
-                            let _ = events.send(Event::UpdateAvailable {
-                                version: release.version,
-                                url: release.url,
-                            });
-                            waker.wake();
-                        }
-                        Ok(None) => log::debug!("this is the newest release"),
-                        Err(error) => {
-                            log::debug!("could not check for a newer release: {error:#}")
-                        }
+                tokio::task::spawn_blocking(move || match crate::updates::check_for_update() {
+                    Ok(Some(release)) => {
+                        let _ = events.send(Event::UpdateAvailable {
+                            version: release.version,
+                            url: release.url,
+                        });
+                        waker.wake();
+                    }
+                    Ok(None) => log::debug!("this is the newest release"),
+                    Err(error) => {
+                        log::debug!("could not check for a newer release: {error:#}")
                     }
                 });
             }
@@ -9787,22 +10255,41 @@ impl Worker {
                 let prev_passive = self.gb_passive_presence();
                 let prev_ghost_sync = self.ghost_sync_active();
                 let prev_preserve_view_once = self.gb.preserve_view_once;
+                let prev_chat_vo: HashSet<ChatId> = self
+                    .gb
+                    .chat_privacy
+                    .iter()
+                    .filter(|(_, ov)| ov.hide_view_once == Some(true) || ov.ghost_mode)
+                    .map(|(chat, _)| chat.clone())
+                    .collect();
                 let prev_android_pairing = self.gb.view_once_android_pairing;
                 let prev_android_business = self.gb.view_once_android_business;
                 let prev_pairing_profile = self.gb.view_once_pairing_profile;
+                let prev_dnd = self.gb.dnd_mode;
+                let prev_always_online = self.gb.effective_always_online();
                 self.gb = cfg;
-                self.suppress_call_receipts.store(
-                    self.gb.ghost_mode || self.gb.hide_second_tick,
-                    Ordering::Relaxed,
-                );
-                if !prev_preserve_view_once && self.gb.preserve_view_once {
+                self.normalize_gb_keys();
+                self.sync_call_intercept_rules();
+                let newly_preserved_chat = self.gb.chat_privacy.iter().any(|(chat, ov)| {
+                    (ov.hide_view_once == Some(true) || ov.ghost_mode)
+                        && !prev_chat_vo.contains(chat)
+                });
+                if (!prev_preserve_view_once && self.gb.preserve_view_once) || newly_preserved_chat
+                {
                     self.upgrade_archived_view_once();
+                }
+                if !prev_dnd && self.gb.dnd_mode {
+                    self.stop_bot().await;
+                    self.set_status(LinkStatus::PausedDnd);
+                } else if prev_dnd && !self.gb.dnd_mode {
+                    self.start_bot().await;
                 }
                 let pairing_changed = prev_android_pairing != self.gb.view_once_android_pairing
                     || (self.gb.view_once_android_pairing
                         && (prev_pairing_profile != self.gb.view_once_pairing_profile
                             || prev_android_business != self.gb.view_once_android_business));
-                if pairing_changed
+                if !self.gb.dnd_mode
+                    && pairing_changed
                     && self.handle.is_some()
                     && self.me_pn.is_none()
                     && self.me_lid.is_none()
@@ -9818,6 +10305,7 @@ impl Worker {
                     self.start_bot().await;
                 }
                 let now_passive = self.gb_passive_presence();
+                let now_always_online = self.gb.effective_always_online();
                 if now_passive {
                     if let Some(client) = &self.client {
                         client.set_force_active_delivery_receipts(false);
@@ -9827,18 +10315,29 @@ impl Worker {
                     } else {
                         self.announce_presence(false);
                     }
-                } else if prev_passive && self.online_wanted {
+                } else if !self.gb.dnd_mode
+                    && (now_always_online || (prev_passive && self.online_wanted))
+                {
                     self.announce_presence(true);
+                } else if prev_always_online && !now_always_online && !self.online_wanted {
+                    self.online_changed = Instant::now();
+                    self.settle_presence();
                 }
                 let now_ghost_sync = self.ghost_sync_active();
                 if prev_ghost_sync != now_ghost_sync {
                     self.sync_ghost_account_privacy();
                 }
+                self.pump_downloads();
+                self.emit_downloads_snapshot();
             }
             Command::FlushDeferredReceipts(chat) => {
-                if !self.gb.ghost_mode
-                    && !self.gb.hide_second_tick
-                    && let Some(ids) = self.deferred_receipts.remove(&chat)
+                let canonical = self.canonical_str(&chat);
+                if !self.gb.hide_blue_ticks_for(&canonical)
+                    && !self.gb.hide_second_tick_for(&canonical)
+                    && let Some(ids) = self
+                        .deferred_receipts
+                        .remove(&canonical)
+                        .or_else(|| self.deferred_receipts.remove(&chat))
                 {
                     let _ = self.archive.queue_read_sync(&chat);
                     self.pump_read_sync();
@@ -9846,9 +10345,9 @@ impl Worker {
                 }
             }
             Command::MarkStatusViewed { id, sender } => {
-                if self.gb.anonymous_status_view
-                    || self.gb.ghost_mode
-                    || self.gb.hide_second_tick
+                let canonical = self.canonical_str(&sender);
+                if self.gb.hide_status_view_for(&canonical)
+                    || self.gb.hide_second_tick_for(&canonical)
                 {
                     return;
                 }
@@ -9869,6 +10368,76 @@ impl Worker {
                     }
                 });
             }
+            Command::PublishStatusText {
+                text,
+                background_argb,
+                recipients_override,
+            } => self.publish_status_text(text, background_argb, recipients_override),
+            Command::PublishStatusMedia {
+                path,
+                caption,
+                hd,
+                segment_secs,
+                recipients_override,
+            } => self.publish_status_media(path, caption, hd, segment_secs, recipients_override),
+            Command::PreviewSelectiveCleanup { filter } => {
+                self.preview_selective_cleanup(filter);
+            }
+            Command::ExecuteSelectiveCleanup { filter } => {
+                self.execute_selective_cleanup(filter);
+            }
+            Command::ExportBackup { dest, options } => self.export_backup(dest, options),
+            Command::RestoreBackup { source, passphrase } => {
+                self.restore_backup(source, passphrase);
+            }
+            Command::RestorePrepared { result } => self.restore_prepared(result).await,
+            Command::ExportTransfer { dest, options } => self.export_transfer(dest, options),
+            Command::ImportTransfer { source, passphrase } => {
+                self.import_transfer(source, passphrase);
+            }
+            Command::CancelDownload {
+                chat,
+                message,
+                card,
+            } => {
+                let key = (chat, message, card);
+                if self.downloads.cancel(&key) {
+                    self.pump_downloads();
+                    self.emit_downloads_snapshot();
+                }
+            }
+            Command::PauseDownloads(paused) => {
+                self.gb.download_rules.paused = paused;
+                self.pump_downloads();
+                self.emit_downloads_snapshot();
+            }
+            Command::SetDownloadRules(rules) => {
+                self.gb.download_rules = rules;
+                self.normalize_gb_keys();
+                self.pump_downloads();
+                self.emit_downloads_snapshot();
+            }
+            Command::SetGbMediaVisibility(chats) => {
+                self.gb.private_media_chats = chats;
+                self.normalize_gb_keys();
+            }
+            Command::ChangeGroupMembers {
+                chat,
+                members,
+                change,
+            } => self.change_group_members(chat, members, change),
+            Command::GroupMembersManaged {
+                chat,
+                change,
+                result,
+            } => self.group_members_managed(chat, change, result),
+            Command::FetchGroupJoinRequests(chat) => self.fetch_group_join_requests(chat),
+            Command::HandleGroupJoinRequest {
+                chat,
+                participant,
+                approve,
+            } => self.handle_group_join_request(chat, participant, approve),
+            Command::RefreshGroupInfo(chat) => self.request_group_info(&chat, true),
             Command::GifResults {
                 query,
                 offset,
@@ -10301,6 +10870,10 @@ impl Worker {
                 self.emit(Event::AccountRemoved);
             }
             Command::Reconnect => {
+                if self.gb.dnd_mode {
+                    self.set_status(LinkStatus::PausedDnd);
+                    return;
+                }
                 if let Some(client) = self.client.clone() {
                     tokio::spawn(async move { client.reconnect_immediately().await });
                 } else {
@@ -10308,6 +10881,10 @@ impl Worker {
                 }
             }
             Command::Relink => {
+                if self.gb.dnd_mode {
+                    self.set_status(LinkStatus::PausedDnd);
+                    return;
+                }
                 self.stop_bot().await;
                 self.start_bot().await;
             }
@@ -11155,11 +11732,26 @@ impl Worker {
 
     /// Forwards a batch to each recipient in turn, or refuses all of it when
     /// it names more chats than WhatsApp allows for these messages.
+    #[cfg(test)]
+    #[allow(dead_code)]
     fn forward_to_chats(
         &mut self,
         from_chat: ChatId,
         messages: Vec<String>,
         to_chats: Vec<ChatId>,
+    ) {
+        let strip_tag = self.gb.strip_forward_tag;
+        let audio_as_voice = self.gb.forward_audio_as_voice;
+        self.forward_to_chats_with_options(from_chat, messages, to_chats, strip_tag, audio_as_voice);
+    }
+
+    fn forward_to_chats_with_options(
+        &mut self,
+        from_chat: ChatId,
+        messages: Vec<String>,
+        to_chats: Vec<ChatId>,
+        strip_tag: bool,
+        audio_as_voice: bool,
     ) {
         let limit = self.forward_limit(&from_chat, &messages);
         if to_chats.len() > limit {
@@ -11170,13 +11762,219 @@ impl Worker {
             }));
             return;
         }
+        let reencode_audio = audio_as_voice;
+        if reencode_audio {
+            let mut normal_messages = Vec::new();
+            let mut audio_messages = Vec::new();
+            for message_id in messages {
+                let is_audio = self
+                    .archive
+                    .message(&from_chat, &message_id)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|row| matches!(row.content, Content::Audio { .. }));
+                if is_audio {
+                    audio_messages.push(message_id);
+                } else {
+                    normal_messages.push(message_id);
+                }
+            }
+            if !normal_messages.is_empty() {
+                for to_chat in &to_chats {
+                    self.forward_messages_with_options(
+                        from_chat.clone(),
+                        normal_messages.clone(),
+                        to_chat.clone(),
+                        strip_tag,
+                    );
+                }
+            }
+            for audio_id in audio_messages {
+                self.forward_audio_as_voice_to_chats(from_chat.clone(), audio_id, to_chats.clone());
+            }
+            return;
+        }
         for to_chat in to_chats {
-            self.forward_messages(from_chat.clone(), messages.clone(), to_chat);
+            self.forward_messages_with_options(
+                from_chat.clone(),
+                messages.clone(),
+                to_chat,
+                strip_tag,
+            );
         }
     }
 
+    /// Re-encodes one archived audio message as a freshly recorded Opus PTT voice note
+    /// (with fresh upload key, waveform, and zero forward tag) for each recipient.
+    fn forward_audio_as_voice_to_chats(
+        &mut self,
+        from_chat: ChatId,
+        message_id: String,
+        to_chats: Vec<ChatId>,
+    ) {
+        if to_chats.is_empty() {
+            return;
+        }
+        let limit = self.forward_limit(&from_chat, std::slice::from_ref(&message_id));
+        if to_chats.len() > limit {
+            self.emit(Event::Error(if limit == 1 {
+                "Messages forwarded many times can be forwarded to only one chat".to_owned()
+            } else {
+                format!("Messages can be forwarded to up to {limit} chats at once")
+            }));
+            return;
+        }
+        let Some(client) = self.connected_client() else {
+            self.emit(Event::Error("Not connected to WhatsApp".to_owned()));
+            return;
+        };
+        let Ok(Some(source)) = self.archive.message(&from_chat, &message_id) else {
+            self.emit(Event::Error(
+                "This message is not stored on this computer".to_owned(),
+            ));
+            return;
+        };
+        let cached_path = match &source.content {
+            Content::Audio { media, .. } => media.path.clone().filter(|p| p.is_file()),
+            _ => {
+                self.emit(Event::Error(
+                    "Only audio messages can be forwarded as voice notes".to_owned(),
+                ));
+                return;
+            }
+        };
+        let audio_proto = if cached_path.is_none() {
+            let raw = self.archive.raw(&from_chat, &message_id).ok().flatten();
+            let decoded = raw.and_then(|bytes| wa::Message::decode_from_slice(&bytes).ok());
+            let proto = decoded.as_ref().and_then(|msg| {
+                unwrap_view_once_base(msg)
+                    .audio_message
+                    .as_option()
+                    .cloned()
+            });
+            if proto.is_none() {
+                self.emit(Event::Error(
+                    "Audio data is not available to forward as a voice note".to_owned(),
+                ));
+                return;
+            }
+            proto
+        } else {
+            None
+        };
+
+        let mut destinations = Vec::with_capacity(to_chats.len());
+        for to_chat in to_chats {
+            let (previous, turn) = self.send_turn(&to_chat);
+            let expiration = self.ephemeral_expiration(&to_chat);
+            destinations.push((to_chat, previous, turn, expiration));
+        }
+        let commands = self.commands.clone();
+        let dir = self.dirs.media_cache_dir();
+        let me = self.me();
+        let first_chat = destinations
+            .first()
+            .map(|(chat, ..)| chat.clone())
+            .unwrap_or(from_chat);
+
+        tokio::spawn(async move {
+            let encoded = async {
+                let source_bytes = if let Some(path) = cached_path {
+                    tokio::fs::read(&path)
+                        .await
+                        .map_err(|error| format!("Could not read audio file: {error}"))?
+                } else if let Some(audio) = audio_proto {
+                    let tmp = tempfile::Builder::new()
+                        .prefix("zapfast-fwd-audio-")
+                        .tempdir()
+                        .map_err(|error| format!("Could not create temp dir: {error}"))?;
+                    let target = tmp.path().join("source.bin");
+                    let saved = fetch_attachment(
+                        &client,
+                        &audio,
+                        tmp.path(),
+                        &target,
+                        ATTACHMENT_DOWNLOAD_LIMIT,
+                        false,
+                        None,
+                        None,
+                    )
+                    .await?;
+                    tokio::fs::read(&saved)
+                        .await
+                        .map_err(|error| format!("Could not read downloaded audio: {error}"))?
+                } else {
+                    return Err("Audio source unavailable".to_owned());
+                };
+                tokio::task::spawn_blocking(move || {
+                    let mut samples = decode_audio_bytes_to_mono_48k(&source_bytes)?;
+                    crate::voice::normalize(&mut samples);
+                    let seconds = (samples.len() as f64 / f64::from(crate::voice::RATE))
+                        .round()
+                        .max(1.0) as u32;
+                    let waveform = crate::voice::waveform(&samples);
+                    crate::voice::encode(&samples).map(|bytes| (bytes, seconds, waveform))
+                })
+                .await
+                .map_err(|error| error.to_string())?
+            }
+            .await;
+
+            let (ogg_bytes, seconds, waveform) = match encoded {
+                Ok(data) => data,
+                Err(error) => {
+                    let _ = commands.send(Command::Sent {
+                        chat: first_chat,
+                        id: String::new(),
+                        error: Some(format!("Could not forward audio as voice note: {error}")),
+                    });
+                    return;
+                }
+            };
+
+            for (to_chat, previous, turn, expiration) in destinations {
+                let outcome = async {
+                    let mut prepared =
+                        prepare_voice(&client, ogg_bytes.clone(), seconds, waveform.clone(), None)
+                            .await?;
+                    apply_ephemeral_expiration(&mut prepared.message, expiration);
+                    file_outbound(&client, &to_chat, &me, &dir, prepared, None, Vec::new()).await
+                }
+                .await;
+                if let Some(previous) = previous {
+                    let _ = previous.await;
+                }
+                match outcome {
+                    Ok((mut row, raw)) => {
+                        row.forwarded = false;
+                        row.timestamp = crate::util::now();
+                        let _ = commands.send(Command::Outbound {
+                            chat: to_chat,
+                            row: Box::new(row),
+                            raw,
+                            turn: Some(turn),
+                        });
+                    }
+                    Err(error) => {
+                        let _ = commands.send(Command::Sent {
+                            chat: to_chat,
+                            id: String::new(),
+                            error: Some(format!("Could not send forwarded voice note: {error}")),
+                        });
+                    }
+                }
+            }
+        });
+    }
+
     /// Prepares archived copies and queues each destination behind active sends.
-    fn forward_messages(&mut self, from_chat: ChatId, messages: Vec<String>, to_chat: ChatId) {
+    fn forward_messages_with_options(
+        &mut self,
+        from_chat: ChatId,
+        messages: Vec<String>,
+        to_chat: ChatId,
+        strip_tag: bool,
+    ) {
         let Some(client) = self.connected_client() else {
             self.emit(Event::Error("Not connected to WhatsApp".to_owned()));
             return;
@@ -11188,7 +11986,7 @@ impl Worker {
         let jobs: Vec<_> = messages
             .iter()
             .filter_map(|message| {
-                self.forward_job(&from_chat, message, &to_chat)
+                self.forward_job(&from_chat, message, &to_chat, strip_tag)
                     .map(|(id, message, expiration)| {
                         (id, (to_chat.clone(), jid.clone(), message, expiration))
                     })
@@ -11352,6 +12150,7 @@ impl Worker {
         from_chat: &ChatId,
         message_id: &str,
         to_chat: &ChatId,
+        strip_tag: bool,
     ) -> Option<(String, wa::Message, Option<u32>)> {
         let Ok(Some(source)) = self.archive.message(from_chat, message_id) else {
             self.emit(Event::Error(
@@ -11388,8 +12187,9 @@ impl Worker {
         // Our own words are not marked forwarded, as on the phone, unless
         // they were a forward to begin with.
         let own = source.from_me && !original.get_base_message().is_forwarded();
+        let hide_tag = own || strip_tag;
         let (mut message, expiration) =
-            outgoing_forward(&original, self.ephemeral_expiration(to_chat), own);
+            outgoing_forward(&original, self.ephemeral_expiration(to_chat), hide_tag);
         // The forward goes without the people it mentions, so nobody is
         // tagged again; their tokens become names, in it and in our copy, or
         // both would show a bare number or privacy id (#1048).
@@ -11410,7 +12210,7 @@ impl Worker {
             mentions,
             thumbnail,
         );
-        row.forwarded = !own;
+        row.forwarded = !hide_tag;
         self.store_message(row, Some(message.encode_to_vec()), None);
         Some((id, message, expiration))
     }
@@ -11424,16 +12224,19 @@ impl Worker {
         let Ok(Some(row)) = self.archive.chat(&chat) else {
             return;
         };
+        let canonical = self.canonical_str(&chat);
+        let hide_blue = self.gb.hide_blue_ticks_for(&canonical);
+        let hide_second = self.gb.hide_second_tick_for(&canonical);
         // Collect before advancing the archive's read position.
-        let ids = if receipts {
+        let ids = if receipts && !hide_blue {
             self.archive
                 .unread_incoming(&chat, row.unread)
                 .unwrap_or_default()
         } else {
             if defer_receipts
                 && self.gb.read_receipts_on_reply
-                && !self.gb.ghost_mode
-                && !self.gb.hide_second_tick
+                && !hide_blue
+                && !hide_second
                 && row.unread > 0
             {
                 let deferred = self
@@ -11442,7 +12245,7 @@ impl Worker {
                     .unwrap_or_default();
                 if !deferred.is_empty() {
                     self.deferred_receipts
-                        .entry(chat.clone())
+                        .entry(canonical.clone())
                         .or_default()
                         .extend(deferred);
                 }
@@ -11456,8 +12259,7 @@ impl Worker {
         if row.unread == 0 && !row.marked_unread {
             return;
         }
-        let suppress_read_sync =
-            self.gb.ghost_mode || self.gb.hide_second_tick || self.gb.read_receipts_on_reply;
+        let suppress_read_sync = hide_blue || hide_second || self.gb.read_receipts_on_reply;
         if !suppress_read_sync {
             let _ = self.archive.queue_read_sync(&chat);
             self.pump_read_sync();
@@ -11477,6 +12279,10 @@ impl Worker {
             return;
         };
         for (chat, through) in self.archive.pending_reads().unwrap_or_default() {
+            let canonical = self.canonical_str(&chat);
+            if self.gb.hide_blue_ticks_for(&canonical) || self.gb.hide_second_tick_for(&canonical) {
+                continue;
+            }
             let Some(jid) = Self::jid_of(&chat) else {
                 continue;
             };
@@ -11510,6 +12316,10 @@ impl Worker {
         // Reads go first: a chat read here and then marked unread again ends
         // unread on the phone too.
         for (chat, marked_at, through) in self.archive.pending_unreads().unwrap_or_default() {
+            let canonical = self.canonical_str(&chat);
+            if self.gb.hide_blue_ticks_for(&canonical) || self.gb.hide_second_tick_for(&canonical) {
+                continue;
+            }
             let Some(jid) = Self::jid_of(&chat) else {
                 continue;
             };
@@ -11541,7 +12351,8 @@ impl Worker {
     }
 
     fn send_read_receipts(&self, chat: ChatId, ids: Vec<(String, String)>) {
-        if ids.is_empty() || self.gb.ghost_mode || self.gb.hide_second_tick {
+        let canonical = self.canonical_str(&chat);
+        if ids.is_empty() || self.gb.hide_blue_ticks_for(&canonical) {
             return;
         }
         let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
@@ -11637,18 +12448,84 @@ impl Worker {
         self.download_media(chat, id, None, false);
     }
 
+    fn emit_downloads_snapshot(&self) {
+        self.emit(Event::DownloadsSnapshot(self.downloads.snapshot()));
+    }
+
+    fn pump_downloads(&mut self) {
+        let max_concurrent = self.gb.download_rules.effective_max_concurrent();
+        let paused = self.gb.download_rules.paused;
+        while let Some(next) = self.downloads.pop_next(max_concurrent, paused) {
+            self.start_download_now(
+                next.chat,
+                next.id,
+                next.card,
+                next.manual,
+                next.name,
+                next.size,
+            );
+        }
+    }
+
     /// Downloads an attachment. A `manual` one, asked for by the reader, has
-    /// no size limit; every download's deadline grows with its size.
+    /// no size limit and is prioritized ahead of automatic downloads; automatic
+    /// downloads respect [`DownloadRules::paused`], [`DownloadRules::max_auto_bytes`],
+    /// and [`DownloadRules::effective_max_concurrent`].
     fn download_media(&mut self, chat: ChatId, id: String, card: Option<usize>, manual: bool) {
-        if !self.downloads.insert((chat.clone(), id.clone(), card)) {
+        let key = (chat.clone(), id.clone(), card);
+        if self.downloads.active.contains_key(&key) {
             // A click while only the picker is fetching it: the picker's
             // download skips the re-upload, so remember to ask if it fails.
-            let key = (chat, id);
-            if card.is_none() && self.sticker_downloads.contains(&key) {
-                self.sticker_clicked.insert(key);
+            let sticker_key = (chat, id);
+            if card.is_none() && self.sticker_downloads.contains(&sticker_key) {
+                self.sticker_clicked.insert(sticker_key);
             }
             return;
         }
+        let (name, size) = self
+            .archive
+            .message(&chat, &id)
+            .ok()
+            .flatten()
+            .map(|row| {
+                let name = match &row.content {
+                    Content::Document { file_name, .. } if !file_name.is_empty() => {
+                        file_name.clone()
+                    }
+                    Content::Image { .. } => "Photo".to_owned(),
+                    Content::Video { .. } => "Video".to_owned(),
+                    Content::Audio { .. } => "Audio".to_owned(),
+                    Content::Sticker { .. } => "Sticker".to_owned(),
+                    _ => "Attachment".to_owned(),
+                };
+                let size = row.content.media().map(|media| media.size).unwrap_or(0);
+                (name, size)
+            })
+            .unwrap_or_else(|| ("Attachment".to_owned(), 0));
+        if self.downloads.enqueue(QueuedDownload {
+            chat,
+            id,
+            card,
+            manual,
+            name,
+            size,
+        }) {
+            self.pump_downloads();
+            self.emit_downloads_snapshot();
+        }
+    }
+
+    fn start_download_now(
+        &mut self,
+        chat: ChatId,
+        id: String,
+        card: Option<usize>,
+        manual: bool,
+        name: String,
+        size: u64,
+    ) {
+        let key = (chat.clone(), id.clone(), card);
+        let (cancel, percent_atomic) = self.downloads.start_active(key, name, size, manual);
         let Some(client) = self.client.clone() else {
             self.downloaded(chat, id, card, Err("Not connected to WhatsApp".to_owned()));
             return;
@@ -11729,15 +12606,16 @@ impl Worker {
                 );
                 return;
             };
-        if !manual && attachment_is_too_large(downloadable.file_length()) {
+        let auto_limit = self.gb.download_rules.max_auto_bytes();
+        if !manual
+            && downloadable
+                .file_length()
+                .is_some_and(|len| len > auto_limit)
+        {
             self.downloaded(chat, id, card, Err(ATTACHMENT_LIMIT_ERROR.to_owned()));
             return;
         }
-        let limit = if manual {
-            u64::MAX
-        } else {
-            ATTACHMENT_DOWNLOAD_LIMIT
-        };
+        let limit = if manual { u64::MAX } else { auto_limit };
         let deadline = attachment_deadline(downloadable.file_length());
         // Keep metadata needed for one media re-upload request and retry.
         let media_key = base
@@ -11815,13 +12693,17 @@ impl Worker {
         // A card's picture is small and has no ring of its own.
         let progress = card.is_none().then(|| {
             let (chat, message) = (chat.clone(), id.clone());
+            let percent_slot = Arc::clone(&percent_atomic);
             Progress::new(
                 self.events.clone(),
                 self.waker.clone(),
-                move |percent, _| Event::DownloadProgress {
-                    chat: chat.clone(),
-                    message: message.clone(),
-                    percent,
+                move |percent, _| {
+                    percent_slot.store(percent, Ordering::Relaxed);
+                    Event::DownloadProgress {
+                        chat: chat.clone(),
+                        message: message.clone(),
+                        percent,
+                    }
                 },
             )
         });
@@ -11836,7 +12718,7 @@ impl Worker {
             let path = named
                 .unwrap_or_else(|| media_path(&dir, &chat, &cache_id, &mime, file_name.as_deref()));
             let result = with_attachment_deadline(deadline, async {
-                match fetch_attachment(
+                match fetch_attachment_cancellable(
                     &client,
                     &*downloadable,
                     &dir,
@@ -11845,11 +12727,15 @@ impl Worker {
                     keep_others,
                     Some(&cache_path),
                     progress.clone(),
+                    Some(Arc::clone(&cancel)),
                 )
                 .await
                 {
                     Ok(path) => Ok(path),
                     Err(error) => {
+                        if error == DOWNLOAD_CANCELLED || cancel.load(Ordering::Acquire) {
+                            return Err(DOWNLOAD_CANCELLED.to_owned());
+                        }
                         let text = error.to_string();
                         let expired = ["403", "404", "410"].iter().any(|code| text.contains(code));
                         match (&jid, expired && reupload && !media_key.is_empty()) {
@@ -11873,7 +12759,7 @@ impl Worker {
                                     Ok(MediaRetryResult::Success { direct_path }) => {
                                         match refreshed(direct_path) {
                                             Some(again) => {
-                                                fetch_attachment(
+                                                fetch_attachment_cancellable(
                                                     &client,
                                                     &*again,
                                                     &dir,
@@ -11882,6 +12768,7 @@ impl Worker {
                                                     keep_others,
                                                     Some(&cache_path),
                                                     progress,
+                                                    Some(Arc::clone(&cancel)),
                                                 )
                                                 .await
                                             }
@@ -12068,9 +12955,9 @@ impl Worker {
                                             Err(text)
                                         }
                                     }
-                                    Ok(_) | Err(_) => Err(
-                                        "No longer available on WhatsApp's servers".to_owned(),
-                                    ),
+                                    Ok(_) | Err(_) => {
+                                        Err("No longer available on WhatsApp's servers".to_owned())
+                                    }
                                 }
                             }
                             _ => Err(text),
@@ -12141,6 +13028,8 @@ impl Worker {
             self.fetch_missing_stickers();
             self.picker_sticker_settled(result_ok);
         }
+        self.pump_downloads();
+        self.emit_downloads_snapshot();
     }
 
     /// Sends the picker its shelves after a picker download settles: once
@@ -13029,12 +13918,25 @@ impl Worker {
             crate::mentions::push_everyone_id(&mut mentions);
         }
         for (index, path) in paths.into_iter().enumerate() {
+            if let Ok(meta) = std::fs::metadata(&path)
+                && meta.len() > crate::model::WHATSAPP_MAX_DOCUMENT_BYTES
+            {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.display().to_string());
+                self.emit(Event::Error(format!(
+                    "Could not send {name}: exceeds WhatsApp's 2 GB file limit"
+                )));
+                continue;
+            }
             let client = client.clone();
             // Like the caption, the reply belongs to the first file.
             let quote = quote.take();
             let commands = self.commands.clone();
             let chat = chat.clone();
             let dir = self.dirs.media_cache_dir();
+            let transcode_dir = dir.join("transcode");
             let me = self.me();
             // Attach the caption to the first file.
             let caption = if index == 0 { caption.clone() } else { None };
@@ -13056,50 +13958,109 @@ impl Worker {
                 name,
             );
             let jpeg_quality = if self.gb.send_images_hd { 98 } else { 88 };
+            let video_send_mode = self.gb.video_send_mode;
+            let max_inline_video_bytes =
+                u64::from(self.gb.max_inline_video_mb.clamp(16, 100)) * 1024 * 1024;
+            let semaphore = Arc::clone(&self.send_semaphore);
             tokio::spawn(async move {
-                let outcome = async {
-                    let bytes = tokio::fs::read(&path)
-                        .await
-                        .map_err(|error| format!("{}: {error}", path.display()))?;
-                    let mime = mime_guess2::from_path(&path)
-                        .first_or_octet_stream()
-                        .to_string();
-                    let file_name = path
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned());
-                    let mut prepared = if documents {
-                        prepare_document(
-                            &client,
-                            bytes,
-                            &mime,
-                            file_name.as_deref(),
-                            Some(&uploading),
-                        )
-                        .await?
-                    } else {
-                        prepare_media(
-                            &client,
-                            bytes,
-                            &mime,
-                            file_name.as_deref(),
-                            false,
-                            Some(&uploading),
-                            jpeg_quality,
-                        )
-                        .await?
+                let outcome = {
+                    let _permit = match semaphore.acquire_owned().await {
+                        Ok(permit) => permit,
+                        Err(_) => return,
                     };
-                    if view_once {
-                        mark_view_once_photo(&mut prepared)?;
+                    async {
+                        if uploading.cancelled() {
+                            return Err(UPLOAD_CANCELLED.to_owned());
+                        }
+                        let metadata = tokio::fs::metadata(&path)
+                            .await
+                            .map_err(|error| format!("{}: {error}", path.display()))?;
+                        let size = metadata.len();
+                        if size > crate::model::WHATSAPP_MAX_DOCUMENT_BYTES {
+                            return Err("File exceeds WhatsApp's 2 GB limit".to_owned());
+                        }
+                        let mime = mime_guess2::from_path(&path)
+                            .first_or_octet_stream()
+                            .to_string();
+                        let file_name = path
+                            .file_name()
+                            .map(|name| name.to_string_lossy().into_owned());
+                        let mut prepared = if documents {
+                            prepare_document_from_path(
+                                &client,
+                                &path,
+                                size,
+                                &mime,
+                                file_name.as_deref(),
+                                Some(&uploading),
+                            )
+                            .await?
+                        } else if mime.starts_with("video/") {
+                            prepare_video_from_path(
+                                &client,
+                                &path,
+                                size,
+                                &mime,
+                                file_name.as_deref(),
+                                video_send_mode,
+                                max_inline_video_bytes,
+                                &transcode_dir,
+                                Some(&uploading),
+                            )
+                            .await?
+                        } else if size >= crate::model::STREAM_UPLOAD_THRESHOLD {
+                            if let Some(audio_mime) = whatsapp_audio_mime(&mime) {
+                                prepare_audio_from_path(
+                                    &client,
+                                    &path,
+                                    size,
+                                    audio_mime,
+                                    file_name.as_deref(),
+                                    Some(&uploading),
+                                )
+                                .await?
+                            } else {
+                                prepare_document_from_path(
+                                    &client,
+                                    &path,
+                                    size,
+                                    &mime,
+                                    file_name.as_deref(),
+                                    Some(&uploading),
+                                )
+                                .await?
+                            }
+                        } else {
+                            let bytes = tokio::fs::read(&path)
+                                .await
+                                .map_err(|error| format!("{}: {error}", path.display()))?;
+                            PreparedAttachment::from_prepared(
+                                prepare_media(
+                                    &client,
+                                    bytes,
+                                    &mime,
+                                    file_name.as_deref(),
+                                    false,
+                                    Some(&uploading),
+                                    jpeg_quality,
+                                )
+                                .await?,
+                            )
+                        };
+                        if view_once {
+                            mark_view_once_photo_message(&mut prepared.message)?;
+                        }
+                        if uploading.cancelled() {
+                            return Err(UPLOAD_CANCELLED.to_owned());
+                        }
+                        quoted_outbound_attachment(
+                            &client, &chat, &me, &dir, prepared, caption, mentions, quote,
+                        )
+                        .await
                     }
-                    if uploading.cancelled() {
-                        return Err(UPLOAD_CANCELLED.to_owned());
-                    }
-                    quoted_outbound(
-                        &client, &chat, &me, &dir, prepared, caption, mentions, quote,
-                    )
                     .await
-                }
-                .await;
+                    // `_permit` drops here, BEFORE awaiting `previous`, preserving strict send order.
+                };
                 // Files go out in the order they were picked, whichever was
                 // ready first.
                 if let Some(previous) = previous {
@@ -13239,12 +14200,13 @@ impl Worker {
         });
     }
 
-    /// Encodes and sends an OGG/Opus voice message with optional quote.
+    /// Encodes and sends an OGG/Opus voice message with optional quote and voice effect.
     fn send_voice(
         &mut self,
         chat: ChatId,
         samples: Vec<f32>,
         quoting: Option<crate::model::ReplyTarget>,
+        effect: crate::voice::VoiceEffect,
     ) {
         let (context, shown) = match self.quote_target(&chat, quoting.as_ref()) {
             Ok(Some((context, shown))) => (Some(Box::new(context)), Some(shown)),
@@ -13264,7 +14226,11 @@ impl Worker {
         tokio::spawn(async move {
             let outcome = async {
                 let (bytes, seconds, waveform) = tokio::task::spawn_blocking(move || {
-                    let mut samples = samples;
+                    let mut samples = if effect != crate::voice::VoiceEffect::None {
+                        crate::voice::apply_effect(&samples, effect)?
+                    } else {
+                        samples
+                    };
                     crate::voice::normalize(&mut samples);
                     let seconds = (samples.len() as f64 / f64::from(crate::voice::RATE))
                         .round()
@@ -13301,6 +14267,10 @@ impl Worker {
 
     /// Sends a played receipt for an incoming voice message.
     fn mark_played(&mut self, chat: ChatId, message: String, sender: String) {
+        let canonical = self.canonical_str(&chat);
+        if self.gb.hide_blue_ticks_for(&canonical) {
+            return;
+        }
         let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
             return;
         };
@@ -13329,6 +14299,327 @@ impl Worker {
             {
                 log::debug!("played receipt not sent: {error}");
             }
+        });
+    }
+
+    /// Resolves the eligible user-JID audience and wire privacy mode for publishing a Status.
+    fn resolve_status_recipients(
+        &self,
+        client: &Client,
+        recipients_override: Option<Vec<ChatId>>,
+    ) -> Result<(Vec<Jid>, whatsapp_rust::StatusPrivacySetting), String> {
+        use wa::sync_action_value::status_privacy_action::StatusDistributionMode;
+        use whatsapp_rust::StatusPrivacySetting;
+
+        let is_eligible_user = |jid: &Jid| -> bool {
+            if jid.is_group() || jid.is_newsletter() || jid.is_status_broadcast() {
+                return false;
+            }
+            let server = jid.server.as_str();
+            if server != "s.whatsapp.net" && server != "lid" {
+                return false;
+            }
+            let bare = jid.to_non_ad();
+            let canonical = self.canonical(&bare);
+            !self.is_me(&canonical) && !self.is_me(&bare.to_string())
+        };
+
+        let push_unique = |out: &mut Vec<Jid>, seen: &mut HashSet<String>, raw: &str| {
+            let Ok(parsed) = raw.parse::<Jid>() else {
+                return;
+            };
+            let bare = parsed.to_non_ad();
+            if !is_eligible_user(&bare) {
+                return;
+            }
+            let key = bare.to_string();
+            if seen.insert(key) {
+                out.push(bare);
+            }
+        };
+
+        if let Some(override_list) = recipients_override {
+            let mut recipients = Vec::new();
+            let mut seen = HashSet::new();
+            for id in override_list {
+                push_unique(&mut recipients, &mut seen, &id);
+            }
+            if recipients.is_empty() {
+                return Err("No valid recipients selected for Status".to_owned());
+            }
+            return Ok((recipients, StatusPrivacySetting::AllowList));
+        }
+
+        let mut all_local: Vec<Jid> = Vec::new();
+        let mut all_seen: HashSet<String> = HashSet::new();
+        if let Ok(contacts) = self.archive.contacts() {
+            for contact in contacts {
+                push_unique(&mut all_local, &mut all_seen, &contact.id);
+            }
+        }
+        if let Ok(chats) = self.archive.chats() {
+            for chat in chats {
+                if chat.kind == ChatKind::Direct {
+                    push_unique(&mut all_local, &mut all_seen, &chat.id);
+                }
+            }
+        }
+
+        let Some(audience) = client.status().audience() else {
+            if all_local.is_empty() {
+                return Err(
+                    "No known contacts available to publish Status. Sync contacts or select recipients first."
+                        .to_owned(),
+                );
+            }
+            return Ok((all_local, StatusPrivacySetting::Contacts));
+        };
+
+        let mode = audience.mode.and_then(|value| value.as_known());
+        match mode {
+            Some(StatusDistributionMode::ALLOW_LIST) => {
+                let mut recipients = Vec::new();
+                let mut seen = HashSet::new();
+                for raw in &audience.user_jid {
+                    push_unique(&mut recipients, &mut seen, raw);
+                }
+                if recipients.is_empty() {
+                    return Err("Status allow-list has no eligible contacts".to_owned());
+                }
+                Ok((recipients, StatusPrivacySetting::AllowList))
+            }
+            Some(StatusDistributionMode::CUSTOM_LIST) => {
+                let mut recipients = Vec::new();
+                let mut seen = HashSet::new();
+                for list in &audience.custom_lists {
+                    if list.is_selected.unwrap_or(false) {
+                        for raw in &list.user_jid {
+                            push_unique(&mut recipients, &mut seen, raw);
+                        }
+                    }
+                }
+                if recipients.is_empty() {
+                    for raw in &audience.user_jid {
+                        push_unique(&mut recipients, &mut seen, raw);
+                    }
+                }
+                if recipients.is_empty() {
+                    return Err("Selected Status custom list has no eligible contacts".to_owned());
+                }
+                Ok((recipients, StatusPrivacySetting::AllowList))
+            }
+            Some(StatusDistributionMode::DENY_LIST) => {
+                let mut denied: HashSet<String> = HashSet::new();
+                for raw in &audience.user_jid {
+                    if let Ok(parsed) = raw.parse::<Jid>() {
+                        let bare = parsed.to_non_ad();
+                        denied.insert(bare.to_string());
+                        denied.insert(self.canonical(&bare));
+                    } else {
+                        denied.insert(self.canonical_str(raw));
+                    }
+                }
+                let recipients: Vec<Jid> = all_local
+                    .into_iter()
+                    .filter(|jid| {
+                        !denied.contains(&jid.to_string()) && !denied.contains(&self.canonical(jid))
+                    })
+                    .collect();
+                if recipients.is_empty() {
+                    return Err("No eligible contacts remain after Status deny-list".to_owned());
+                }
+                Ok((recipients, StatusPrivacySetting::DenyList))
+            }
+            _ => {
+                if all_local.is_empty() {
+                    return Err(
+                        "No known contacts available to publish Status. Sync contacts first."
+                            .to_owned(),
+                    );
+                }
+                Ok((all_local, StatusPrivacySetting::Contacts))
+            }
+        }
+    }
+
+    /// Publishes a text Status update to `status@broadcast`.
+    fn publish_status_text(
+        &self,
+        text: String,
+        background_argb: Option<u32>,
+        recipients_override: Option<Vec<ChatId>>,
+    ) {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            self.emit(Event::StatusPublished(Err(
+                "Status text cannot be empty".to_owned()
+            )));
+            return;
+        }
+        let Some(client) = self.connected_client() else {
+            self.emit(Event::StatusPublished(Err(
+                "Not connected to WhatsApp".to_owned()
+            )));
+            return;
+        };
+        let (recipients, privacy) =
+            match self.resolve_status_recipients(&client, recipients_override) {
+                Ok(resolved) => resolved,
+                Err(error) => {
+                    self.emit(Event::StatusPublished(Err(error)));
+                    return;
+                }
+            };
+        let bg = background_argb.unwrap_or(0xFF1E6E4F);
+        let text = trimmed.to_owned();
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        tokio::spawn(async move {
+            let options = whatsapp_rust::StatusSendOptions::default().with_privacy(privacy);
+            let result = client
+                .status()
+                .send_text(
+                    &text,
+                    bg,
+                    wa::message::extended_text_message::FontType::SYSTEM,
+                    &recipients,
+                    options,
+                )
+                .await
+                .map(|_| 1usize)
+                .map_err(|error| error.to_string());
+            let _ = events.send(Event::StatusPublished(result));
+            waker.wake();
+        });
+    }
+
+    /// Publishes an HD image or auto-segmented long video Status update to `status@broadcast`.
+    fn publish_status_media(
+        &self,
+        path: PathBuf,
+        caption: Option<String>,
+        hd: bool,
+        segment_secs: u32,
+        recipients_override: Option<Vec<ChatId>>,
+    ) {
+        let Some(client) = self.connected_client() else {
+            self.emit(Event::StatusPublished(Err(
+                "Not connected to WhatsApp".to_owned()
+            )));
+            return;
+        };
+        let (recipients, privacy) =
+            match self.resolve_status_recipients(&client, recipients_override) {
+                Ok(resolved) => resolved,
+                Err(error) => {
+                    self.emit(Event::StatusPublished(Err(error)));
+                    return;
+                }
+            };
+        let caption = caption.filter(|c| !c.trim().is_empty());
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        tokio::spawn(async move {
+            let options = whatsapp_rust::StatusSendOptions::default().with_privacy(privacy);
+            let result: Result<usize, String> = if super::status_publisher::is_video_path(&path) {
+                async {
+                    let work_dir = tempfile::Builder::new()
+                        .prefix("zapfast-status-")
+                        .tempdir()
+                        .map_err(|error| format!("Could not create temp directory: {error}"))?;
+                    let work_path = work_dir.path().to_path_buf();
+                    let seg_opts = super::status_publisher::StatusMediaOptions { hd, segment_secs };
+                    let clips = tokio::task::spawn_blocking(move || {
+                        super::status_publisher::prepare_status_video_segments(
+                            &path, seg_opts, &work_path,
+                        )
+                    })
+                    .await
+                    .map_err(|error| error.to_string())??;
+                    let total = clips.len();
+                    for (idx, clip) in clips.into_iter().enumerate() {
+                        let part = idx + 1;
+                        let _ = events.send(Event::StatusPublishProgress { part, total });
+                        waker.wake();
+                        let clip_size = tokio::fs::metadata(&clip.path)
+                            .await
+                            .map(|meta| meta.len())
+                            .unwrap_or(0);
+                        let upload = if clip_size >= crate::model::STREAM_UPLOAD_THRESHOLD {
+                            upload_file_stream(&client, &clip.path, MediaType::Video, None).await?
+                        } else {
+                            let bytes = tokio::fs::read(&clip.path)
+                                .await
+                                .map_err(|error| error.to_string())?;
+                            client
+                                .upload(bytes, MediaType::Video, UploadOptions::default())
+                                .await
+                                .map_err(|error| error.to_string())?
+                        };
+                        let mut msg = video_message(upload, {
+                            let mut opts = VideoOptions::default()
+                                .with_mimetype("video/mp4")
+                                .with_duration_seconds(clip.seconds);
+                            opts.jpeg_thumbnail = Some(clip.thumbnail);
+                            if idx == 0 {
+                                opts.caption = caption.clone();
+                            }
+                            opts
+                        });
+                        if let Some(video) = msg.video_message.as_option_mut() {
+                            video.width = Some(clip.width);
+                            video.height = Some(clip.height);
+                            video.seconds = Some(clip.seconds);
+                        }
+                        client
+                            .status()
+                            .send_raw(msg, &recipients, options.clone())
+                            .await
+                            .map_err(|error| error.to_string())?;
+                        if part < total {
+                            tokio::time::sleep(Duration::from_millis(800)).await;
+                        }
+                    }
+                    drop(work_dir);
+                    Ok(total)
+                }
+                .await
+            } else {
+                async {
+                    let prepared = tokio::task::spawn_blocking(move || {
+                        super::status_publisher::prepare_status_image(&path, hd)
+                    })
+                    .await
+                    .map_err(|error| error.to_string())??;
+                    let upload = client
+                        .upload(
+                            prepared.jpeg_bytes,
+                            MediaType::Image,
+                            UploadOptions::default(),
+                        )
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    let mut msg = image_message(upload, {
+                        let mut opts = ImageOptions::default().with_mimetype("image/jpeg");
+                        opts.jpeg_thumbnail = Some(prepared.thumbnail);
+                        opts.caption = caption;
+                        opts
+                    });
+                    if let Some(image) = msg.image_message.as_option_mut() {
+                        image.width = Some(prepared.width);
+                        image.height = Some(prepared.height);
+                    }
+                    client
+                        .status()
+                        .send_raw(msg, &recipients, options)
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    Ok(1)
+                }
+                .await
+            };
+            let _ = events.send(Event::StatusPublished(result));
+            waker.wake();
         });
     }
 
@@ -13361,10 +14652,7 @@ impl Worker {
                     .await
                     .map_err(|error| error.to_string())?;
                 let audio = match super::sticker_maker::find_audio_sidecar(
-                    &path,
-                    &bytes,
-                    &saved_dir,
-                    &made_dir,
+                    &path, &bytes, &saved_dir, &made_dir,
                 ) {
                     Some(sidecar) => match tokio::fs::read(&sidecar).await {
                         Ok(audio_bytes) if !audio_bytes.is_empty() => Some(audio_bytes),
@@ -14526,8 +15814,12 @@ fn sticker_audio_of(base: &wa::Message) -> Option<&wa::message::AudioMessage> {
 }
 
 fn sticker_audio_of_mut(base: &mut wa::Message) -> Option<&mut wa::message::AudioMessage> {
-    let has_nested_audio = sticker_of(base)
-        .is_some_and(|sticker| matches!(sticker.audio, Some(wa::message::sticker_message::Audio::AudioMessage(_))));
+    let has_nested_audio = sticker_of(base).is_some_and(|sticker| {
+        matches!(
+            sticker.audio,
+            Some(wa::message::sticker_message::Audio::AudioMessage(_))
+        )
+    });
     if has_nested_audio {
         if let Some(sticker) = sticker_of_mut(base)
             && let Some(wa::message::sticker_message::Audio::AudioMessage(audio)) =
@@ -15128,6 +16420,78 @@ pub(super) struct Prepared {
     file_name: Option<String>,
 }
 
+/// Disk- or memory-backed payload for an outgoing prepared attachment so large
+/// videos and documents (up to 2 GiB) never amplify RAM during cache filing.
+enum PreparedData {
+    Bytes(Vec<u8>),
+    File { path: PathBuf, move_temp: bool },
+}
+
+struct PreparedAttachment {
+    message: wa::Message,
+    content: Content,
+    thumbnail: Option<Vec<u8>>,
+    data: PreparedData,
+    mime: String,
+    file_name: Option<String>,
+}
+
+impl PreparedAttachment {
+    fn from_prepared(prepared: Prepared) -> Self {
+        Self {
+            message: prepared.message,
+            content: prepared.content,
+            thumbnail: prepared.thumbnail,
+            data: PreparedData::Bytes(prepared.bytes),
+            mime: prepared.mime,
+            file_name: prepared.file_name,
+        }
+    }
+}
+
+/// Decodes arbitrary audio bytes (OGG/Opus, MP3, M4A, AAC, WAV, AMR, etc.) to
+/// mono 48 kHz PCM for voice-note re-encoding.
+fn decode_audio_bytes_to_mono_48k(bytes: &[u8]) -> Result<Vec<f32>, String> {
+    if let Ok(samples) = crate::voice::decode(bytes)
+        && !samples.is_empty()
+    {
+        return Ok(samples);
+    }
+    let _ffmpeg = crate::ffmpeg::ensure_available()?;
+    let tmp = tempfile::Builder::new()
+        .prefix("zapfast-audio-dec-")
+        .tempfile()
+        .map_err(|error| format!("Could not create temp audio file: {error}"))?;
+    std::fs::write(tmp.path(), bytes)
+        .map_err(|error| format!("Could not write temp audio file: {error}"))?;
+    let mut cmd = crate::ffmpeg::command();
+    let output = cmd
+        .args(["-hide_banner", "-loglevel", "error", "-i"])
+        .arg(tmp.path())
+        .args(["-vn", "-f", "f32le", "-ar", "48000", "-ac", "1", "pipe:1"])
+        .output()
+        .map_err(|error| format!("Could not run FFmpeg to decode audio: {error}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("FFmpeg audio decode failed: {}", stderr.trim()));
+    }
+    if output.stdout.len() < 4 {
+        return Err("Decoded audio is empty".to_owned());
+    }
+    let samples: Vec<f32> = output
+        .stdout
+        .chunks_exact(4)
+        .map(|chunk| {
+            let v = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+            if v.is_finite() { v } else { 0.0 }
+        })
+        .collect();
+    if samples.is_empty() {
+        return Err("Decoded audio is empty".to_owned());
+    }
+    Ok(samples)
+}
+
 fn encode_jpeg(image: &image::DynamicImage, quality: u8) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, quality);
@@ -15352,6 +16716,356 @@ async fn upload_media(
         .upload_stream(source, info, media_type)
         .await
         .map_err(|error| error.to_string())
+}
+
+/// Reader wrapper that aborts streaming encryption promptly when an upload is cancelled.
+struct CancellableReader<R> {
+    inner: R,
+    gate: Option<UploadGate>,
+}
+
+impl<R: io::Read> io::Read for CancellableReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.gate.as_ref().is_some_and(UploadGate::is_cancelled) {
+            return Err(io::Error::other(UPLOAD_CANCELLED));
+        }
+        self.inner.read(buf)
+    }
+}
+
+/// Disk-backed encrypted media source for `Client::upload_stream`, keeping memory
+/// constant for multi-hundred-MB videos and documents up to 2 GiB.
+struct CountedFileSource {
+    file: Arc<tempfile::NamedTempFile>,
+    len: u64,
+    progress: Option<Arc<std::sync::Mutex<Progress>>>,
+    gate: Option<UploadGate>,
+}
+
+impl whatsapp_rust::wacore::upload::UploadSource for CountedFileSource {
+    fn len(&self) -> u64 {
+        self.len
+    }
+
+    fn reader_from(&self, offset: u64) -> io::Result<Box<dyn io::Read + Send>> {
+        let mut handle = self.file.reopen()?;
+        let clamped = offset.min(self.len);
+        handle.seek(SeekFrom::Start(clamped))?;
+        Ok(Box::new(CountedFileReader {
+            file: handle,
+            position: clamped,
+            len: self.len,
+            progress: self.progress.as_ref().map(Arc::clone),
+            gate: self.gate.clone(),
+        }))
+    }
+}
+
+struct CountedFileReader {
+    file: std::fs::File,
+    position: u64,
+    len: u64,
+    progress: Option<Arc<std::sync::Mutex<Progress>>>,
+    gate: Option<UploadGate>,
+}
+
+impl io::Read for CountedFileReader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if self.gate.as_ref().is_some_and(UploadGate::is_cancelled) {
+            return Err(io::Error::other(UPLOAD_CANCELLED));
+        }
+        let count = self.file.read(buffer)?;
+        self.position = self.position.saturating_add(count as u64);
+        if let Some(progress) = &self.progress {
+            progress
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .report(self.position, self.len);
+        }
+        Ok(count)
+    }
+}
+
+/// Streams a file on disk through AES-CBC encryption into a temporary ciphertext file
+/// and uploads it via `Client::upload_stream` with constant RAM usage.
+async fn upload_file_stream(
+    client: &Client,
+    path: &Path,
+    media_type: MediaType,
+    uploading: Option<&Uploading>,
+) -> Result<whatsapp_rust::upload::UploadResponse, String> {
+    if uploading.is_some_and(Uploading::cancelled) {
+        return Err(UPLOAD_CANCELLED.to_owned());
+    }
+    let path = path.to_path_buf();
+    let gate = uploading.map(|u| u.gate.clone());
+    let (temp_enc, enc_len, info) = tokio::task::spawn_blocking(move || {
+        let src =
+            std::fs::File::open(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let mut enc_temp = tempfile::Builder::new()
+            .prefix("zapfast-enc-upload-")
+            .tempfile()
+            .map_err(|error| format!("Could not create upload temp file: {error}"))?;
+        let reader = CancellableReader {
+            inner: std::io::BufReader::new(src),
+            gate,
+        };
+        let info = whatsapp_rust::wacore::upload::encrypt_media_streaming(
+            reader,
+            enc_temp.as_file_mut(),
+            media_type,
+        )
+        .map_err(|error| error.to_string())?;
+        enc_temp
+            .as_file_mut()
+            .flush()
+            .map_err(|error| error.to_string())?;
+        let enc_len = enc_temp
+            .as_file()
+            .metadata()
+            .map(|meta| meta.len())
+            .map_err(|error| error.to_string())?;
+        Ok::<_, String>((enc_temp, enc_len, info))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+
+    let source = CountedFileSource {
+        file: Arc::new(temp_enc),
+        len: enc_len,
+        progress: uploading.map(|u| Arc::clone(&u.progress)),
+        gate: uploading.map(|u| u.gate.clone()),
+    };
+    client
+        .upload_stream(source, info, media_type)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Uploads a document directly from disk (streaming when >= `STREAM_UPLOAD_THRESHOLD`).
+async fn prepare_document_from_path(
+    client: &Client,
+    path: &Path,
+    size: u64,
+    mime: &str,
+    file_name: Option<&str>,
+    uploading: Option<&Uploading>,
+) -> Result<PreparedAttachment, String> {
+    if size < crate::model::STREAM_UPLOAD_THRESHOLD {
+        let bytes = tokio::fs::read(path)
+            .await
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        return Ok(PreparedAttachment::from_prepared(
+            prepare_document(client, bytes, mime, file_name, uploading).await?,
+        ));
+    }
+    let mime_owned = mime.to_owned();
+    let upload = upload_file_stream(client, path, MediaType::Document, uploading).await?;
+    let name = file_name.unwrap_or("file").to_owned();
+    let message = document_message(
+        upload,
+        DocumentOptions::default()
+            .with_mimetype(mime_owned.clone())
+            .with_file_name(name.clone())
+            .with_title(name.clone()),
+    );
+    Ok(PreparedAttachment {
+        message,
+        content: Content::Document {
+            media: media(Some(&mime_owned), Some(size), None, None),
+            file_name: name.clone(),
+            caption: None,
+            pages: None,
+        },
+        thumbnail: None,
+        data: PreparedData::File {
+            path: path.to_path_buf(),
+            move_temp: false,
+        },
+        mime: mime_owned,
+        file_name: Some(name),
+    })
+}
+
+/// Uploads a large WhatsApp-compatible audio file directly from disk via streaming upload.
+async fn prepare_audio_from_path(
+    client: &Client,
+    path: &Path,
+    size: u64,
+    audio_mime: &str,
+    file_name: Option<&str>,
+    uploading: Option<&Uploading>,
+) -> Result<PreparedAttachment, String> {
+    let mime_owned = audio_mime.to_owned();
+    let upload = upload_file_stream(client, path, MediaType::Audio, uploading).await?;
+    let message = audio_message(
+        upload,
+        AudioOptions::default()
+            .with_mimetype(mime_owned.clone())
+            .with_ptt(false),
+    );
+    Ok(PreparedAttachment {
+        message,
+        content: Content::Audio {
+            media: media(Some(&mime_owned), Some(size), None, None),
+            seconds: None,
+            voice_note: false,
+            waveform: Vec::new(),
+        },
+        thumbnail: None,
+        data: PreparedData::File {
+            path: path.to_path_buf(),
+            move_temp: false,
+        },
+        mime: mime_owned,
+        file_name: file_name.map(str::to_owned),
+    })
+}
+
+/// Prepares a video from disk using streaming poster extraction (`poster_file`),
+/// optional FFmpeg transcoding per [`VideoSendMode`], and streaming upload.
+#[allow(clippy::too_many_arguments)]
+async fn prepare_video_from_path(
+    client: &Client,
+    path: &Path,
+    size: u64,
+    mime: &str,
+    file_name: Option<&str>,
+    mode: crate::gb::VideoSendMode,
+    max_inline_bytes: u64,
+    transcode_dir: &Path,
+    uploading: Option<&Uploading>,
+) -> Result<PreparedAttachment, String> {
+    use crate::gb::VideoSendMode;
+
+    let is_mp4 = whatsapp_video_mime(mime);
+    let exceeds_inline = size > max_inline_bytes;
+    let needs_transcode = !is_mp4 || exceeds_inline;
+
+    let (send_path, send_size, move_temp) = if needs_transcode {
+        match mode {
+            VideoSendMode::SendLargeAsDocument => {
+                return prepare_document_from_path(client, path, size, mime, file_name, uploading)
+                    .await;
+            }
+            VideoSendMode::AutoSmart if size > max_inline_bytes.saturating_mul(4) => {
+                // Very large files (> 4x inline ceiling) go directly as lossless documents up to 2 GiB.
+                return prepare_document_from_path(client, path, size, mime, file_name, uploading)
+                    .await;
+            }
+            VideoSendMode::AutoSmart | VideoSendMode::CompressToFit => {
+                let src = path.to_path_buf();
+                let dest_dir = transcode_dir.to_path_buf();
+                let transcoded = tokio::task::spawn_blocking(move || {
+                    crate::animation::transcode_video_for_whatsapp(
+                        &src,
+                        max_inline_bytes,
+                        &dest_dir,
+                    )
+                })
+                .await
+                .map_err(|error| error.to_string())?;
+                match transcoded {
+                    Ok(out_path) => {
+                        let out_size = tokio::fs::metadata(&out_path)
+                            .await
+                            .map(|meta| meta.len())
+                            .map_err(|error| error.to_string())?;
+                        (out_path, out_size, true)
+                    }
+                    Err(error) if mode == VideoSendMode::AutoSmart => {
+                        log::warn!(
+                            "video transcode failed ({error}); falling back to document upload"
+                        );
+                        return prepare_document_from_path(
+                            client, path, size, mime, file_name, uploading,
+                        )
+                        .await;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+    } else {
+        (path.to_path_buf(), size, false)
+    };
+
+    if uploading.is_some_and(Uploading::cancelled) {
+        if move_temp {
+            let _ = tokio::fs::remove_file(&send_path).await;
+        }
+        return Err(UPLOAD_CANCELLED.to_owned());
+    }
+
+    let poster = {
+        let poster_path = send_path.clone();
+        tokio::task::spawn_blocking(move || crate::animation::poster_file(&poster_path))
+            .await
+            .ok()
+            .flatten()
+    };
+    let thumbnail = poster
+        .as_ref()
+        .and_then(|poster| poster.picture.clone())
+        .and_then(|picture| thumbnail_jpeg(&image::DynamicImage::ImageRgb8(picture)));
+    let size_in_pixels = poster
+        .as_ref()
+        .filter(|poster| poster.width > 0 && poster.height > 0)
+        .map(|poster| (poster.width, poster.height));
+    let seconds = poster
+        .as_ref()
+        .filter(|poster| poster.seconds > 0)
+        .map(|poster| poster.seconds);
+
+    let upload_result = upload_file_stream(client, &send_path, MediaType::Video, uploading).await;
+    let upload = match upload_result {
+        Ok(upload) => upload,
+        Err(error) => {
+            if move_temp {
+                let _ = tokio::fs::remove_file(&send_path).await;
+            }
+            return Err(error);
+        }
+    };
+
+    let mime_owned = "video/mp4".to_owned();
+    let mut message = video_message(upload, {
+        let mut options = VideoOptions::default()
+            .with_mimetype(mime_owned.clone())
+            .with_gif_playback(false);
+        options.jpeg_thumbnail = thumbnail.clone();
+        options.duration_seconds = seconds;
+        options
+    });
+    if let (Some(video), Some((width, height))) =
+        (message.video_message.as_option_mut(), size_in_pixels)
+    {
+        video.width = Some(width);
+        video.height = Some(height);
+    }
+
+    Ok(PreparedAttachment {
+        message,
+        content: Content::Video {
+            caption: None,
+            media: media(
+                Some(&mime_owned),
+                Some(send_size),
+                size_in_pixels.map(|(width, _)| width),
+                size_in_pixels.map(|(_, height)| height),
+            ),
+            seconds,
+            gif: false,
+            note: false,
+        },
+        thumbnail,
+        data: PreparedData::File {
+            path: send_path,
+            move_temp,
+        },
+        mime: mime_owned,
+        file_name: file_name.map(str::to_owned),
+    })
 }
 
 /// Uploads a recording and builds a push-to-talk message with waveform.
@@ -15629,7 +17343,11 @@ async fn prepare_sticker(
     let content_audio = if let Some(audio_bytes) = audio {
         let seconds = super::sticker_maker::ogg_opus_duration_secs(&audio_bytes);
         let audio_upload = client
-            .upload(audio_bytes.clone(), MediaType::Audio, UploadOptions::default())
+            .upload(
+                audio_bytes.clone(),
+                MediaType::Audio,
+                UploadOptions::default(),
+            )
             .await
             .map_err(|error| error.to_string())?;
         let mut audio_proto = wa::message::AudioMessage::default();
@@ -15897,13 +17615,38 @@ async fn quoted_outbound(
     chat: &str,
     me: &str,
     dir: &Path,
-    mut prepared: Prepared,
+    prepared: Prepared,
+    caption: Option<String>,
+    mentions: Vec<String>,
+    quote: Option<(wa::ContextInfo, Quoted)>,
+) -> Result<(Message, Vec<u8>), String> {
+    quoted_outbound_attachment(
+        client,
+        chat,
+        me,
+        dir,
+        PreparedAttachment::from_prepared(prepared),
+        caption,
+        mentions,
+        quote,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn quoted_outbound_attachment(
+    client: &Client,
+    chat: &str,
+    me: &str,
+    dir: &Path,
+    mut prepared: PreparedAttachment,
     caption: Option<String>,
     mentions: Vec<String>,
     quote: Option<(wa::ContextInfo, Quoted)>,
 ) -> Result<(Message, Vec<u8>), String> {
     let shown = attach_quote(&mut prepared.message, quote)?;
-    let (mut row, raw) = file_outbound(client, chat, me, dir, prepared, caption, mentions).await?;
+    let (mut row, raw) =
+        file_outbound_attachment(client, chat, me, dir, prepared, caption, mentions).await?;
     row.quoted = shown;
     Ok((row, raw))
 }
@@ -15985,7 +17728,11 @@ fn mark_view_once_photo(prepared: &mut Prepared) -> Result<(), String> {
     if !matches!(&prepared.content, Content::Image { .. }) {
         return Err("View once is only available for photos".to_owned());
     }
-    let Some(image) = prepared.message.image_message.as_option_mut() else {
+    mark_view_once_photo_message(&mut prepared.message)
+}
+
+fn mark_view_once_photo_message(message: &mut wa::Message) -> Result<(), String> {
+    let Some(image) = message.image_message.as_option_mut() else {
         return Err("View once is only available for photos".to_owned());
     };
     image.view_once = Some(true);
@@ -16011,7 +17758,28 @@ pub(super) async fn file_outbound(
     chat: &str,
     me: &str,
     dir: &Path,
-    mut prepared: Prepared,
+    prepared: Prepared,
+    caption: Option<String>,
+    mentions: Vec<String>,
+) -> Result<(Message, Vec<u8>), String> {
+    file_outbound_attachment(
+        client,
+        chat,
+        me,
+        dir,
+        PreparedAttachment::from_prepared(prepared),
+        caption,
+        mentions,
+    )
+    .await
+}
+
+async fn file_outbound_attachment(
+    client: &Client,
+    chat: &str,
+    me: &str,
+    dir: &Path,
+    mut prepared: PreparedAttachment,
     caption: Option<String>,
     mentions: Vec<String>,
 ) -> Result<(Message, Vec<u8>), String> {
@@ -16039,6 +17807,13 @@ pub(super) async fn file_outbound(
         let once = crate::model::OnceMedia::of(&content)
             .filter(|kind| *kind == crate::model::OnceMedia::Photo)
             .ok_or_else(|| "View once is only available for photos".to_owned())?;
+        if let PreparedData::File {
+            path,
+            move_temp: true,
+        } = &prepared.data
+        {
+            let _ = tokio::fs::remove_file(path).await;
+        }
         content = Content::PhoneOnly {
             view_once: true,
             live_location: false,
@@ -16056,9 +17831,34 @@ pub(super) async fn file_outbound(
         tokio::fs::create_dir_all(dir)
             .await
             .map_err(|error| error.to_string())?;
-        tokio::fs::write(&path, &prepared.bytes)
-            .await
-            .map_err(|error| error.to_string())?;
+        match prepared.data {
+            PreparedData::Bytes(bytes) => {
+                tokio::fs::write(&path, &bytes)
+                    .await
+                    .map_err(|error| error.to_string())?;
+            }
+            PreparedData::File {
+                path: src,
+                move_temp: true,
+            } => {
+                if tokio::fs::rename(&src, &path).await.is_err() {
+                    tokio::fs::copy(&src, &path)
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    let _ = tokio::fs::remove_file(&src).await;
+                }
+            }
+            PreparedData::File {
+                path: src,
+                move_temp: false,
+            } => {
+                if src != path {
+                    tokio::fs::copy(&src, &path)
+                        .await
+                        .map_err(|error| error.to_string())?;
+                }
+            }
+        }
         if let Some(media) = content.media_mut() {
             media.path = Some(path);
         }
@@ -19969,7 +21769,10 @@ mod tests {
         assert_eq!(baileys_hist.support_hatch_history, None);
         let baileys_login = build_device(true, Profile::AndroidBaileys, true).get_client_payload();
         assert_eq!(
-            baileys_login.user_agent.as_option().and_then(|ua| ua.platform),
+            baileys_login
+                .user_agent
+                .as_option()
+                .and_then(|ua| ua.platform),
             Some(wa::client_payload::user_agent::Platform::ANDROID)
         );
         assert!(baileys_login.web_info.is_unset());
@@ -20319,7 +22122,8 @@ mod tests {
                 ])
                 .build()])
             .build();
-        let summary = pairing_raw_node_summary(&pair_iq.as_node_ref()).expect("pair-success summary");
+        let summary =
+            pairing_raw_node_summary(&pair_iq.as_node_ref()).expect("pair-success summary");
         assert_eq!(
             summary,
             "link: raw <iq><pair-success> (children=encryption-metadata,client-props,jurisdiction,device-identity,platform,biz,device,other)"
@@ -20387,11 +22191,7 @@ mod tests {
         let stream_516 = wa_events::LoggedOut::builder()
             .on_connect(false)
             .reason(ConnectFailureReason::LoggedOut)
-            .raw(
-                NodeBuilder::new("stream:error")
-                    .attr("code", "516")
-                    .build(),
-            )
+            .raw(NodeBuilder::new("stream:error").attr("code", "516").build())
             .build();
         assert_eq!(
             logged_out_log_fields(&stream_516),
@@ -23185,6 +24985,7 @@ mod receipt_tests {
             preview_fetch: None,
             online_wanted: false,
             online_changed: Instant::now(),
+            last_presence_heartbeat: Instant::now(),
             online_sent: None,
             presence_in_flight: false,
             presence_refresh_pending: false,
@@ -23203,7 +25004,7 @@ mod receipt_tests {
             sticker_pace: Default::default(),
             gb: crate::gb::GbWorkerConfig::default(),
             deferred_receipts: HashMap::new(),
-            suppress_call_receipts: Arc::new(AtomicBool::new(false)),
+            call_intercept_rules: Arc::new(std::sync::RwLock::new(CallInterceptRules::default())),
             call_interceptor: None,
             ghost_privacy_generation: 0,
             ghost_privacy_in_flight: false,
@@ -23224,7 +25025,8 @@ mod receipt_tests {
             first_names_recovering: false,
             stars_recovered: true,
             stars_recovering: false,
-            downloads: HashSet::new(),
+            downloads: DownloadManager::default(),
+            send_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
             read_sync: ReadSync::default(),
             favorite_chats: Default::default(),
             poll_decrypting: 0,
@@ -30922,9 +32724,12 @@ mod ghost_mode_tests {
 
     #[tokio::test]
     async fn ghost_call_interceptor_blocks_calls_when_active_and_passes_otherwise() {
-        let flag = Arc::new(AtomicBool::new(true));
+        let rules = Arc::new(std::sync::RwLock::new(CallInterceptRules {
+            suppress_all: true,
+            silenced_jids: HashSet::new(),
+        }));
         let interceptor = GhostCallInterceptor {
-            suppress_calls: Arc::clone(&flag),
+            rules: Arc::clone(&rules),
         };
         let call_node = owned_node("call");
         let msg_node = owned_node("message");
@@ -30932,27 +32737,45 @@ mod ghost_mode_tests {
         assert_eq!(interceptor.intercept(&call_node), Interception::Handled);
         assert_eq!(interceptor.intercept(&msg_node), Interception::Pass);
 
-        flag.store(false, Ordering::Relaxed);
+        rules.write().unwrap().suppress_all = false;
         assert_eq!(interceptor.intercept(&call_node), Interception::Pass);
         assert_eq!(interceptor.intercept(&msg_node), Interception::Pass);
 
-        // Verify Command::SetGbConfig keeps Worker::suppress_call_receipts synced.
+        // Verify Command::SetGbConfig keeps Worker::call_intercept_rules synced.
         let (mut worker, _events, _inbox, _wa) = receipt_tests::worker();
-        assert!(!worker.suppress_call_receipts.load(Ordering::Relaxed));
+        assert!(!worker.call_intercept_rules.read().unwrap().suppress_all);
 
         let mut cfg = crate::gb::GbWorkerConfig::default();
         cfg.hide_second_tick = true;
-        worker.handle_command(Command::SetGbConfig(cfg)).await;
-        assert!(worker.suppress_call_receipts.load(Ordering::Relaxed));
+        worker
+            .handle_command(Command::SetGbConfig(cfg.clone()))
+            .await;
+        assert!(worker.call_intercept_rules.read().unwrap().suppress_all);
 
         cfg.hide_second_tick = false;
         cfg.ghost_mode = true;
-        worker.handle_command(Command::SetGbConfig(cfg)).await;
-        assert!(worker.suppress_call_receipts.load(Ordering::Relaxed));
+        worker
+            .handle_command(Command::SetGbConfig(cfg.clone()))
+            .await;
+        assert!(worker.call_intercept_rules.read().unwrap().suppress_all);
 
         cfg.ghost_mode = false;
+        cfg.blocked_callers.insert(
+            "5511999990005@s.whatsapp.net".into(),
+            crate::gb::CallBlockAction::Silence,
+        );
+        worker
+            .lid_to_pn
+            .insert("123456".into(), "5511999990005".into());
         worker.handle_command(Command::SetGbConfig(cfg)).await;
-        assert!(!worker.suppress_call_receipts.load(Ordering::Relaxed));
+        let snapshot = worker.call_intercept_rules.read().unwrap().clone();
+        assert!(!snapshot.suppress_all);
+        assert!(
+            snapshot
+                .silenced_jids
+                .contains("5511999990005@s.whatsapp.net")
+        );
+        assert!(snapshot.silenced_jids.contains("123456@lid"));
     }
 
     #[tokio::test]
@@ -30976,7 +32799,7 @@ mod ghost_mode_tests {
             }),
         ] {
             let (mut worker, _events, _inbox, _wa) = receipt_tests::worker();
-            worker.gb = cfg;
+            worker.gb = cfg.clone();
             worker.store_message(incoming_msg(CHAT, "m1", 100), None, None);
             worker
                 .handle_command(Command::MarkRead {
@@ -31078,7 +32901,10 @@ mod ghost_mode_tests {
         assert!(!worker.presence_refresh_pending);
 
         let (_generation, online) = next_presence(&mut wa_events).await;
-        assert!(!online, "follow-up presence announcement must be unavailable");
+        assert!(
+            !online,
+            "follow-up presence announcement must be unavailable"
+        );
     }
 
     #[test]
@@ -31087,7 +32913,11 @@ mod ghost_mode_tests {
         let (mut worker, _events, _inbox, _wa) = receipt_tests::worker();
         worker.store_message(incoming_msg(CHAT, "m1", 100), None, None);
 
-        for (ghost, freeze, hide) in [(true, false, false), (false, true, false), (false, false, true)] {
+        for (ghost, freeze, hide) in [
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
             worker.gb.ghost_mode = ghost;
             worker.gb.freeze_last_seen = freeze;
             worker.gb.hide_second_tick = hide;
@@ -31133,10 +32963,7 @@ mod ghost_mode_tests {
                 defer_receipts: true,
             })
             .await;
-        assert_eq!(
-            worker.deferred_receipts.get(CHAT).map(Vec::len),
-            Some(1)
-        );
+        assert_eq!(worker.deferred_receipts.get(CHAT).map(Vec::len), Some(1));
 
         // FlushDeferredReceipts queues read sync and clears deferred receipts when allowed.
         worker
@@ -31449,6 +33276,243 @@ mod ghost_mode_tests {
         assert_eq!(
             merged_bl.apply_ops(&blacklist_resp),
             vec![(PrivacyCategory::Online, PrivacyValue::MatchLastSeen)]
+        );
+    }
+
+    #[tokio::test]
+    async fn wave2_per_chat_privacy_dnd_media_visibility_downloads_and_cleanup() {
+        const CHAT_A: &str = "5511999990011@s.whatsapp.net";
+        const CHAT_B: &str = "5511999990012@s.whatsapp.net";
+        let (mut worker, events, _inbox, _wa) = receipt_tests::worker();
+        worker.store_message(incoming_msg(CHAT_A, "m-a1", 100), None, None);
+        worker.store_message(incoming_msg(CHAT_B, "m-b1", 100), None, None);
+
+        // 1. Per-chat privacy suppresses read sync for CHAT_A while allowing CHAT_B.
+        let mut cfg = crate::gb::GbWorkerConfig::default();
+        cfg.chat_privacy.insert(
+            CHAT_A.into(),
+            crate::gb::ChatPrivacyOverride {
+                hide_blue_ticks: true,
+                hide_typing_recording: true,
+                hide_status_view: true,
+                ..Default::default()
+            },
+        );
+        worker
+            .handle_command(Command::SetGbConfig(cfg.clone()))
+            .await;
+        worker
+            .handle_command(Command::MarkRead {
+                chat: CHAT_A.into(),
+                receipts: true,
+                defer_receipts: false,
+            })
+            .await;
+        worker
+            .handle_command(Command::MarkRead {
+                chat: CHAT_B.into(),
+                receipts: true,
+                defer_receipts: false,
+            })
+            .await;
+        assert_eq!(
+            worker.archive.pending_reads().unwrap(),
+            vec![(CHAT_B.to_owned(), 100)],
+            "CHAT_A must not queue read sync while CHAT_B still does"
+        );
+
+        // 2. Per-chat media visibility routes CHAT_A back to private cache even with download_folder set.
+        let external = tempfile::tempdir().unwrap();
+        worker.download_folder = Some(external.path().to_path_buf());
+        worker
+            .handle_command(Command::SetGbMediaVisibility(HashSet::from(
+                [CHAT_A.into()],
+            )))
+            .await;
+        assert_eq!(worker.download_dir(CHAT_A), worker.dirs.media_cache_dir());
+        assert_ne!(worker.download_dir(CHAT_B), worker.dirs.media_cache_dir());
+
+        // 3. DND pauses link and guards Reconnect/Relink/resumed/watch_link.
+        cfg.dnd_mode = true;
+        worker.handle_command(Command::SetGbConfig(cfg)).await;
+        assert_eq!(worker.status, LinkStatus::PausedDnd);
+        worker.resumed();
+        worker.watch_link();
+        worker.handle_command(Command::Reconnect).await;
+        worker.handle_command(Command::Relink).await;
+        assert_eq!(worker.status, LinkStatus::PausedDnd);
+
+        // 4. DownloadManager pauses auto downloads, prioritizes manual, cancels cleanly, and respects LimitedWriter cancel.
+        worker.handle_command(Command::PauseDownloads(true)).await;
+        worker.download_media(CHAT_A.into(), "m-a1".into(), None, false);
+        assert_eq!(worker.downloads.queue.len(), 1);
+        assert!(worker.downloads.active.is_empty());
+        worker
+            .handle_command(Command::CancelDownload {
+                chat: CHAT_A.into(),
+                message: "m-a1".into(),
+                card: None,
+            })
+            .await;
+        assert!(worker.downloads.is_empty());
+
+        let cancel_flag = Arc::new(AtomicBool::new(true));
+        let mut writer = LimitedWriter::new(std::io::Cursor::new(Vec::new()), 1024, None)
+            .with_cancel(Some(cancel_flag));
+        let err = writer.write(b"abc").unwrap_err();
+        assert!(err.to_string().contains(DOWNLOAD_CANCELLED));
+
+        // 5. Selective cleanup preview + execute via Worker commands.
+        let filter = crate::archive::cleanup::SelectiveCleanFilter {
+            chat: Some(CHAT_A.into()),
+            ..Default::default()
+        };
+        worker
+            .handle_command(Command::PreviewSelectiveCleanup {
+                filter: filter.clone(),
+            })
+            .await;
+        worker
+            .handle_command(Command::ExecuteSelectiveCleanup { filter })
+            .await;
+        let drained: Vec<Event> = events.try_iter().collect();
+        assert!(drained.iter().any(|ev| matches!(
+            ev,
+            Event::SelectiveCleanupPreview(Ok(preview)) if preview.message_count == 1
+        )));
+        assert!(drained.iter().any(|ev| matches!(
+            ev,
+            Event::SelectiveCleanupDone(Ok(done)) if done.deleted_messages == 1
+        )));
+    }
+
+    #[tokio::test]
+    async fn wave3_lid_canonicalization_and_forward_options_override() {
+        const LID_USER: &str = "777888999000";
+        const PN_USER: &str = "5511999990099";
+        let lid_chat = format!("{LID_USER}@lid");
+        let pn_chat = format!("{PN_USER}@s.whatsapp.net");
+        let dest_chat = "5511999990088@s.whatsapp.net";
+
+        let (mut worker, _events, _inbox, _wa) = receipt_tests::worker();
+        let directory = tempfile::tempdir().unwrap();
+        let store = whatsapp_rust::store::SqliteStore::open(
+            directory.path().join("session.db").to_str().unwrap(),
+        )
+        .await
+        .unwrap();
+        let bot = Bot::builder().with_backend(store).build().await.unwrap();
+        worker.client = Some(bot.client());
+
+        // 1. LID-keyed overrides in chat_privacy, blocked_callers, private_media_chats, and download_rules
+        // canonicalize to PN on learn_lid and merge without losing existing PN flags.
+        let mut cfg = crate::gb::GbWorkerConfig::default();
+        cfg.chat_privacy.insert(
+            lid_chat.clone(),
+            crate::gb::ChatPrivacyOverride {
+                hide_blue_ticks: true,
+                ghost_mode: true,
+                ..Default::default()
+            },
+        );
+        cfg.chat_privacy.insert(
+            pn_chat.clone(),
+            crate::gb::ChatPrivacyOverride {
+                hide_typing_recording: true,
+                ..Default::default()
+            },
+        );
+        cfg.blocked_callers
+            .insert(lid_chat.clone(), crate::gb::CallBlockAction::Reject);
+        cfg.private_media_chats.insert(lid_chat.clone());
+        cfg.download_rules
+            .chat_overrides
+            .insert(lid_chat.clone(), crate::gb::ChatDownloadPolicy::ManualOnly);
+        worker.handle_command(Command::SetGbConfig(cfg)).await;
+
+        // Per-chat ghost_mode activates any_hide_second_tick.
+        assert!(worker.gb.any_hide_second_tick());
+
+        worker.learn_lid(LID_USER, PN_USER);
+        assert!(!worker.gb.chat_privacy.contains_key(&lid_chat));
+        let merged = worker
+            .gb
+            .chat_privacy
+            .get(&pn_chat)
+            .copied()
+            .expect("merged privacy under canonical PN");
+        assert!(merged.hide_blue_ticks);
+        assert!(merged.hide_typing_recording);
+        assert!(merged.ghost_mode);
+        assert_eq!(
+            worker.gb.blocked_callers.get(&pn_chat),
+            Some(&crate::gb::CallBlockAction::Reject)
+        );
+        assert!(worker.gb.private_media_chats.contains(&pn_chat));
+        assert!(!worker.gb.private_media_chats.contains(&lid_chat));
+        assert_eq!(
+            worker.gb.download_rules.policy_for(&pn_chat),
+            crate::gb::ChatDownloadPolicy::ManualOnly
+        );
+
+        let external = tempfile::tempdir().unwrap();
+        worker.download_folder = Some(external.path().to_path_buf());
+        assert_eq!(worker.download_dir(&pn_chat), worker.dirs.media_cache_dir());
+
+        // Also verify SetGbConfig canonicalizes immediately when lid_to_pn is already known.
+        let mut cfg2 = crate::gb::GbWorkerConfig::default();
+        cfg2.chat_privacy.insert(
+            lid_chat.clone(),
+            crate::gb::ChatPrivacyOverride {
+                hide_second_tick: true,
+                ..Default::default()
+            },
+        );
+        cfg2.strip_forward_tag = true;
+        cfg2.forward_audio_as_voice = true;
+        worker.handle_command(Command::SetGbConfig(cfg2)).await;
+        assert!(worker.gb.hide_second_tick_for(&pn_chat));
+
+        // 2. Explicit ForwardWithOptions(strip_tag: false) overrides global strip_forward_tag = true,
+        // while legacy Command::Forward still falls back to global strip_forward_tag = true.
+        let raw_msg = wa::Message::text_with_context("hello from peer", wa::ContextInfo::default());
+        worker.store_message(
+            incoming_msg(&pn_chat, "fwd-src", 200),
+            Some(raw_msg.encode_to_vec()),
+            None,
+        );
+        let (explicit_id, explicit_proto, _) = worker
+            .forward_job(&pn_chat, "fwd-src", &dest_chat.to_owned(), false)
+            .expect("explicit uncheck forward job");
+        assert!(
+            explicit_proto.is_forwarded(),
+            "explicit strip_tag=false must preserve forwarded tag even when global strip_forward_tag=true"
+        );
+        assert!(
+            worker
+                .archive
+                .message(dest_chat, &explicit_id)
+                .unwrap()
+                .unwrap()
+                .forwarded
+        );
+
+        let (stripped_id, stripped_proto, _) = worker
+            .forward_job(
+                &pn_chat,
+                "fwd-src",
+                &dest_chat.to_owned(),
+                worker.gb.strip_forward_tag,
+            )
+            .expect("legacy fallback forward job");
+        assert!(!stripped_proto.is_forwarded());
+        assert!(
+            !worker
+                .archive
+                .message(dest_chat, &stripped_id)
+                .unwrap()
+                .unwrap()
+                .forwarded
         );
     }
 }

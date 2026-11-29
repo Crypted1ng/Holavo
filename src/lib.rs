@@ -15,6 +15,7 @@ pub mod backdrop;
 pub mod backend;
 pub mod bidi;
 pub mod blocking;
+pub mod browser;
 pub mod call_audio;
 pub mod call_diag;
 pub mod call_tones;

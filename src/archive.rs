@@ -11,10 +11,12 @@ use crate::model::{
     Chat, ChatKind, Contact, Content, Delivery, GroupSettings, LastMessage, MediaItem, Message,
 };
 
+pub mod backup;
 mod broadcast_lists;
 pub use broadcast_lists::Adopted;
 mod calls;
 pub mod chat_export;
+pub mod cleanup;
 pub use calls::CALL_LOG_LIMIT;
 mod drafts;
 mod encryption;
@@ -32,6 +34,7 @@ mod reconcile;
 mod reconcile_tests;
 mod stars;
 mod stickers;
+pub mod transfer;
 pub use polls::PollVote;
 pub use stars::Starred;
 pub use stickers::FavoriteSticker;

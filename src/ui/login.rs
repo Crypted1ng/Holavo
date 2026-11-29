@@ -67,7 +67,7 @@ pub(super) fn card(
                     let (logo, _) = ui.allocate_exact_size(Vec2::splat(64.0), egui::Sense::hover());
                     theme::mark(ui, logo.center(), 64.0);
                     ui.add_space(4.0);
-                    theme::text(ui, "ZapFast", theme::bold(28.0), palette.text);
+                    theme::text(ui, "ZapFast Plus", theme::bold(28.0), palette.text);
                     theme::text(ui, tagline, theme::regular(14.5), palette.secondary);
                     ui.add_space(16.0);
                     body(app, ui);
@@ -98,6 +98,29 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
                 palette.accent,
                 &crate::i18n::gettext(locale, "Linked. Waiting for your chats…"),
             );
+        }
+        LinkStatus::PausedDnd => {
+            theme::icon(ui, Icon::BellOff, 28.0, palette.secondary);
+            theme::paragraph(
+                ui,
+                crate::i18n::gettext(
+                    locale,
+                    "Do Not Disturb mode is active. Disable it to connect to WhatsApp.",
+                ),
+                theme::regular(14.0),
+                palette.secondary,
+            );
+            ui.add_space(10.0);
+            if theme::pill_button(
+                ui,
+                &palette,
+                &crate::i18n::gettext(locale, "Disable DND"),
+                true,
+            )
+            .clicked()
+            {
+                app.actions.push(Action::GbToggleDnd);
+            }
         }
         LinkStatus::LoggedOut => {
             theme::icon(ui, Icon::Smartphone, 28.0, palette.warning);
