@@ -2332,13 +2332,18 @@ fn show_statuses_dialog(app: &mut App, ui: &mut egui::Ui) {
                                         && theme::soft_button(
                                             ui,
                                             &palette,
-                                            Some(Icon::ExternalLink),
+                                            Some(Icon::Play),
                                             &gettext(locale, "Open video"),
                                             false,
                                         )
                                         .clicked()
                                     {
-                                        app.actions.push(Action::OpenFile(path.clone()));
+                                        app.actions.push(Action::PreviewImage {
+                                            path: path.clone(),
+                                            chat: entry.sender.clone(),
+                                            message: entry.id.clone(),
+                                            card: None,
+                                        });
                                     }
                                 }
                             });

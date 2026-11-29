@@ -6720,10 +6720,22 @@ impl App {
             Ok(path) => {
                 if want_video {
                     self.video_wanted = None;
-                    self.actions.push(Action::PlayVideo {
-                        message: id.to_owned(),
-                        path,
-                    });
+                    let is_note = self
+                        .conversations
+                        .get(chat)
+                        .and_then(|conversation| conversation.message(id))
+                        .is_some_and(|row| matches!(row.content, Content::Video { note: true, .. }));
+                    if is_note {
+                        self.actions.push(Action::PlayVideo {
+                            message: id.to_owned(),
+                            path,
+                        });
+                    } else {
+                        self.actions.push(Action::ExpandVideo {
+                            message: id.to_owned(),
+                            path,
+                        });
+                    }
                 } else if want_voice {
                     self.voice_wanted = None;
                     if open {

@@ -11456,7 +11456,7 @@ fn video(
             .clicked()
             && let Some(path) = &media.path
         {
-            actions.push(Action::OpenFile(path.clone()));
+            actions.push(expand_video_action(&message.id, path));
         }
         return size.x;
     }
@@ -11613,7 +11613,7 @@ fn video(
     }
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     if response.clicked() {
-        video_clicked(view, message, media, gif, auto, actions);
+        video_clicked(view, message, media, gif, false, auto, actions);
     }
     // The two clicks of a double-click play and pause between them; the
     // video then opens over the window as it was.
@@ -11646,15 +11646,16 @@ fn video_clicked(
     message: &Message,
     media: &Media,
     gif: bool,
+    note: bool,
     downloading: bool,
     actions: &mut Vec<Action>,
 ) {
     match &media.path {
-        Some(path) if gif => actions.push(Action::OpenFile(path.clone())),
-        Some(path) => actions.push(Action::PlayVideo {
+        Some(path) if note => actions.push(Action::PlayVideo {
             message: message.id.clone(),
             path: path.clone(),
         }),
+        Some(path) => actions.push(expand_video_action(&message.id, path)),
         None => {
             if !downloading && !matches!(media.state, MediaState::Downloading) {
                 actions.push(Action::Download {
@@ -12014,7 +12015,7 @@ fn video_note(
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
     {
-        video_clicked(view, message, media, false, auto, actions);
+        video_clicked(view, message, media, false, true, auto, actions);
     }
     NOTE_SIDE
 }
@@ -12142,6 +12143,9 @@ fn attachment(
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     if response.clicked() && !auto {
         match &media.path {
+            Some(path) if crate::image_preview::is_video(path) => {
+                actions.push(expand_video_action(&message.id, path));
+            }
             Some(path) => actions.push(Action::OpenFile(path.clone())),
             None if !matches!(media.state, MediaState::Downloading) => {
                 actions.push(Action::Download {

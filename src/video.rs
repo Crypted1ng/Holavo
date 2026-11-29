@@ -84,7 +84,9 @@ enum Delivery {
     Frame(Duration, ColorImage),
     /// Every frame has been sent.
     End,
-    /// The file is not an H.264 MP4 this player can read.
+    /// Fallback FFmpeg transcode produced a playable baseline H.264/AAC MP4.
+    ResolvedPath(PathBuf),
+    /// The file is not a video this player can read.
     Unsupported(String),
 }
 
@@ -556,6 +558,7 @@ fn sound_codec(path: &Path) -> Option<String> {
 
 struct Session {
     message: String,
+    original_path: PathBuf,
     path: PathBuf,
     state: State,
     /// Whether playback starts once the first frame arrives.
@@ -746,7 +749,10 @@ impl Player {
     pub fn toggle(&mut self, message: &str, path: &Path) {
         let now = Instant::now();
         match self.session.as_mut() {
-            Some(session) if session.message == message && session.path == path => {
+            Some(session)
+                if session.message == message
+                    && (session.original_path == path || session.path == path) =>
+            {
                 let playing = match session.state {
                     State::Loading => session.resume,
                     State::Playing => true,
@@ -926,6 +932,7 @@ impl Player {
         clock.set_speed(self.speed, now);
         self.session = Some(Session {
             message: message.to_owned(),
+            original_path: path.to_owned(),
             path: path.to_owned(),
             state: State::Loading,
             resume: true,
@@ -965,7 +972,7 @@ impl Player {
             while resize.queue.len() < AHEAD {
                 match resize.frames.try_recv() {
                     Ok(Delivery::Frame(at, image)) => resize.queue.push_back((at, image)),
-                    Ok(Delivery::Length(_)) => {}
+                    Ok(Delivery::Length(_) | Delivery::ResolvedPath(_)) => {}
                     Err(TryRecvError::Empty) => break,
                     // It ended or failed before taking over: keep the frames in use.
                     Ok(Delivery::End | Delivery::Unsupported(_))
@@ -981,6 +988,18 @@ impl Player {
         while session.queue.len() < AHEAD {
             match session.frames.try_recv() {
                 Ok(Delivery::Length(total)) => session.total = total,
+                Ok(Delivery::ResolvedPath(compat)) => {
+                    session.path = compat.clone();
+                    if self.audible && session.sound.is_none() {
+                        let position = session.clock.position(now);
+                        session.sound = Sound::open(&compat, position, self.muted, self.speed);
+                        if session.state == State::Playing
+                            && let Some(sound) = &session.sound
+                        {
+                            sound.sink.play();
+                        }
+                    }
+                }
                 Ok(Delivery::Frame(at, image)) => session.queue.push_back((at, image)),
                 Ok(Delivery::End) | Err(TryRecvError::Disconnected) => {
                     session.decoded = true;
@@ -1054,6 +1073,91 @@ impl Player {
     }
 }
 
+/// Transcodes a video that `mp4` + `openh264` cannot decode natively (e.g.
+/// iPhone HEVC/H.265, VP9, AV1, High-10 H.264, `.mov`, `.mkv`, `.webm`) into
+/// a cached baseline H.264 + AAC MP4 so it plays inside ZapFast Plus instead of
+/// launching an external OS player. Uses GPU `-hwaccel auto` with CPU fallback.
+fn transcode_to_playable_mp4(source: &Path) -> Option<PathBuf> {
+    if crate::ffmpeg::ensure_available().is_err() {
+        return None;
+    }
+    let meta = std::fs::metadata(source).ok()?;
+    if meta.len() < 64 {
+        return None;
+    }
+    let key = {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(source.to_string_lossy().as_bytes());
+        h.update(meta.len().to_le_bytes());
+        if let Ok(modified) = meta.modified()
+            && let Ok(dur) = modified.duration_since(std::time::UNIX_EPOCH)
+        {
+            h.update(dur.as_secs().to_le_bytes());
+        }
+        let d = h.finalize();
+        d[..10]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    let dir = std::env::temp_dir().join("zapfast-video-compat");
+    std::fs::create_dir_all(&dir).ok()?;
+    let cached = dir.join(format!("{key}.mp4"));
+    if cached.is_file() && cached.metadata().is_ok_and(|m| m.len() > 256) {
+        return Some(cached);
+    }
+    let tmp = dir.join(format!("{key}.{}.tmp.mp4", std::process::id()));
+    for use_hwaccel in [true, false] {
+        let mut cmd = crate::ffmpeg::command();
+        cmd.args(["-y", "-v", "error"]);
+        if use_hwaccel {
+            cmd.args(["-hwaccel", "auto"]);
+        }
+        cmd.arg("-i")
+            .arg(source)
+            .args([
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a:0?",
+                "-c:v",
+                "libx264",
+                "-profile:v",
+                "baseline",
+                "-level",
+                "4.1",
+                "-pix_fmt",
+                "yuv420p",
+                "-preset",
+                "ultrafast",
+                "-crf",
+                "23",
+                "-vf",
+                "scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                "-movflags",
+                "+faststart",
+            ])
+            .arg(&tmp);
+        if let Ok(out) = cmd.output()
+            && out.status.success()
+            && tmp.is_file()
+            && tmp.metadata().is_ok_and(|m| m.len() > 256)
+        {
+            if std::fs::rename(&tmp, &cached).is_ok() || cached.is_file() {
+                let _ = std::fs::remove_file(&tmp);
+                return Some(cached);
+            }
+        }
+        let _ = std::fs::remove_file(&tmp);
+    }
+    None
+}
+
 /// Starts decoding `path` from `from` on its own thread. Dropping the
 /// receiver stops the thread at its next frame.
 fn spawn_decoder(path: &Path, from: Duration, side: u32, waker: Waker) -> Receiver<Delivery> {
@@ -1064,7 +1168,20 @@ fn spawn_decoder(path: &Path, from: Duration, side: u32, waker: Waker) -> Receiv
         .spawn(move || {
             // A decoder panic reports the video as unsupported.
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                decode(&path, from, side, &sender, &waker)
+                match decode(&path, from, side, &sender, &waker) {
+                    Ok(()) => Ok(()),
+                    Err(reason) => {
+                        if let Some(compat) = transcode_to_playable_mp4(&path) {
+                            if sender.send(Delivery::ResolvedPath(compat.clone())).is_err() {
+                                return Ok(());
+                            }
+                            waker.wake();
+                            decode(&compat, from, side, &sender, &waker)
+                        } else {
+                            Err(reason)
+                        }
+                    }
+                }
             }))
             .unwrap_or_else(|_| Err("the decoder stopped".to_owned()));
             let last = match outcome {
@@ -1110,6 +1227,7 @@ impl Iterator for Frames {
         loop {
             match self.receiver.recv().ok()? {
                 Delivery::Length(length) => self.length = Some(length),
+                Delivery::ResolvedPath(_) => {}
                 Delivery::Frame(at, image) => return Some((at, image)),
                 Delivery::End => return None,
                 Delivery::Unsupported(reason) => {
