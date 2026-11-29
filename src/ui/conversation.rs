@@ -8513,9 +8513,19 @@ fn content(
             animated,
             audio,
         } => {
+            let before = actions.len();
             let drawn = picture(ui, view, message, media, width, Some(*animated), actions);
-            if let Some(audio) = audio {
-                sticker_audio_control(ui, view, message, audio, drawn, actions);
+            if let Some(audio) = audio
+                && sticker_audio_control(ui, view, message, audio, drawn, actions)
+            {
+                let mut idx = before;
+                while idx < actions.len() {
+                    if matches!(actions[idx], Action::PreviewSticker(_)) {
+                        actions.remove(idx);
+                    } else {
+                        idx += 1;
+                    }
+                }
             }
             None
         }
@@ -10518,17 +10528,12 @@ fn picture(
                 media.width.unwrap_or(180) as f32,
                 media.height.unwrap_or(180) as f32,
             );
-            let sense = if has_sticker_audio {
-                Sense::hover()
-            } else {
-                Sense::click()
-            };
-            let (rect, response) = ui.allocate_exact_size(size, sense);
+            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
             let mut unreadable = false;
             if ui.is_rect_visible(rect) {
                 // Every animated sticker (regular and audio) runs continuously
                 // in the chat while the window is active; audio stickers keep
-                // their sound muted until clicked.
+                // their sound muted until the audio badge is clicked.
                 let audio_sync = if has_sticker_audio {
                     let status = view.player.status(&message.id);
                     (status.state == crate::audio::State::Playing).then_some(status.position)
@@ -10561,10 +10566,9 @@ fn picture(
             }
             if unreadable {
                 actions.push(unreadable_media(view, message, path));
-            } else if !has_sticker_audio
-                && response
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
+            } else if response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
             {
                 actions.push(Action::PreviewSticker(path.clone()));
             }
@@ -10600,22 +10604,16 @@ fn picture(
                         .data_mut(|data| data.insert_temp(pixels_id, texture.size));
                 }
                 let size = fit(texture.size);
-                let sense = if has_sticker_audio {
-                    Sense::hover()
-                } else {
-                    Sense::click()
-                };
                 let response = ui.add(
                     image
                         .fit_to_exact_size(size)
                         .corner_radius(if sticker.is_some() { 0.0 } else { radius })
-                        .sense(sense),
+                        .sense(Sense::click()),
                 );
                 let rect = response.rect;
-                if !has_sticker_audio
-                    && response
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
+                if response
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
                 {
                     let action = match sticker {
                         Some(_) => Action::PreviewSticker(path.clone()),
@@ -10859,7 +10857,9 @@ fn motion_clip(
     }
 }
 
-/// Overlay sound control and click-to-play handler for a WhatsApp audio sticker.
+/// Overlay sound badge for a WhatsApp audio sticker. Only clicking the badge
+/// plays or stops audio; clicking the rest of the sticker opens the standard
+/// sticker modal. Returns `true` when the badge itself was clicked.
 fn sticker_audio_control(
     ui: &mut egui::Ui,
     view: &View<'_>,
@@ -10867,7 +10867,7 @@ fn sticker_audio_control(
     audio: &crate::model::StickerAudio,
     sticker_rect: Rect,
     actions: &mut Vec<Action>,
-) {
+) -> bool {
     use crate::audio::State;
     let palette = view.palette;
     let status = view.player.status(&message.id);
@@ -10876,7 +10876,7 @@ fn sticker_audio_control(
     let failed = matches!(audio.state, MediaState::Failed(_));
 
     // Auto-download the sticker's sound clip when scrolled into view, just like
-    // the sticker image itself, so playback starts immediately on click.
+    // the sticker image itself, so playback starts immediately on badge click.
     if ui.is_rect_visible(sticker_rect)
         && view.connected
         && audio.path.is_none()
@@ -10890,29 +10890,8 @@ fn sticker_audio_control(
         });
     }
 
-    let response = ui
-        .interact(
-            sticker_rect,
-            bubble_id(&view.chat.id, &message.id).with("sticker-audio"),
-            Sense::click(),
-        )
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    if response.clicked() {
-        match &audio.path {
-            Some(path) => actions.push(Action::PlayStickerAudio {
-                message: message.id.clone(),
-                path: path.clone(),
-            }),
-            None => actions.push(Action::DownloadStickerAudio {
-                chat: view.chat.id.clone(),
-                message: message.id.clone(),
-                play: true,
-            }),
-        }
-    }
-
     if !ui.is_rect_visible(sticker_rect) {
-        return;
+        return false;
     }
 
     let label = if playing || status.state == State::Paused {
@@ -10955,6 +10934,27 @@ fn sticker_audio_control(
         ),
         vec2(width, height),
     );
+    let response = ui
+        .interact(
+            pill.expand(2.0),
+            bubble_id(&view.chat.id, &message.id).with("sticker-audio"),
+            Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let badge_clicked = response.clicked();
+    if badge_clicked {
+        match &audio.path {
+            Some(path) => actions.push(Action::PlayStickerAudio {
+                message: message.id.clone(),
+                path: path.clone(),
+            }),
+            None => actions.push(Action::DownloadStickerAudio {
+                chat: view.chat.id.clone(),
+                message: message.id.clone(),
+                play: true,
+            }),
+        }
+    }
     let radius = height / 2.0;
     let (fill, stroke, icon_color) = if playing {
         (palette.accent, Stroke::NONE, palette.on_accent)
@@ -11008,6 +11008,7 @@ fn sticker_audio_control(
         _ => "Tocar áudio da figurinha",
     };
     response.on_hover_text(tooltip);
+    badge_clicked
 }
 
 /// Whether this content downloads on its own once drawn, as the bubbles decide
