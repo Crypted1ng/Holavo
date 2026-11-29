@@ -331,12 +331,22 @@ pub fn make_media(
             Ok((attach_metadata(&webp, pack_name, emojis, None), true, None))
         }
         StickerSourceKind::Video => {
-            let webp = make_video_sticker(source, crop, trim_start, trim_duration)?;
-            let audio = if include_audio {
-                Some(extract_video_audio(source, trim_start, trim_duration)?)
-            } else {
-                None
-            };
+            let (webp_res, audio_res) = std::thread::scope(|scope| {
+                let audio_handle = include_audio.then(|| {
+                    scope.spawn(|| extract_video_audio(source, trim_start, trim_duration))
+                });
+                let webp_res = make_video_sticker(source, crop, trim_start, trim_duration);
+                let audio_res = match audio_handle {
+                    Some(handle) => match handle.join() {
+                        Ok(res) => res.map(Some),
+                        Err(_) => Err("Audio extraction thread panicked".to_owned()),
+                    },
+                    None => Ok(None),
+                };
+                (webp_res, audio_res)
+            });
+            let webp = webp_res?;
+            let audio = audio_res?;
             let sound_sha256 = audio.as_deref().map(audio_sha256_b64);
             let final_webp = attach_metadata(&webp, pack_name, emojis, sound_sha256);
             if final_webp.len() > ANIMATED_LIMIT {
@@ -492,50 +502,83 @@ pub fn make_video_preview(
     };
     let webp_path = cache_dir.join(format!("live-preview-{key}.webp"));
     let webp_tmp = cache_dir.join(format!("live-preview-{key}.webp.tmp"));
-    // Write to a seekable file (not pipe:1) so ffmpeg patches the RIFF size header.
-    let output = crate::ffmpeg::command()
-        .args(["-y", "-v", "error", "-ss", &fast, "-i"])
-        .arg(source)
-        .args([
-            "-ss",
-            &fine,
-            "-t",
-            &format!("{duration:.3}"),
-            "-vf",
-            &vf,
-            "-vcodec",
-            "libwebp",
-            "-compression_level",
-            "1",
-            "-loop",
-            "0",
-            "-preset",
-            "default",
-            "-an",
-            "-q:v",
-            "55",
-            "-f",
-            "webp",
-        ])
-        .arg(&webp_tmp)
-        .output()
-        .map_err(|error| format!("Failed to build live preview with ffmpeg: {error}"))?;
-    if !output.status.success() || !webp_tmp.is_file() {
-        let _ = std::fs::remove_file(&webp_tmp);
-        let err = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("Failed to build live preview: {}", err.trim()));
-    }
-    std::fs::rename(&webp_tmp, &webp_path).map_err(|error| error.to_string())?;
-    let audio_path = if include_audio {
-        let audio = extract_video_audio(source, trim_start, trim_duration)?;
-        let path = cache_dir.join(format!("live-preview-{key}.audio.ogg"));
-        let tmp = cache_dir.join(format!("live-preview-{key}.audio.ogg.tmp"));
-        std::fs::write(&tmp, &audio).map_err(|error| error.to_string())?;
-        std::fs::rename(&tmp, &path).map_err(|error| error.to_string())?;
-        Some(path)
-    } else {
-        None
-    };
+    let (webp_res, audio_res) = std::thread::scope(|scope| {
+        let audio_handle = include_audio.then(|| {
+            scope.spawn(|| -> Result<PathBuf, String> {
+                let audio = extract_video_audio(source, trim_start, trim_duration)?;
+                let path = cache_dir.join(format!("live-preview-{key}.audio.ogg"));
+                let tmp = cache_dir.join(format!("live-preview-{key}.audio.ogg.tmp"));
+                std::fs::write(&tmp, &audio).map_err(|error| error.to_string())?;
+                std::fs::rename(&tmp, &path).map_err(|error| error.to_string())?;
+                Ok(path)
+            })
+        });
+        // Try GPU hardware decode first, falling back transparently to CPU decode.
+        let mut last_err = String::new();
+        let mut built = false;
+        for use_hwaccel in [true, false] {
+            let mut cmd = crate::ffmpeg::command();
+            cmd.args(["-y", "-v", "error"]);
+            if use_hwaccel {
+                cmd.args(["-hwaccel", "auto"]);
+            }
+            cmd.args(["-ss", &fast, "-i"])
+                .arg(source)
+                .args([
+                    "-ss",
+                    &fine,
+                    "-t",
+                    &format!("{duration:.3}"),
+                    "-vf",
+                    &vf,
+                    "-vcodec",
+                    "libwebp",
+                    "-threads",
+                    "0",
+                    "-compression_level",
+                    "1",
+                    "-loop",
+                    "0",
+                    "-preset",
+                    "default",
+                    "-an",
+                    "-q:v",
+                    "55",
+                    "-f",
+                    "webp",
+                ])
+                .arg(&webp_tmp);
+            match cmd.output() {
+                Ok(output) if output.status.success() && webp_tmp.is_file() => {
+                    built = true;
+                    break;
+                }
+                Ok(output) => {
+                    let _ = std::fs::remove_file(&webp_tmp);
+                    last_err = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+                }
+                Err(error) => {
+                    let _ = std::fs::remove_file(&webp_tmp);
+                    last_err = format!("Failed to build live preview with ffmpeg: {error}");
+                }
+            }
+        }
+        let webp_res = if built {
+            std::fs::rename(&webp_tmp, &webp_path).map_err(|error| error.to_string())
+        } else {
+            Err(format!("Failed to build live preview: {last_err}"))
+        };
+        let audio_res = match audio_handle {
+            Some(handle) => match handle.join() {
+                Ok(res) => res.map(Some),
+                Err(_) => Err("Audio preview thread panicked".to_owned()),
+            },
+            None => Ok(None),
+        };
+        (webp_res, audio_res)
+    });
+    webp_res?;
+    let audio_path = audio_res?;
     Ok((webp_path, audio_path))
 }
 
@@ -746,6 +789,80 @@ fn encode_webp_animation(
     Ok(data.to_vec())
 }
 
+/// Runs one FFmpeg animated WebP encode pass, trying GPU hardware decode
+/// (`-hwaccel auto`) first when `hwaccel_ok` is true and transparently falling
+/// back to CPU decode (marking `hwaccel_ok = false`) if hardware decode fails.
+#[allow(clippy::too_many_arguments)]
+fn encode_video_webp_pass(
+    source: &Path,
+    fast: &str,
+    fine: &str,
+    duration: f32,
+    vf: &str,
+    fps: u32,
+    quality: u32,
+    compression_level: u32,
+    hwaccel_ok: &mut bool,
+) -> Result<Vec<u8>, String> {
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let attempts: &[bool] = if *hwaccel_ok { &[true, false] } else { &[false] };
+    let mut last_err = String::new();
+    for &use_hwaccel in attempts {
+        let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp_path = std::env::temp_dir().join(format!(
+            "zapfast-sticker-{}-{seq}-{fps}-{quality}.webp",
+            std::process::id()
+        ));
+        let mut cmd = crate::ffmpeg::command();
+        cmd.args(["-y", "-v", "error"]);
+        if use_hwaccel {
+            cmd.args(["-hwaccel", "auto"]);
+        }
+        cmd.args(["-ss", fast, "-i"])
+            .arg(source)
+            .args([
+                "-ss",
+                fine,
+                "-t",
+                &format!("{duration:.3}"),
+                "-vf",
+                vf,
+                "-vcodec",
+                "libwebp",
+                "-threads",
+                "0",
+                "-compression_level",
+                &compression_level.to_string(),
+                "-loop",
+                "0",
+                "-preset",
+                "default",
+                "-an",
+                "-q:v",
+                &quality.to_string(),
+                "-f",
+                "webp",
+            ])
+            .arg(&tmp_path);
+        let output = cmd
+            .output()
+            .map_err(|error| format!("Erro ao converter vídeo com ffmpeg: {error}"))?;
+        let encoded = std::fs::read(&tmp_path).ok();
+        let _ = std::fs::remove_file(&tmp_path);
+        if output.status.success()
+            && let Some(bytes) = encoded.filter(|b| !b.is_empty())
+        {
+            return Ok(bytes);
+        }
+        last_err = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        if use_hwaccel {
+            *hwaccel_ok = false;
+            log::debug!("sticker_maker: GPU hwaccel decode failed ({last_err}), falling back to CPU");
+        }
+    }
+    Err(format!("Falha ao converter vídeo: {last_err}"))
+}
+
 fn make_video_sticker(
     source: &Path,
     crop: StickerCrop,
@@ -764,12 +881,11 @@ fn make_video_sticker(
             crop.x,
             crop.y
         );
-        let mut smallest = Vec::new();
-        // Start at 30 FPS for crisp motion; if a complex/long clip exceeds WhatsApp's
-        // strict 500 KB mobile limit (485 KB budget before EXIF), gracefully adapt
-        // quality and FPS (with light denoise on lower tiers) so mobile never rejects it.
-        for (fps, quality, denoise) in [
-            (30u32, 75u32, false),
+        // Sorted from highest quality/bitrate to smallest size so binary search
+        // finds the best tier under WhatsApp's 500 KB limit in at most 4-5 passes
+        // instead of testing all 17 tiers sequentially.
+        const TIERS: &[(u32, u32, bool)] = &[
+            (30, 75, false),
             (30, 55, false),
             (30, 38, false),
             (30, 24, false),
@@ -786,68 +902,63 @@ fn make_video_sticker(
             (10, 8, true),
             (8, 5, true),
             (6, 4, true),
-        ] {
+        ];
+
+        let mut hwaccel_ok = true;
+        let run_tier = |idx: usize, level: u32, hwaccel_ok: &mut bool| -> Result<Vec<u8>, String> {
+            let (fps, quality, denoise) = TIERS[idx];
             let vf = if denoise {
                 format!("{filter_base},hqdn3d=2:2:3:3,fps={fps}")
             } else {
                 format!("{filter_base},fps={fps}")
             };
-            static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let tmp_path = std::env::temp_dir().join(format!(
-                "zapfast-sticker-{}-{seq}-{fps}-{quality}.webp",
-                std::process::id()
-            ));
-            let output = crate::ffmpeg::command()
-                .args(["-y", "-v", "error", "-ss", &fast, "-i"])
-                .arg(source)
-                .args([
-                    "-ss",
-                    &fine,
-                    "-t",
-                    &format!("{duration:.3}"),
-                    "-vf",
-                    &vf,
-                    "-vcodec",
-                    "libwebp",
-                    "-compression_level",
-                    "6",
-                    "-loop",
-                    "0",
-                    "-preset",
-                    "default",
-                    "-an",
-                    "-q:v",
-                    &quality.to_string(),
-                    "-f",
-                    "webp",
-                ])
-                .arg(&tmp_path)
-                .output()
-                .map_err(|error| format!("Erro ao converter vídeo com ffmpeg: {error}"))?;
-            let encoded = std::fs::read(&tmp_path).ok();
-            let _ = std::fs::remove_file(&tmp_path);
-            let Some(bytes) = encoded.filter(|b| !b.is_empty()) else {
-                let err = String::from_utf8_lossy(&output.stderr);
-                return Err(format!("Falha ao converter vídeo: {}", err.trim()));
-            };
-            if !output.status.success() {
-                let err = String::from_utf8_lossy(&output.stderr);
-                return Err(format!("Falha ao converter vídeo: {}", err.trim()));
-            }
+            encode_video_webp_pass(
+                source, &fast, &fine, duration, &vf, fps, quality, level, hwaccel_ok,
+            )
+        };
+
+        // Fast path: try the highest-quality tier first (1 pass for short/simple clips).
+        let first = run_tier(0, 3, &mut hwaccel_ok)?;
+        if first.len() <= ANIMATED_PAYLOAD_BUDGET {
+            return Ok(first);
+        }
+
+        let mut smallest = first;
+        let mut best_fit: Option<Vec<u8>> = None;
+        let mut lo = 1usize;
+        let mut hi = TIERS.len() - 1;
+        while lo <= hi {
+            let mid = lo + (hi - lo) / 2;
+            let bytes = run_tier(mid, 3, &mut hwaccel_ok)?;
             if bytes.len() <= ANIMATED_PAYLOAD_BUDGET {
-                return Ok(bytes);
-            }
-            if smallest.is_empty() || bytes.len() < smallest.len() {
-                smallest = bytes;
+                best_fit = Some(bytes);
+                if mid == 1 {
+                    break;
+                }
+                hi = mid - 1;
+            } else {
+                if bytes.len() < smallest.len() {
+                    smallest = bytes;
+                }
+                lo = mid + 1;
             }
         }
-        if !smallest.is_empty() {
-            return Err(format!(
-                "Sticker is {} KB (WhatsApp's mobile limit is 500 KB). Reduce duration slightly and try again.",
-                (smallest.len() + 1023) / 1024
-            ));
+        if let Some(fit) = best_fit {
+            return Ok(fit);
         }
+
+        // Last resort: try the smallest tier with higher libwebp compression.
+        let squeezed = run_tier(TIERS.len() - 1, 5, &mut hwaccel_ok)?;
+        if squeezed.len() <= ANIMATED_PAYLOAD_BUDGET {
+            return Ok(squeezed);
+        }
+        if squeezed.len() < smallest.len() {
+            smallest = squeezed;
+        }
+        return Err(format!(
+            "Sticker is {} KB (WhatsApp's mobile limit is 500 KB). Reduce duration slightly and try again.",
+            (smallest.len() + 1023) / 1024
+        ));
     }
 
     // In-process H.264 MP4 fallback when ffmpeg is not installed.
