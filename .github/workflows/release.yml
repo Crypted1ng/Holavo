@@ -519,13 +519,16 @@ jobs:
           fi
 
       - name: Push updated recipes to AUR (when AUR_SSH_PRIVATE_KEY is configured)
-        if: ${{ secrets.AUR_SSH_PRIVATE_KEY != '' }}
         env:
           TAG: ${{ github.ref_name }}
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
           AUR_GIT_NAME: ${{ vars.AUR_GIT_NAME || 'Lucas Apolinário' }}
           AUR_GIT_EMAIL: ${{ vars.AUR_GIT_EMAIL || 'lucasapolinarioo@users.noreply.github.com' }}
         run: |
+          if [ -z "$AUR_SSH_PRIVATE_KEY" ]; then
+            echo "AUR_SSH_PRIVATE_KEY secret not configured; skipping direct AUR push."
+            exit 0
+          fi
           VER="${TAG#v}"
           mkdir -p ~/.ssh
           printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur
