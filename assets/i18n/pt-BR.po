@@ -4253,6 +4253,12 @@ msgstr "Enviar como documento"
 msgid "Send as document (original quality, up to 2 GB)"
 msgstr "Enviar como documento (qualidade original, até 2 GB)"
 
+msgid "Send photo in HD (original quality)"
+msgstr "Enviar foto em HD (qualidade original)"
+
+msgid "Send as file / document (up to 2 GB)"
+msgstr "Enviar como arquivo / documento (até 2 GB)"
+
 #: src/ui/conversation.rs:2273
 msgid "Send files"
 msgstr "Enviar arquivos"

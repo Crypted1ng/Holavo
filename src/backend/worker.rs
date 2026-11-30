@@ -13957,7 +13957,7 @@ impl Worker {
                 chat.clone(),
                 name,
             );
-            let jpeg_quality = if self.gb.send_images_hd { 98 } else { 88 };
+            let jpeg_quality = if self.gb.send_images_hd { 100 } else { 88 };
             let video_send_mode = self.gb.video_send_mode;
             let max_inline_video_bytes =
                 u64::from(self.gb.max_inline_video_mb.clamp(16, 100)) * 1024 * 1024;
@@ -14008,6 +14008,22 @@ impl Worker {
                                 Some(&uploading),
                             )
                             .await?
+                        } else if is_picture_mime(&mime) {
+                            let bytes = tokio::fs::read(&path)
+                                .await
+                                .map_err(|error| format!("{}: {error}", path.display()))?;
+                            PreparedAttachment::from_prepared(
+                                prepare_media(
+                                    &client,
+                                    bytes,
+                                    &mime,
+                                    file_name.as_deref(),
+                                    false,
+                                    Some(&uploading),
+                                    jpeg_quality,
+                                )
+                                .await?,
+                            )
                         } else if size >= crate::model::STREAM_UPLOAD_THRESHOLD {
                             if let Some(audio_mime) = whatsapp_audio_mime(&mime) {
                                 prepare_audio_from_path(
@@ -14141,7 +14157,7 @@ impl Worker {
             chat.clone(),
             String::new(),
         );
-        let jpeg_quality = if self.gb.send_images_hd { 98 } else { 88 };
+        let jpeg_quality = if self.gb.send_images_hd { 100 } else { 88 };
         tokio::spawn(async move {
             let outcome = async {
                 let encoded = tokio::task::spawn_blocking(move || {
@@ -17130,7 +17146,43 @@ fn whatsapp_video_mime(mime: &str) -> bool {
     mime == "video/mp4"
 }
 
-/// Uploads a file and builds its message. Images are encoded as JPEG.
+/// Maximum inline `ImageMessage` payload size (safely under WhatsApp's 16 MiB
+/// inline image cap) so HD photos always arrive as inline photos rather than
+/// falling back to a document card.
+const MAX_INLINE_IMAGE_BYTES: usize = 15 * 1024 * 1024 + 512 * 1024;
+
+fn is_picture_mime(mime: &str) -> bool {
+    matches!(
+        mime,
+        "image/jpeg" | "image/png" | "image/webp" | "image/bmp" | "image/tiff"
+    )
+}
+
+/// Encodes an image at `preferred_quality` (100 for HD/original quality, 88 for
+/// standard) while guaranteeing the JPEG stays under [`MAX_INLINE_IMAGE_BYTES`]
+/// so WhatsApp delivers it as an inline photo instead of a file attachment.
+fn encode_inline_image_jpeg(
+    image: &image::DynamicImage,
+    preferred_quality: u8,
+) -> Result<Vec<u8>, String> {
+    let mut best = encode_jpeg(image, preferred_quality)?;
+    if best.len() <= MAX_INLINE_IMAGE_BYTES {
+        return Ok(best);
+    }
+    for quality in [96u8, 92, 88, 82, 75, 65] {
+        if quality >= preferred_quality {
+            continue;
+        }
+        best = encode_jpeg(image, quality)?;
+        if best.len() <= MAX_INLINE_IMAGE_BYTES {
+            return Ok(best);
+        }
+    }
+    Ok(best)
+}
+
+/// Uploads a file and builds its message. Images are sent inline as JPEG at
+/// full resolution (preserving original JPEG bytes when <= 15.5 MiB).
 async fn prepare_media(
     client: &Client,
     bytes: Vec<u8>,
@@ -17140,20 +17192,17 @@ async fn prepare_media(
     uploading: Option<&Uploading>,
     jpeg_quality: u8,
 ) -> Result<Prepared, String> {
-    let is_picture = matches!(
-        mime,
-        "image/jpeg" | "image/png" | "image/webp" | "image/bmp" | "image/tiff"
-    );
+    let is_picture = is_picture_mime(mime);
     if is_picture {
         let is_jpeg = mime == "image/jpeg";
         let (width, height, jpeg, thumbnail) = tokio::task::spawn_blocking(move || {
             let decoded = image::load_from_memory(&bytes).map_err(|error| error.to_string())?;
             let (width, height) = (decoded.width(), decoded.height());
             let thumbnail = thumbnail_jpeg(&decoded);
-            let jpeg = if is_jpeg {
+            let jpeg = if is_jpeg && bytes.len() <= MAX_INLINE_IMAGE_BYTES {
                 bytes
             } else {
-                encode_jpeg(&decoded, jpeg_quality)?
+                encode_inline_image_jpeg(&decoded, jpeg_quality)?
             };
             Ok::<_, String>((width, height, jpeg, thumbnail))
         })

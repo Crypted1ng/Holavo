@@ -327,6 +327,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let locale = app.locale;
     let selected = selected(app, ui.ctx());
     let total = app.pending.len();
+    let has_photos = app.pending.iter().any(|staged| match &staged.item {
+        Pending::Picture { .. } => true,
+        Pending::File(path) | Pending::Document(path) => Pending::is_picture_file(path),
+    });
     let has_media_files = app.pending.iter().any(|staged| match &staged.item {
         Pending::File(path) | Pending::Document(path) => is_media_file(path),
         Pending::Picture { .. } => false,
@@ -340,6 +344,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 Pending::Picture { .. } => false,
             })
             .all(|staged| matches!(&staged.item, Pending::Document(_)));
+    let mut photo_hd = has_photos && !as_documents && app.settings.gb.send_images_hd;
     let max_inline_video_bytes =
         u64::from(app.settings.gb.effective_max_inline_video_mb()) * 1024 * 1024;
     let Some(item) = app.pending.get_mut(selected) else {
@@ -361,6 +366,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let mut edit = false;
     let mut close = false;
     let mut toggle_documents: Option<bool> = None;
+    let mut toggle_photo_hd: Option<bool> = None;
     ui.painter()
         .rect_filled(ui.available_rect_before_wrap(), 0.0, palette.surface);
     ui.add_space(6.0);
@@ -434,15 +440,20 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             }
         });
     });
-    if has_media_files || exceeds_limit {
+    if has_photos || has_media_files || exceeds_limit {
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             ui.add_space(12.0);
+            if has_photos {
+                let hd_label =
+                    crate::i18n::gettext(locale, "Send photo in HD (original quality)");
+                if ui.checkbox(&mut photo_hd, hd_label.as_ref()).changed() {
+                    toggle_photo_hd = Some(photo_hd);
+                }
+            }
             if has_media_files {
-                let label = crate::i18n::gettext(
-                    locale,
-                    "Send as document (original quality, up to 2 GB)",
-                );
+                let label =
+                    crate::i18n::gettext(locale, "Send as file / document (up to 2 GB)");
                 if ui.checkbox(&mut as_documents, label.as_ref()).changed() {
                     toggle_documents = Some(as_documents);
                 }
@@ -513,6 +524,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }),
                 );
             }
+        }
+    }
+    if let Some(hd) = toggle_photo_hd {
+        app.settings.gb.send_images_hd = hd;
+        app.actions.push(Action::GbSyncSettings);
+        if hd && as_documents {
+            app.actions.push(Action::SetPendingAsDocuments(false));
         }
     }
     if let Some(as_docs) = toggle_documents {
