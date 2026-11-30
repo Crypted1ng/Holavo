@@ -14868,7 +14868,7 @@ fn decode_bounded_file_preview(path: &std::path::Path) -> Option<egui::ColorImag
         .with_guessed_format()
         .ok()?;
     let decoded = reader.decode().ok()?;
-    let max_side = crate::backend::picture_edit::PREVIEW_SIDE.min(384) as u32;
+    let max_side = crate::backend::picture_edit::PREVIEW_SIDE as u32;
     let thumb = if decoded.width() > max_side || decoded.height() > max_side {
         decoded.thumbnail(max_side, max_side)
     } else {

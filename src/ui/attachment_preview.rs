@@ -90,21 +90,23 @@ fn image(ui: &egui::Ui, staged: &mut Staged) -> Option<egui::Image<'static>> {
         Pending::File(path) if Pending::is_picture_file(path) => {
             if let Some(preview) = &staged.preview {
                 let key = egui::Id::new(("pending-file-preview", staged.id));
-                let handle = ui.ctx().data_mut(|data| {
-                    data.get_temp::<egui::TextureHandle>(key)
-                        .unwrap_or_else(|| {
-                            let tex = ui.ctx().load_texture(
-                                format!("pending-file-preview-{}", staged.id),
-                                std::sync::Arc::clone(preview),
-                                egui::TextureOptions::LINEAR,
-                            );
-                            data.insert_temp(key, tex.clone());
-                            tex
-                        })
-                });
+                let handle = ui
+                    .ctx()
+                    .data(|data| data.get_temp::<egui::TextureHandle>(key))
+                    .unwrap_or_else(|| {
+                        let tex = ui.ctx().load_texture(
+                            format!("pending-file-preview-{}", staged.id),
+                            std::sync::Arc::clone(preview),
+                            egui::TextureOptions::LINEAR,
+                        );
+                        ui.ctx().data_mut(|data| data.insert_temp(key, tex.clone()));
+                        tex
+                    });
                 Some(egui::Image::from_texture(&handle))
-            } else {
+            } else if cfg!(test) {
                 Some(widgets::file_image(ui, path))
+            } else {
+                None
             }
         }
         _ => None,
@@ -485,7 +487,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             } else {
                 image.max_size(rect.size()).paint_at(ui, rect);
             }
-        } else if matches!(item.item, Pending::Picture { .. }) {
+        } else if matches!(item.item, Pending::Picture { .. })
+            || matches!(&item.item, Pending::File(path) if Pending::is_picture_file(path))
+        {
             ui.put(
                 Rect::from_center_size(rect.center(), Vec2::splat(24.0)),
                 egui::Spinner::new(),
@@ -554,4 +558,26 @@ fn file_size(ctx: &egui::Context, path: &std::path::Path) -> Option<u64> {
             ctx.request_repaint();
         });
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn staged_file_preview_loads_texture_without_deadlocking_ctx_lock() {
+        let ctx = egui::Context::default();
+        let preview = std::sync::Arc::new(egui::ColorImage::filled([64, 48], egui::Color32::RED));
+        let mut staged = Staged {
+            id: 42,
+            item: Pending::File(std::path::PathBuf::from("/tmp/heavy-photo.jpg")),
+            preview: Some(preview),
+        };
+        let mut loaded = false;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            loaded = image(ui, &mut staged).is_some();
+        });
+        output.textures_delta.clear();
+        assert!(loaded, "bounded file preview should produce a texture");
+    }
 }

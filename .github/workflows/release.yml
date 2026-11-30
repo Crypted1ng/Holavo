@@ -517,3 +517,36 @@ jobs:
             git commit -m "chore(arch-plus): update AUR recipes to ${TAG}"
             git push origin main
           fi
+
+      - name: Push updated recipes to AUR (when AUR_SSH_PRIVATE_KEY is configured)
+        if: ${{ secrets.AUR_SSH_PRIVATE_KEY != '' }}
+        env:
+          TAG: ${{ github.ref_name }}
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          AUR_GIT_NAME: ${{ vars.AUR_GIT_NAME || 'Lucas Apolinário' }}
+          AUR_GIT_EMAIL: ${{ vars.AUR_GIT_EMAIL || 'lucasapolinarioo@users.noreply.github.com' }}
+        run: |
+          VER="${TAG#v}"
+          mkdir -p ~/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur
+          chmod 600 ~/.ssh/aur
+          ssh-keyscan -t ed25519,rsa aur.archlinux.org >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur -o IdentitiesOnly=yes"
+          for pkg in zapfast-plus zapfast-plus-bin; do
+            rm -rf "/tmp/${pkg}"
+            git clone "ssh://aur@aur.archlinux.org/${pkg}.git" "/tmp/${pkg}"
+            cp "packaging/arch-plus/${pkg}/PKGBUILD" \
+               "packaging/arch-plus/${pkg}/${pkg}.install" \
+               "packaging/arch-plus/${pkg}/.SRCINFO" \
+               "/tmp/${pkg}/"
+            (
+              cd "/tmp/${pkg}"
+              git config user.name "$AUR_GIT_NAME"
+              git config user.email "$AUR_GIT_EMAIL"
+              git add PKGBUILD "${pkg}.install" .SRCINFO
+              if ! git diff --cached --quiet; then
+                git commit -m "${pkg} ${VER}-1"
+                git push
+              fi
+            )
+          done

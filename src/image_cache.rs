@@ -7,7 +7,202 @@
 //! that fall out of the resident window.
 
 use std::collections::HashMap;
+use std::io::Cursor;
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
+
+/// Maximum pixel side for any static raster texture uploaded to OpenGL.
+/// Caps VRAM/RAM usage for multi-megapixel photos while staying well under
+/// every desktop GPU's `GL_MAX_TEXTURE_SIZE`.
+const MAX_TEXTURE_SIDE: usize = 2048;
+
+/// Decodes static raster image bytes and downscales when either side exceeds
+/// `max_side`, preventing OpenGL `max_texture_side` panics and multi-hundred-MB
+/// uncompressed texture uploads for large photos.
+pub(crate) fn decode_bounded_image_bytes(
+    bytes: &[u8],
+    max_side: u32,
+) -> Result<egui::ColorImage, String> {
+    let reader = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|error| error.to_string())?;
+    let decoded = reader.decode().map_err(|error| error.to_string())?;
+    let bound = max_side.max(1);
+    let bounded = if decoded.width() > bound || decoded.height() > bound {
+        decoded.thumbnail(bound, bound)
+    } else {
+        decoded
+    };
+    let rgba = bounded.to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    Ok(egui::ColorImage::from_rgba_unmultiplied(
+        size,
+        rgba.as_raw(),
+    ))
+}
+
+fn uri_extension_is(uri: &str, ext: &str) -> bool {
+    let without_query = uri.split('?').next().unwrap_or(uri);
+    std::path::Path::new(without_query)
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| value.eq_ignore_ascii_case(ext))
+}
+
+type DecodedEntry = Poll<Result<Arc<egui::ColorImage>, String>>;
+
+/// Static raster [`egui::load::ImageLoader`] that bounds decoded dimensions to
+/// the GPU's `max_texture_side` (and at most [`MAX_TEXTURE_SIDE`]). Installed
+/// after `egui_extras::install_image_loaders` so it runs before
+/// `ImageCrateLoader` while deferring SVGs, GIFs, and animated WebPs to their
+/// dedicated loaders.
+#[derive(Default)]
+struct BoundedImageLoader {
+    cache: Arc<Mutex<HashMap<String, DecodedEntry>>>,
+}
+
+impl BoundedImageLoader {
+    const ID: &'static str = "zapfast::image_cache::BoundedImageLoader";
+}
+
+impl egui::load::ImageLoader for BoundedImageLoader {
+    fn id(&self) -> &str {
+        Self::ID
+    }
+
+    fn load(
+        &self,
+        ctx: &egui::Context,
+        uri: &str,
+        _size_hint: egui::load::SizeHint,
+    ) -> egui::load::ImageLoadResult {
+        use egui::load::{BytesPoll, ImagePoll, LoadError};
+
+        if uri.contains('#') || uri_extension_is(uri, "svg") || uri_extension_is(uri, "gif") {
+            return Err(LoadError::NotSupported);
+        }
+
+        if let Some(entry) = self
+            .cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(uri)
+            .cloned()
+        {
+            return match entry {
+                Poll::Ready(Ok(image)) => Ok(ImagePoll::Ready { image }),
+                Poll::Ready(Err(err)) => Err(LoadError::Loading(err)),
+                Poll::Pending => Ok(ImagePoll::Pending { size: None }),
+            };
+        }
+
+        match ctx.try_load_bytes(uri) {
+            Ok(BytesPoll::Pending { size }) => Ok(ImagePoll::Pending { size }),
+            Ok(BytesPoll::Ready { bytes, mime, .. }) => {
+                if mime
+                    .as_deref()
+                    .is_some_and(|value| value.contains("svg") || value.contains("gif"))
+                {
+                    return Err(LoadError::NotSupported);
+                }
+                if (mime.as_deref().is_some_and(|value| value.contains("webp"))
+                    || uri_extension_is(uri, "webp"))
+                    && crate::animation::webp_moves(&bytes)
+                {
+                    return Err(LoadError::NotSupported);
+                }
+
+                let max_side = ctx
+                    .input(|input| input.max_texture_side)
+                    .clamp(256, MAX_TEXTURE_SIDE) as u32;
+                let uri_owned = uri.to_owned();
+                {
+                    let mut cache = self
+                        .cache
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if let Some(existing) = cache.get(uri).cloned() {
+                        return match existing {
+                            Poll::Ready(Ok(image)) => Ok(ImagePoll::Ready { image }),
+                            Poll::Ready(Err(err)) => Err(LoadError::Loading(err)),
+                            Poll::Pending => Ok(ImagePoll::Pending { size: None }),
+                        };
+                    }
+                    cache.insert(uri_owned.clone(), Poll::Pending);
+                }
+
+                let ctx_clone = ctx.clone();
+                let cache = Arc::clone(&self.cache);
+                let _ = std::thread::Builder::new()
+                    .name("zapfast-image-decode".into())
+                    .spawn(move || {
+                        let result = decode_bounded_image_bytes(&bytes, max_side).map(Arc::new);
+                        let repaint = {
+                            let mut guard = cache
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            if let std::collections::hash_map::Entry::Occupied(mut entry) =
+                                guard.entry(uri_owned)
+                            {
+                                *entry.get_mut() = Poll::Ready(result);
+                                true
+                            } else {
+                                false
+                            }
+                        };
+                        if repaint {
+                            ctx_clone.request_repaint();
+                        }
+                    });
+                Ok(ImagePoll::Pending { size: None })
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    fn forget(&self, uri: &str) {
+        self.cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(uri);
+    }
+
+    fn forget_all(&self) {
+        self.cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
+    }
+
+    fn byte_size(&self) -> usize {
+        self.cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .values()
+            .map(|entry| match entry {
+                Poll::Ready(Ok(image)) => image.pixels.len() * std::mem::size_of::<egui::Color32>(),
+                Poll::Ready(Err(err)) => err.len(),
+                Poll::Pending => 0,
+            })
+            .sum()
+    }
+
+    fn has_pending(&self) -> bool {
+        self.cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .values()
+            .any(Poll::is_pending)
+    }
+}
+
+/// Installs [`BoundedImageLoader`] so static raster images are always bounded
+/// to `max_texture_side` before GPU upload.
+pub fn install_bounded_image_loader(ctx: &egui::Context) {
+    if !ctx.is_loader_installed(BoundedImageLoader::ID) {
+        ctx.add_image_loader(Arc::new(BoundedImageLoader::default()));
+    }
+}
 
 /// Image URIs kept resident. Anything the current frame drew is always kept,
 /// so this only bounds what has scrolled away.
@@ -277,5 +472,18 @@ mod tests {
         );
         assert_eq!(allocated(&ctx), shown - 8);
         empty.textures_delta.clear();
+    }
+
+    #[test]
+    fn decode_bounded_image_bytes_downscales_oversized_photos() {
+        let big = image::RgbImage::from_pixel(3000, 1500, image::Rgb([12, 34, 56]));
+        let mut encoded = Vec::new();
+        image::DynamicImage::ImageRgb8(big)
+            .write_to(&mut Cursor::new(&mut encoded), image::ImageFormat::Jpeg)
+            .expect("encode jpeg");
+
+        let decoded = decode_bounded_image_bytes(&encoded, 1024).expect("decode bounded");
+        assert!(decoded.width() <= 1024 && decoded.height() <= 1024);
+        assert_eq!(decoded.size, [1024, 512]);
     }
 }
