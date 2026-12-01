@@ -4050,8 +4050,10 @@ impl App {
                         .as_ref()
                         .map(PreviewState::chat)
                         .is_some_and(|id| {
-                            self.chat(id)
-                                .is_none_or(|chat| chat.locked && !self.locked_folder_open())
+                            !id.is_empty()
+                                && self
+                                    .chat(id)
+                                    .is_none_or(|chat| chat.locked && !self.locked_folder_open())
                         })
                 {
                     self.image_preview = None;
@@ -13019,11 +13021,11 @@ impl App {
             self.video.stop();
         }
         // The viewer shows the open chat's media, and leaves with it.
-        if self
-            .image_preview
-            .as_ref()
-            .is_some_and(|preview| self.open_chat.as_deref() != Some(preview.chat()))
-        {
+        // Standalone photos (such as profile pictures, whose chat is empty)
+        // stay open while viewing any conversation.
+        if self.image_preview.as_ref().is_some_and(|preview| {
+            !preview.chat().is_empty() && self.open_chat.as_deref() != Some(preview.chat())
+        }) {
             self.image_preview = None;
             self.viewer_media.clear();
             self.viewer_media_chat = None;
@@ -13082,11 +13084,15 @@ impl App {
         }
         self.viewer_media.clear();
         self.viewer_media_state.clear();
-        self.viewer_media_chat = Some(preview.chat().to_owned());
-        self.backend.send(Command::LoadChatMedia {
-            chat: preview.chat().to_owned(),
-            around: Some(preview.message().to_owned()),
-        });
+        if preview.chat().is_empty() {
+            self.viewer_media_chat = None;
+        } else {
+            self.viewer_media_chat = Some(preview.chat().to_owned());
+            self.backend.send(Command::LoadChatMedia {
+                chat: preview.chat().to_owned(),
+                around: Some(preview.message().to_owned()),
+            });
+        }
         self.image_preview = Some(preview);
         self.dialog = None;
         self.picker = None;
@@ -19824,6 +19830,55 @@ mod tests {
                 Ok(Command::LoadChatMedia { ref around, .. }) if around.as_deref() == Some("m1")
             ),
             "the album is asked for around the opened message"
+        );
+    }
+
+    #[test]
+    fn profile_picture_viewer_stays_open_and_upgrades_to_full_quality() {
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let preview_path = dir.path().join("avatar-preview.jpg");
+        let full_path = dir.path().join("avatar-full.jpg");
+        std::fs::write(&preview_path, b"preview").unwrap();
+        std::fs::write(&full_path, b"full-hd").unwrap();
+
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let chat = "5511974313741@s.whatsapp.net".to_owned();
+        app.open_chat = Some(chat.clone());
+
+        app.apply(
+            Action::PreviewProfilePicture {
+                id: chat.clone(),
+                fallback: Some(preview_path.clone()),
+            },
+            &ctx,
+        );
+        app.tick_video(&ctx);
+        assert_eq!(
+            app.image_preview.as_ref().and_then(PreviewState::path),
+            Some(preview_path.as_path()),
+            "standalone profile picture viewer must stay open during tick_video"
+        );
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::FetchAvatar { ref id, full: true }) if id == &chat
+        ));
+
+        app.apply_backend_event(
+            Event::Avatar {
+                id: chat.clone(),
+                full: true,
+                path: Some(full_path.clone()),
+            },
+            true,
+        );
+        app.tick_video(&ctx);
+        assert_eq!(
+            app.image_preview.as_ref().and_then(PreviewState::path),
+            Some(full_path.as_path()),
+            "viewer should upgrade live to the full-resolution profile picture"
         );
     }
 
