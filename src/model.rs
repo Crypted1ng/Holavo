@@ -3191,6 +3191,13 @@ pub enum Action {
         /// Which of an interactive message's pictures, as `MediaItem::card`.
         card: Option<usize>,
     },
+    /// Opens a contact or group profile picture in full quality (fetching
+    /// `ProfilePictureType::Full` when not yet cached) so it can be viewed
+    /// expanded and downloaded.
+    PreviewProfilePicture {
+        id: String,
+        fallback: Option<PathBuf>,
+    },
     /// Moves the viewer to the next (`1`) or previous (`-1`) item of the album:
     /// the Right and Left arrow keys, and the arrows over the picture.
     ViewerStep(i8),

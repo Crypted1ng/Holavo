@@ -380,7 +380,33 @@ fn header(
                 }
             }
             // What the message itself can do, when the viewer knows which one
-            // it is. A picture opened on its own has nothing to act on.
+            // it is. A standalone photo (such as a profile picture) still offers
+            // Save as… so it can be downloaded directly from the viewer.
+            if !has_message
+                && let Some(path) = preview
+                    .path()
+                    .filter(|path| path.is_file())
+                    .map(std::path::Path::to_path_buf)
+            {
+                ui.add_space(8.0);
+                let name = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("profile-photo.jpg")
+                    .to_owned();
+                if theme::icon_button(
+                    ui,
+                    Icon::Download,
+                    18.0,
+                    palette.secondary,
+                    palette.text,
+                    crate::i18n::gettext(app.locale, "Save as…").as_ref(),
+                )
+                .clicked()
+                {
+                    actions.push(Action::SaveAttachmentAs { path, name });
+                }
+            }
             if has_message {
                 ui.add_space(8.0);
                 if theme::icon_button(

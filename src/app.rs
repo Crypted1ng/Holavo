@@ -654,6 +654,9 @@ pub struct App {
     video_wanted: Option<(ChatId, String)>,
     /// Photo to open in full-quality viewer once its full download finishes.
     image_wanted: Option<(ChatId, String)>,
+    /// Contact or group whose full-resolution profile picture should upgrade the
+    /// currently open image viewer as soon as `FetchAvatar { full: true }` arrives.
+    preview_avatar_id: Option<String>,
     /// Undownloaded photos whose lightweight cached preview was already requested.
     preview_requested: std::collections::HashSet<(ChatId, String)>,
     /// The replied message the keys asked to go to while it was not loaded:
@@ -1721,6 +1724,7 @@ impl App {
             video_chat: None,
             video_wanted: None,
             image_wanted: None,
+            preview_avatar_id: None,
             preview_requested: std::collections::HashSet::new(),
             pending_follow: None,
             voice_chat: None,
@@ -4487,6 +4491,9 @@ impl App {
                 // replaces, which egui would otherwise keep showing.
                 self.stale_images
                     .extend(path.iter().map(|path| crate::util::image_uri(path)));
+                let upgrade_preview = full
+                    && self.preview_avatar_id.as_deref() == Some(id.as_str());
+                let upgrade_path = upgrade_preview.then(|| path.clone()).flatten();
                 let previous = if full {
                     self.avatar_full_requests.remove(&id);
                     self.avatars_full.insert(id, path)
@@ -4499,6 +4506,19 @@ impl App {
                         .flatten()
                         .map(|previous| crate::util::image_uri(&previous)),
                 );
+                if upgrade_preview {
+                    self.preview_avatar_id = None;
+                    if let Some(full_path) = upgrade_path
+                        && full_path.is_file()
+                        && crate::image_preview::can_view(&full_path)
+                    {
+                        self.image_preview = Some(PreviewState::new(
+                            Some(full_path),
+                            String::new(),
+                            String::new(),
+                        ));
+                    }
+                }
             }
             Event::Gifs {
                 query,
@@ -8752,6 +8772,7 @@ impl App {
                 message,
                 card,
             } => {
+                self.preview_avatar_id = None;
                 if crate::image_preview::can_view(&path) && path.is_file() {
                     self.open_viewer(
                         PreviewState::new(Some(path), chat, message).with_card(card),
@@ -8759,6 +8780,42 @@ impl App {
                     );
                 } else {
                     self.actions.push(Action::OpenFile(path));
+                }
+            }
+            Action::PreviewProfilePicture { id, fallback } => {
+                let cached_full = self
+                    .avatars_full
+                    .get(&id)
+                    .and_then(|entry| entry.as_ref())
+                    .filter(|path| path.is_file())
+                    .cloned();
+                if let Some(full_path) = cached_full {
+                    self.preview_avatar_id = None;
+                    self.open_viewer(
+                        PreviewState::new(Some(full_path), String::new(), String::new()),
+                        ctx,
+                    );
+                } else {
+                    self.preview_avatar_id = Some(id.clone());
+                    // Always request `ProfilePictureType::Full` when expanding so the
+                    // viewer upgrades to the maximum resolution available.
+                    if self.avatar_full_requests.insert(id.clone()) {
+                        self.backend.send(Command::FetchAvatar {
+                            id: id.clone(),
+                            full: true,
+                        });
+                    }
+                    let initial = fallback
+                        .filter(|path| path.is_file())
+                        .or_else(|| self.avatar(&id).filter(|path| path.is_file()));
+                    if let Some(path) = initial
+                        && crate::image_preview::can_view(&path)
+                    {
+                        self.open_viewer(
+                            PreviewState::new(Some(path), String::new(), String::new()),
+                            ctx,
+                        );
+                    }
                 }
             }
             Action::ZoomImageBy(factor) => {
@@ -8787,6 +8844,7 @@ impl App {
                 }
             }
             Action::CloseImagePreview => {
+                self.preview_avatar_id = None;
                 // The viewer owned the clip on screen, so leaving it releases
                 // the player: a clip that kept playing had its sound over the
                 // chat, and over the next picture opened from the strip.

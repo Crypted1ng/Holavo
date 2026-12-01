@@ -326,6 +326,7 @@ fn overview(app: &mut App, ui: &mut egui::Ui, id: &str, overlay: bool) {
 
 /// Opens a profile picture in the image viewer. It belongs to no message, so
 /// the viewer has no album of a chat to browse from it.
+#[cfg(test)]
 fn view_photo(picture: &std::path::Path) -> Action {
     Action::PreviewImage {
         path: picture.to_path_buf(),
@@ -367,7 +368,10 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
                 .on_hover_text(label.as_ref())
                 .clicked()
             {
-                app.actions.push(view_photo(picture));
+                app.actions.push(Action::PreviewProfilePicture {
+                    id: id.to_owned(),
+                    fallback: Some(picture.to_path_buf()),
+                });
             }
         } else {
             widgets::avatar(ui, &palette, name, id, photo, None);
@@ -1575,6 +1579,7 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
                     }
                     more
                 });
+                let mut avatar_clicked = false;
                 if ui.is_rect_visible(rect) {
                     if response.hovered() {
                         ui.painter().rect_filled(rect, 6.0, palette.surface_hover);
@@ -1592,6 +1597,19 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
                         member,
                         picture.as_deref(),
                     );
+                    if let Some(pic) = picture
+                        && ui
+                            .interact(avatar, ui.id().with(("member-avatar", member)), Sense::click())
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(crate::i18n::gettext(locale, "View photo"))
+                            .clicked()
+                    {
+                        avatar_clicked = true;
+                        app.actions.push(Action::PreviewProfilePicture {
+                            id: member.clone(),
+                            fallback: Some(pic),
+                        });
+                    }
                     // The end of the row: the creator/admin tag and the menu button.
                     let mut end = rect.right() - 4.0;
                     if let Some(more) = &more {
@@ -1670,6 +1688,7 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
                     }
                 }
                 if !checkbox_clicked
+                    && !avatar_clicked
                     && response
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                         .clicked()
@@ -3025,14 +3044,24 @@ fn group_photo(
         .on_hover_text(label.as_ref());
     ui.ctx()
         .data_mut(|data| data.insert_temp(group_photo_id(), response.rect));
+    let view = crate::i18n::gettext(app.locale, "View photo");
     let change = crate::i18n::gettext(app.locale, "Change photo");
     let remove = crate::i18n::gettext(app.locale, "Remove photo");
-    let width = widgets::menu_width(ui, &[change.as_ref(), remove.as_ref()], true);
+    let width = widgets::menu_width(ui, &[view.as_ref(), change.as_ref(), remove.as_ref()], true);
     let mut chosen = None;
     egui::Popup::menu(&response)
         .width(width)
         .frame(widgets::menu_frame(&palette))
         .show(|ui| {
+            if let Some(picture) = picture
+                && widgets::menu_item(ui, &palette, Some(Icon::Eye), &view)
+            {
+                chosen = Some(Action::PreviewProfilePicture {
+                    id: id.to_owned(),
+                    fallback: Some(picture.to_path_buf()),
+                });
+                ui.close();
+            }
             if widgets::menu_item(ui, &palette, Some(Icon::Image), &change) {
                 chosen = Some(Action::PickGroupPicture(id.to_owned()));
                 ui.close();

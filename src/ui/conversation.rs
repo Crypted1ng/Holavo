@@ -636,10 +636,35 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                     ui.painter()
                         .set(name_pill, glass(&palette, glass_rect, NAME_GLASS_RADIUS));
                 }
+                let avatar_clicked = if let Some(pic) = picture.as_ref() {
+                    let avatar_click = ui
+                        .interact(avatar, ui.id().with("chat-header-avatar"), Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(crate::i18n::gettext(app.locale, "View photo"));
+                    if avatar_click.clicked() {
+                        app.actions.push(Action::PreviewProfilePicture {
+                            id: chat.id.clone(),
+                            fallback: Some(pic.clone()),
+                        });
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                let info_rect = if picture.is_some() {
+                    Rect::from_min_max(
+                        pos2(avatar.right().min(block.rect.right()), block.rect.top()),
+                        block.rect.max,
+                    )
+                } else {
+                    block.rect
+                };
                 let block = ui
-                    .interact(block.rect, ui.id().with("chat-header-info"), Sense::click())
+                    .interact(info_rect, ui.id().with("chat-header-info"), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
-                if block.clicked() {
+                if !avatar_clicked && block.clicked() {
                     app.actions.push(Action::OpenInfo(chat.id.clone()));
                 }
                 // The item and the width that has to hold it are measured from
