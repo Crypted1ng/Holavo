@@ -2107,6 +2107,7 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
     let select_status = |app: &mut App, id: String| {
         app.video.stop();
         app.gb.status_video_started = None;
+        app.gb.status_video_failed = None;
         app.gb.status_selected = Some(id.clone());
         app.gb.status_story_started = Some(std::time::Instant::now());
         app.gb.status_story_paused = false;
@@ -2788,22 +2789,19 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                 let video_key = format!("status-video-{}", entry.id);
                                 let already_started = app.gb.status_video_started.as_deref()
                                     == Some(video_key.as_str());
-                                if !already_started && !app.gb.status_story_paused {
+                                let failed = app.gb.status_video_failed.as_deref()
+                                    == Some(video_key.as_str());
+                                if !already_started && !failed && !app.gb.status_story_paused {
                                     app.gb.status_video_started = Some(video_key.clone());
                                     app.video.toggle(&video_key, path);
                                 }
                                 app.video.saw(&video_key);
                                 let vstatus = app.video.status(&video_key);
-                                if let Some(st) = &vstatus
-                                    && st.state == crate::video::State::Paused
-                                    && !app.gb.status_story_paused
-                                    && !st.total.is_zero()
-                                    && st.position
-                                        >= st
-                                            .total
-                                            .saturating_sub(std::time::Duration::from_millis(250))
-                                {
-                                    step_next = true;
+                                if already_started && !failed && vstatus.is_none() {
+                                    // Video reached EOF cleanly: advance to the next story.
+                                    if !app.gb.status_story_paused {
+                                        step_next = true;
+                                    }
                                 }
                                 if let Some(frame) = vstatus.as_ref().and_then(|s| s.frame.clone())
                                 {
@@ -2861,7 +2859,7 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                     {
                                         app.video.toggle_mute();
                                     }
-                                } else if vstatus.is_some() {
+                                } else if !failed {
                                     let mut load_ui = ui.new_child(
                                         egui::UiBuilder::new()
                                             .max_rect(media_rect)
@@ -3179,6 +3177,7 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
     if close_viewer {
         app.video.stop();
         app.gb.status_video_started = None;
+        app.gb.status_video_failed = None;
         app.gb.status_selected = None;
         app.gb.status_reply_draft.clear();
         app.dialog = None;

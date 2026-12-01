@@ -12952,7 +12952,12 @@ impl App {
     /// Shows the playing video's frames, stops it once its chat is left, and
     /// hands a video it cannot decode to the system player.
     fn tick_video(&mut self, ctx: &egui::Context) {
-        if self.video.message().is_some() && self.video_chat != self.open_chat {
+        let status_video = matches!(self.dialog, Some(Dialog::GbStatuses))
+            && self
+                .video
+                .message()
+                .is_some_and(|message| message.starts_with("status-video-"));
+        if self.video.message().is_some() && !status_video && self.video_chat != self.open_chat {
             self.video.stop();
         }
         // The viewer shows the open chat's media, and leaves with it.
@@ -12971,12 +12976,17 @@ impl App {
         self.video.set_expanded(
             self.image_preview.is_some() || matches!(self.dialog, Some(Dialog::GbStatuses)),
         );
+        let active_msg = self.video.message().map(str::to_owned);
         if let Some(crate::video::Notice::Unsupported(path)) = self.video.poll(ctx) {
-            self.toast(crate::i18n::gettext(
-                self.locale,
-                "This video opens in your system player",
-            ));
-            self.actions.push(Action::OpenFile(path));
+            if status_video {
+                self.gb.status_video_failed = active_msg;
+            } else {
+                self.toast(crate::i18n::gettext(
+                    self.locale,
+                    "This video opens in your system player",
+                ));
+                self.actions.push(Action::OpenFile(path));
+            }
         }
     }
 

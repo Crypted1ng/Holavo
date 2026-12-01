@@ -1285,6 +1285,7 @@ pub struct GbRuntimeState {
     pub status_story_paused: bool,
     pub status_show_composer: bool,
     pub status_video_started: Option<String>,
+    pub status_video_failed: Option<String>,
     /// Last tick second for scheduled messages / reminders.
     pub last_tick_sec: i64,
 }
@@ -1369,6 +1370,7 @@ impl Default for GbRuntimeState {
             status_story_paused: false,
             status_show_composer: false,
             status_video_started: None,
+            status_video_failed: None,
             last_tick_sec: 0,
         }
     }
