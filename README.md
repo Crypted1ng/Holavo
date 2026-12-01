@@ -137,6 +137,12 @@ To preview the interface without linking an account:
 cargo run --features demo -- --demo
 ```
 
+## Contributors
+
+- **[Lucas Apolinário](https://github.com/lucasapolinarioo)**: ZapFast Plus maintainer
+- **[9M2PJU](https://github.com/9M2PJU)**: Arch Linux AUR packaging (`zapfast-plus`, `zapfast-plus-bin`, `zapfast-plus-git`, [PR #1](https://github.com/lucasapolinarioo/zapfast-plus/pull/1))
+- **[Carmine Paolino](https://paolino.me)** and all upstream [crmne/zapfast](https://github.com/crmne/zapfast) contributors
+
 ## Disclaimer and license
 
 Using an unofficial WhatsApp client may violate WhatsApp's terms of service and carries account suspension risk. Use at your own risk. WhatsApp is a trademark of WhatsApp LLC.
