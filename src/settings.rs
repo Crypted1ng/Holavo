@@ -600,7 +600,7 @@ impl Default for Settings {
             enter_sends: true,
             send_read_receipts: true,
             send_typing: true,
-            auto_download: true,
+            auto_download: false,
             show_wallpaper: true,
             wallpaper_color: WallpaperColor::Theme,
             dark_wallpaper_color: WallpaperColor::Theme,
@@ -913,7 +913,7 @@ impl Default for AccountSettings {
         Self {
             send_read_receipts: true,
             send_typing: true,
-            auto_download: true,
+            auto_download: false,
             last_chat: None,
             notifications: true,
             limit_notifications: NotificationLimit::Off,

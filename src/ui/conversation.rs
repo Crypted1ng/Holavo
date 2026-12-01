@@ -10805,11 +10805,12 @@ fn location_card(
 
 pub(crate) fn thumbnail_uri(ctx: &egui::Context, chat: &str, id: &str, bytes: &[u8]) -> String {
     let uri = format!(
-        "bytes://thumb-{}-{}",
+        "bytes://thumb-{}-{}-{}",
         chat.chars()
             .filter(char::is_ascii_alphanumeric)
             .collect::<String>(),
-        id
+        id,
+        bytes.len()
     );
     crate::image_cache::include(ctx, &uri, bytes);
     uri
@@ -11071,14 +11072,17 @@ fn picture(
             .as_deref()
             .filter(|_| sticker.is_none())
             .map(|bytes| thumbnail_uri(ui.ctx(), &message.chat, &message.id, bytes));
+        let has_preview = thumbnail.is_some();
         match thumbnail {
             Some(uri) => {
                 egui::Image::new(uri)
                     .fit_to_exact_size(size)
                     .corner_radius(radius)
                     .paint_at(ui, rect);
-                ui.painter()
-                    .rect_filled(rect, radius, Color32::from_black_alpha(60));
+                if matches!(media.state, MediaState::Downloading | MediaState::Failed(_)) {
+                    ui.painter()
+                        .rect_filled(rect, radius, Color32::from_black_alpha(60));
+                }
             }
             None => {
                 ui.painter().rect_filled(rect, radius, palette.surface);
@@ -11110,27 +11114,49 @@ fn picture(
                 );
             }
             MediaState::Idle => {
-                ui.painter()
-                    .circle_filled(disc.center(), 22.0, Color32::from_black_alpha(120));
-                theme::paint_icon(
-                    ui,
-                    if sticker.is_some() {
-                        Icon::Sticker
-                    } else {
-                        Icon::Download
-                    },
-                    disc,
-                    22.0,
-                    Color32::WHITE,
-                );
-                if sticker.is_none() {
-                    ui.painter().text(
-                        rect.center() + vec2(0.0, 34.0),
-                        Align2::CENTER_CENTER,
-                        crate::util::bytes(media.size),
-                        theme::regular(11.5),
+                if sticker.is_none() && has_preview {
+                    // Clean cached preview: no center download blocker; show a
+                    // subtle size badge in the corner and load full quality on click.
+                    let label = crate::util::bytes(media.size);
+                    let galley = ui.painter().layout_no_wrap(
+                        label,
+                        theme::medium(11.0),
                         Color32::WHITE,
                     );
+                    let chip = Rect::from_min_size(
+                        pos2(rect.left() + 8.0, rect.bottom() - galley.size().y - 12.0),
+                        galley.size() + vec2(10.0, 4.0),
+                    );
+                    ui.painter().rect_filled(
+                        chip,
+                        chip.height() / 2.0,
+                        Color32::from_black_alpha(135),
+                    );
+                    ui.painter()
+                        .galley(chip.min + vec2(5.0, 2.0), galley, Color32::WHITE);
+                } else {
+                    ui.painter()
+                        .circle_filled(disc.center(), 22.0, Color32::from_black_alpha(120));
+                    theme::paint_icon(
+                        ui,
+                        if sticker.is_some() {
+                            Icon::Sticker
+                        } else {
+                            Icon::Download
+                        },
+                        disc,
+                        22.0,
+                        Color32::WHITE,
+                    );
+                    if sticker.is_none() {
+                        ui.painter().text(
+                            rect.center() + vec2(0.0, 34.0),
+                            Align2::CENTER_CENTER,
+                            crate::util::bytes(media.size),
+                            theme::regular(11.5),
+                            Color32::WHITE,
+                        );
+                    }
                 }
             }
         }
@@ -11153,10 +11179,34 @@ fn picture(
             kind,
             media.size,
         );
-    if wants || auto {
+    if wants {
+        if sticker.is_none() {
+            actions.push(Action::OpenImageWhenDownloaded {
+                chat: view.chat.id.clone(),
+                message: message.id.clone(),
+            });
+        }
         actions.push(Action::Download {
-            manual: wants,
+            manual: true,
             card: None,
+            chat: view.chat.id.clone(),
+            message: message.id.clone(),
+        });
+    } else if auto {
+        actions.push(Action::Download {
+            manual: false,
+            card: None,
+            chat: view.chat.id.clone(),
+            message: message.id.clone(),
+        });
+    } else if sticker.is_none()
+        && ui.is_rect_visible(rect)
+        && view.connected
+        && !media.view_once
+        && matches!(media.state, MediaState::Idle)
+        && message.thumbnail.as_deref().is_none_or(|b| b.len() < 4096)
+    {
+        actions.push(Action::DownloadPreview {
             chat: view.chat.id.clone(),
             message: message.id.clone(),
         });
@@ -14340,17 +14390,24 @@ mod tests {
             DownloadMediaKind::Sticker,
             small
         ));
-        assert!(!auto_download_allowed(
+        assert!(auto_download_allowed(
             &rules,
             false,
             chat,
             DownloadMediaKind::Sticker,
             small
         ));
+        assert!(!auto_download_allowed(
+            &rules,
+            false,
+            chat,
+            DownloadMediaKind::Photo,
+            small
+        ));
         rules.auto_stickers = false;
         assert!(!auto_download_allowed(
             &rules,
-            true,
+            false,
             chat,
             DownloadMediaKind::Sticker,
             small

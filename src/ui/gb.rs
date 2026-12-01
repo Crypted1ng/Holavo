@@ -1,6 +1,6 @@
 //! UI for all 30 GBWhatsApp-inspired settings, dialogs, status viewer, and banners.
 
-use egui::{CornerRadius, Frame, Margin, Stroke, Vec2};
+use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Stroke, Vec2, pos2, vec2};
 
 use crate::app::App;
 use crate::emoji::EmojiStyle;
@@ -2051,6 +2051,1016 @@ pub fn show_dialog(app: &mut App, ui: &mut egui::Ui, dialog: &Dialog) -> bool {
             true
         }
         _ => false,
+    }
+}
+
+/// Full-window WhatsApp-style Status viewer with contact list, segmented story
+/// progress bar, left/right navigation, native in-app video playback, direct
+/// reply bar, anonymous viewing, 1-click download, deleted-status preservation,
+/// and built-in status publisher.
+pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
+    let locale = app.locale;
+    let palette = app.palette;
+    let viewport = ctx.content_rect();
+    let narrow = viewport.width() < 760.0;
+
+    let anonymous = app.settings.gb.anonymous_status_view
+        || app.settings.gb.ghost_mode
+        || app.settings.gb.hide_second_tick;
+
+    // Group captured statuses by sender (most recently updated sender first;
+    // within each sender, chronological oldest -> newest like WhatsApp Stories).
+    let mut sender_order: Vec<String> = Vec::new();
+    let mut by_sender: std::collections::HashMap<String, Vec<crate::gb::StatusEntry>> =
+        std::collections::HashMap::new();
+    for entry in &app.gb.statuses {
+        if !by_sender.contains_key(&entry.sender) {
+            sender_order.push(entry.sender.clone());
+        }
+        by_sender
+            .entry(entry.sender.clone())
+            .or_default()
+            .push(entry.clone());
+    }
+    for list in by_sender.values_mut() {
+        list.sort_by_key(|s| s.timestamp);
+    }
+
+    // Flat ordered list of (sender_index, item_index, status_id) for seamless
+    // previous/next navigation across statuses and across contacts.
+    let mut flat: Vec<(usize, usize, String)> = Vec::new();
+    for (s_idx, sender) in sender_order.iter().enumerate() {
+        if let Some(list) = by_sender.get(sender) {
+            for (i_idx, entry) in list.iter().enumerate() {
+                flat.push((s_idx, i_idx, entry.id.clone()));
+            }
+        }
+    }
+
+    // If a status_selected is not in the list anymore, clear it.
+    if let Some(sel) = app.gb.status_selected.as_deref()
+        && !flat.iter().any(|(_, _, id)| id == sel)
+    {
+        app.gb.status_selected = None;
+    }
+
+    let select_status = |app: &mut App, id: String| {
+        app.video.stop();
+        app.gb.status_selected = Some(id.clone());
+        app.gb.status_story_started = Some(std::time::Instant::now());
+        app.gb.status_story_paused = false;
+        app.actions.push(Action::GbMarkStatusViewed(id));
+    };
+
+    let current_flat_idx = app
+        .gb
+        .status_selected
+        .as_deref()
+        .and_then(|sel| flat.iter().position(|(_, _, id)| id == sel));
+
+    let mut close_viewer = false;
+    let mut step_prev = false;
+    let mut step_next = false;
+    let mut toggle_pause = false;
+
+    let reply_id = egui::Id::new("gb-status-reply-input");
+    let reply_focused = ctx.memory(|m| m.has_focus(reply_id));
+
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        close_viewer = true;
+    }
+    if current_flat_idx.is_some() && !reply_focused {
+        if ctx.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
+            step_prev = true;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
+            step_next = true;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
+            toggle_pause = true;
+        }
+    }
+
+    egui::Area::new(egui::Id::new("gb-statuses-fullscreen"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(viewport.min)
+        .show(ctx, |ui| {
+            let full_rect = Rect::from_min_size(viewport.min, viewport.size());
+            ui.set_clip_rect(full_rect);
+            ui.painter()
+                .rect_filled(full_rect, 0.0, Color32::from_rgb(12, 16, 20));
+            // Absorb pointer clicks on the backdrop so nothing leaks to the chat behind.
+            let _ = ui.allocate_rect(full_rect, Sense::click());
+
+            let show_sidebar = !narrow || current_flat_idx.is_none();
+            let sidebar_w = if show_sidebar {
+                if narrow { viewport.width() } else { 300.0 }
+            } else {
+                0.0
+            };
+
+            // --- Left Sidebar: Contacts & Publish Status ---
+            if show_sidebar {
+                let sidebar_rect =
+                    Rect::from_min_size(full_rect.min, vec2(sidebar_w, full_rect.height()));
+                ui.painter().rect_filled(sidebar_rect, 0.0, palette.panel);
+                ui.painter().line_segment(
+                    [sidebar_rect.right_top(), sidebar_rect.right_bottom()],
+                    Stroke::new(1.0, palette.outline),
+                );
+                let mut side_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(sidebar_rect.shrink(12.0))
+                        .layout(Layout::top_down(Align::Min)),
+                );
+
+                // Sidebar Header
+                side_ui.horizontal(|ui| {
+                    theme::text(
+                        ui,
+                        gettext(locale, "Status"),
+                        theme::semibold(18.0),
+                        palette.text,
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if theme::icon_button(
+                            ui,
+                            Icon::X,
+                            18.0,
+                            palette.secondary,
+                            palette.text,
+                            &gettext(locale, "Close"),
+                        )
+                        .clicked()
+                        {
+                            close_viewer = true;
+                        }
+                        if theme::soft_button(
+                            ui,
+                            &palette,
+                            Some(Icon::Plus),
+                            &gettext(locale, "Publish"),
+                            app.gb.status_show_composer,
+                        )
+                        .clicked()
+                        {
+                            app.gb.status_show_composer = !app.gb.status_show_composer;
+                        }
+                    });
+                });
+
+                if anonymous {
+                    side_ui.add_space(4.0);
+                    Frame::new()
+                        .fill(palette.accent.gamma_multiply(0.14))
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::symmetric(8, 5))
+                        .show(&mut side_ui, |ui| {
+                            ui.horizontal(|ui| {
+                                theme::icon(ui, Icon::EyeOff, 13.0, palette.accent);
+                                theme::text(
+                                    ui,
+                                    gettext(locale, "Anonymous viewing active"),
+                                    theme::medium(11.5),
+                                    palette.accent,
+                                );
+                            });
+                        });
+                }
+
+                // Collapsible Publish Status panel (modules 30 & 31)
+                if app.gb.status_show_composer {
+                    side_ui.add_space(6.0);
+                    Frame::new()
+                        .fill(palette.surface)
+                        .stroke(Stroke::new(1.0, palette.outline))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(8))
+                        .show(&mut side_ui, |ui| {
+                            let busy = app.gb.status_publish_busy;
+                            ui.add_enabled(
+                                !busy,
+                                egui::TextEdit::singleline(&mut app.gb.status_publish_text)
+                                    .hint_text(gettext(locale, "Write a text status…").as_ref())
+                                    .desired_width(f32::INFINITY)
+                                    .font(theme::regular(12.5))
+                                    .text_color(palette.text),
+                            );
+                            ui.add_space(4.0);
+                            let can_post_text =
+                                !busy && !app.gb.status_publish_text.trim().is_empty();
+                            ui.add_enabled_ui(can_post_text, |ui| {
+                                if theme::pill_button(
+                                    ui,
+                                    &palette,
+                                    &gettext(locale, "Post text status"),
+                                    true,
+                                )
+                                .clicked()
+                                {
+                                    let text = std::mem::take(&mut app.gb.status_publish_text);
+                                    app.actions.push(Action::GbPublishStatusText { text });
+                                }
+                            });
+                            ui.add_space(6.0);
+                            ui.add_enabled(
+                                !busy,
+                                egui::TextEdit::singleline(&mut app.gb.status_publish_caption)
+                                    .hint_text(
+                                        gettext(locale, "Optional caption for photo or video…")
+                                            .as_ref(),
+                                    )
+                                    .desired_width(f32::INFINITY)
+                                    .font(theme::regular(12.0))
+                                    .text_color(palette.text),
+                            );
+                            ui.add_space(4.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.add_enabled(
+                                    !busy,
+                                    egui::Checkbox::new(
+                                        &mut app.gb.status_publish_hd,
+                                        gettext(locale, "HD quality").as_ref(),
+                                    ),
+                                );
+                                for secs in [30u32, 60u32] {
+                                    let selected = if secs == 60 {
+                                        app.gb.status_publish_seg_secs >= 60
+                                    } else {
+                                        app.gb.status_publish_seg_secs < 60
+                                    };
+                                    ui.add_enabled_ui(!busy, |ui| {
+                                        if theme::soft_button(
+                                            ui,
+                                            &palette,
+                                            None,
+                                            &format!("{secs}s"),
+                                            selected,
+                                        )
+                                        .clicked()
+                                        {
+                                            app.gb.status_publish_seg_secs = secs;
+                                        }
+                                    });
+                                }
+                            });
+                            ui.add_space(4.0);
+                            ui.add_enabled_ui(!busy, |ui| {
+                                if theme::soft_button(
+                                    ui,
+                                    &palette,
+                                    Some(Icon::Image),
+                                    &gettext(locale, "Post photo / long video…"),
+                                    false,
+                                )
+                                .clicked()
+                                {
+                                    app.actions.push(Action::GbPickStatusMedia {
+                                        hd: app.gb.status_publish_hd,
+                                        segment_secs: app.gb.status_publish_seg_secs,
+                                        caption: app.gb.status_publish_caption.clone(),
+                                    });
+                                }
+                            });
+                            if busy || app.gb.status_publish_progress.is_some() {
+                                ui.add_space(4.0);
+                                ui.horizontal(|ui| {
+                                    theme::spinner(ui, 13.0, palette.accent);
+                                    let progress_text =
+                                        if let Some((part, total)) = app.gb.status_publish_progress
+                                        {
+                                            gettext(locale, "Publishing part {part} of {total}…")
+                                                .replace("{part}", &part.to_string())
+                                                .replace("{total}", &total.to_string())
+                                        } else {
+                                            gettext(locale, "Publishing status…").into_owned()
+                                        };
+                                    theme::text(
+                                        ui,
+                                        progress_text,
+                                        theme::medium(11.5),
+                                        palette.accent,
+                                    );
+                                });
+                            }
+                        });
+                }
+
+                side_ui.add_space(8.0);
+                if sender_order.is_empty() {
+                    side_ui.add_space(16.0);
+                    theme::text(
+                        &mut side_ui,
+                        gettext(locale, "No statuses received yet in this session."),
+                        theme::regular(13.0),
+                        palette.dim,
+                    );
+                } else {
+                    let active_sender = current_flat_idx
+                        .and_then(|idx| flat.get(idx))
+                        .and_then(|(s_idx, _, _)| sender_order.get(*s_idx))
+                        .cloned();
+                    egui::ScrollArea::vertical()
+                        .id_salt("gb-status-contacts-scroll")
+                        .show(&mut side_ui, |ui| {
+                            for sender in &sender_order {
+                                let Some(list) = by_sender.get(sender) else {
+                                    continue;
+                                };
+                                let Some(latest) = list.last() else {
+                                    continue;
+                                };
+                                let who = latest
+                                    .sender_name
+                                    .clone()
+                                    .unwrap_or_else(|| app.display_name(sender));
+                                let has_unviewed = list.iter().any(|s| !s.viewed);
+                                let has_deleted = list.iter().any(|s| s.deleted_by_sender);
+                                let is_active = active_sender.as_deref() == Some(sender.as_str());
+                                let picture = app.avatar(sender);
+
+                                let row_resp = Frame::new()
+                                    .fill(if is_active {
+                                        palette.surface_active
+                                    } else {
+                                        Color32::TRANSPARENT
+                                    })
+                                    .corner_radius(CornerRadius::same(8))
+                                    .inner_margin(Margin::symmetric(8, 7))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            let (av_rect, _) = ui.allocate_exact_size(
+                                                Vec2::splat(42.0),
+                                                Sense::hover(),
+                                            );
+                                            let ring_color = if has_unviewed {
+                                                palette.accent
+                                            } else {
+                                                palette.secondary.gamma_multiply(0.5)
+                                            };
+                                            ui.painter().circle_stroke(
+                                                av_rect.center(),
+                                                21.0,
+                                                Stroke::new(2.2, ring_color),
+                                            );
+                                            super::widgets::paint_avatar(
+                                                ui,
+                                                &palette,
+                                                av_rect.shrink(3.5),
+                                                &who,
+                                                sender,
+                                                picture.as_deref(),
+                                            );
+                                            if has_deleted {
+                                                ui.painter().circle_filled(
+                                                    pos2(av_rect.right() - 4.0, av_rect.bottom() - 4.0),
+                                                    5.0,
+                                                    palette.danger,
+                                                );
+                                            }
+                                            ui.add_space(4.0);
+                                            ui.vertical(|ui| {
+                                                theme::text(
+                                                    ui,
+                                                    &who,
+                                                    theme::semibold(13.5),
+                                                    palette.text,
+                                                );
+                                                let count_txt = if list.len() == 1 {
+                                                    format!(
+                                                        "1 status · {}",
+                                                        crate::gb::format_local_short(
+                                                            latest.timestamp
+                                                        )
+                                                    )
+                                                } else {
+                                                    format!(
+                                                        "{} status · {}",
+                                                        list.len(),
+                                                        crate::gb::format_local_short(
+                                                            latest.timestamp
+                                                        )
+                                                    )
+                                                };
+                                                theme::text(
+                                                    ui,
+                                                    count_txt,
+                                                    theme::regular(11.5),
+                                                    palette.secondary,
+                                                );
+                                            });
+                                        });
+                                    })
+                                    .response
+                                    .interact(Sense::click())
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+
+                                if row_resp.clicked() {
+                                    let target_id = list
+                                        .iter()
+                                        .find(|s| !s.viewed)
+                                        .or_else(|| list.first())
+                                        .map(|s| s.id.clone());
+                                    if let Some(id) = target_id {
+                                        select_status(app, id);
+                                    }
+                                }
+                                ui.add_space(2.0);
+                            }
+                        });
+                }
+            }
+
+            // --- Right Full-Screen Story Stage ---
+            let stage_rect = Rect::from_min_size(
+                pos2(full_rect.left() + sidebar_w, full_rect.top()),
+                vec2((full_rect.width() - sidebar_w).max(0.0), full_rect.height()),
+            );
+
+            if stage_rect.width() > 80.0 {
+                if let Some(f_idx) = current_flat_idx {
+                    let (s_idx, i_idx, _) = flat[f_idx].clone();
+                    let sender = &sender_order[s_idx];
+                    let contact_list = &by_sender[sender];
+                    let entry = &contact_list[i_idx];
+                    let who = entry
+                        .sender_name
+                        .clone()
+                        .unwrap_or_else(|| app.display_name(sender));
+                    let picture = app.avatar(sender);
+                    let watching = app
+                        .settings
+                        .gb
+                        .notify_status_contacts
+                        .iter()
+                        .any(|id| id == sender);
+
+                    // Auto-advance timer for photo and text stories (6 seconds).
+                    const STORY_SECS: f32 = 6.0;
+                    let story_progress = if entry.kind == StatusKind::Video {
+                        let video_key = format!("status-video-{}", entry.id);
+                        app.video
+                            .status(&video_key)
+                            .and_then(|st| {
+                                let total = st.total.as_secs_f32();
+                                (total > 0.05)
+                                    .then_some((st.position.as_secs_f32() / total).clamp(0.0, 1.0))
+                            })
+                            .unwrap_or(0.0)
+                    } else {
+                        let started = *app
+                            .gb
+                            .status_story_started
+                            .get_or_insert_with(std::time::Instant::now);
+                        if app.gb.status_story_paused || reply_focused {
+                            (started.elapsed().as_secs_f32() / STORY_SECS).clamp(0.0, 1.0)
+                        } else {
+                            let frac = (started.elapsed().as_secs_f32() / STORY_SECS).clamp(0.0, 1.0);
+                            if frac >= 1.0 {
+                                step_next = true;
+                            } else {
+                                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+                            }
+                            frac
+                        }
+                    };
+
+                    let content_w = (stage_rect.width() - 120.0).clamp(280.0, 620.0);
+                    let content_x = stage_rect.center().x - content_w / 2.0;
+
+                    // 1. Top Segmented Progress Bar
+                    let bar_y = stage_rect.top() + 16.0;
+                    let seg_count = contact_list.len().max(1);
+                    let seg_gap = 5.0;
+                    let seg_w =
+                        (content_w - seg_gap * (seg_count.saturating_sub(1) as f32)) / seg_count as f32;
+                    for seg in 0..seg_count {
+                        let x = content_x + seg as f32 * (seg_w + seg_gap);
+                        let seg_rect = Rect::from_min_size(pos2(x, bar_y), vec2(seg_w, 3.5));
+                        ui.painter().rect_filled(
+                            seg_rect,
+                            2.0,
+                            Color32::from_white_alpha(65),
+                        );
+                        let fill = if seg < i_idx {
+                            1.0
+                        } else if seg == i_idx {
+                            story_progress
+                        } else {
+                            0.0
+                        };
+                        if fill > 0.0 {
+                            let filled_rect =
+                                Rect::from_min_size(seg_rect.min, vec2(seg_w * fill, 3.5));
+                            ui.painter().rect_filled(filled_rect, 2.0, Color32::WHITE);
+                        }
+                        let hit = ui.interact(
+                            seg_rect.expand2(vec2(0.0, 6.0)),
+                            ui.id().with(("status-seg", &entry.sender, seg)),
+                            Sense::click(),
+                        );
+                        if hit.clicked() {
+                            select_status(app, contact_list[seg].id.clone());
+                        }
+                    }
+
+                    // 2. Top Story Header (avatar, name, timestamp, anonymous/deleted badges, controls)
+                    let header_rect =
+                        Rect::from_min_size(pos2(content_x, bar_y + 12.0), vec2(content_w, 46.0));
+                    let mut header_ui = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(header_rect)
+                            .layout(Layout::left_to_right(Align::Center)),
+                    );
+                    if narrow
+                        && theme::icon_button(
+                            &mut header_ui,
+                            Icon::ChevronLeft,
+                            20.0,
+                            Color32::WHITE,
+                            Color32::WHITE,
+                            &gettext(locale, "Back"),
+                        )
+                        .clicked()
+                    {
+                        app.video.stop();
+                        app.gb.status_selected = None;
+                    }
+                    let (av_rect, _) =
+                        header_ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+                    super::widgets::paint_avatar(
+                        &header_ui,
+                        &palette,
+                        av_rect,
+                        &who,
+                        sender,
+                        picture.as_deref(),
+                    );
+                    header_ui.add_space(6.0);
+                    header_ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            theme::text(ui, &who, theme::semibold(14.0), Color32::WHITE);
+                            if anonymous {
+                                Frame::new()
+                                    .fill(palette.accent.gamma_multiply(0.28))
+                                    .corner_radius(CornerRadius::same(10))
+                                    .inner_margin(Margin::symmetric(6, 1))
+                                    .show(ui, |ui| {
+                                        theme::text(
+                                            ui,
+                                            gettext(locale, "Anonymous"),
+                                            theme::medium(10.5),
+                                            Color32::from_rgb(160, 245, 195),
+                                        );
+                                    });
+                            }
+                            if entry.deleted_by_sender {
+                                Frame::new()
+                                    .fill(palette.danger.gamma_multiply(0.32))
+                                    .corner_radius(CornerRadius::same(10))
+                                    .inner_margin(Margin::symmetric(6, 1))
+                                    .show(ui, |ui| {
+                                        theme::text(
+                                            ui,
+                                            gettext(locale, "Deleted by sender"),
+                                            theme::medium(10.5),
+                                            Color32::from_rgb(255, 185, 185),
+                                        );
+                                    });
+                            }
+                        });
+                        theme::text(
+                            ui,
+                            crate::gb::format_local_short(entry.timestamp),
+                            theme::regular(11.5),
+                            Color32::from_white_alpha(180),
+                        );
+                    });
+
+                    header_ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if theme::icon_button(
+                            ui,
+                            Icon::X,
+                            18.0,
+                            Color32::from_white_alpha(200),
+                            Color32::WHITE,
+                            &gettext(locale, "Close"),
+                        )
+                        .clicked()
+                        {
+                            close_viewer = true;
+                        }
+                        let pause_tip = if app.gb.status_story_paused {
+                            gettext(locale, "Resume")
+                        } else {
+                            gettext(locale, "Pause")
+                        };
+                        if theme::icon_button(
+                            ui,
+                            if app.gb.status_story_paused {
+                                Icon::Play
+                            } else {
+                                Icon::Pause
+                            },
+                            17.0,
+                            Color32::from_white_alpha(200),
+                            Color32::WHITE,
+                            &pause_tip,
+                        )
+                        .clicked()
+                        {
+                            toggle_pause = true;
+                        }
+                        if entry.media_path.is_some()
+                            && theme::icon_button(
+                                ui,
+                                Icon::Download,
+                                17.0,
+                                Color32::from_white_alpha(200),
+                                Color32::WHITE,
+                                &gettext(locale, "Download status"),
+                            )
+                            .on_hover_text(gettext(locale, "Download status").as_ref())
+                            .clicked()
+                        {
+                            app.actions.push(Action::GbSaveStatus(entry.id.clone()));
+                        }
+                        let bell_tip = if watching {
+                            gettext(locale, "Stop watching this contact's statuses")
+                        } else {
+                            gettext(locale, "Notify when this contact posts a status")
+                        };
+                        if theme::icon_button(
+                            ui,
+                            if watching { Icon::Bell } else { Icon::BellOff },
+                            16.0,
+                            if watching {
+                                palette.accent
+                            } else {
+                                Color32::from_white_alpha(180)
+                            },
+                            Color32::WHITE,
+                            &bell_tip,
+                        )
+                        .on_hover_text(bell_tip.as_ref())
+                        .clicked()
+                        {
+                            app.actions
+                                .push(Action::GbToggleWatchStatus(sender.clone()));
+                        }
+                    });
+
+                    // 3. Center Full-Screen Media Canvas
+                    let media_top = header_rect.bottom() + 10.0;
+                    let reply_bar_h = 92.0;
+                    let media_bottom = (stage_rect.bottom() - reply_bar_h - 10.0).max(media_top + 80.0);
+                    let media_rect = Rect::from_min_max(
+                        pos2(content_x, media_top),
+                        pos2(content_x + content_w, media_bottom),
+                    );
+
+                    match entry.kind {
+                        StatusKind::Image => {
+                            if let Some(path) = &entry.media_path {
+                                let img = super::widgets::file_image(ui, path);
+                                match img.load_for_size(ctx, media_rect.size()) {
+                                    Ok(egui::load::TexturePoll::Ready { texture }) => {
+                                        let scale = (media_rect.width() / texture.size.x)
+                                            .min(media_rect.height() / texture.size.y);
+                                        let fit = Rect::from_center_size(
+                                            media_rect.center(),
+                                            texture.size * scale,
+                                        );
+                                        img.corner_radius(CornerRadius::same(10))
+                                            .paint_at(ui, fit);
+                                    }
+                                    _ => {
+                                        theme::paint_spinner(
+                                            ui,
+                                            Rect::from_center_size(
+                                                media_rect.center(),
+                                                Vec2::splat(28.0),
+                                            ),
+                                            28.0,
+                                            Color32::WHITE,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                        StatusKind::Video => {
+                            if let Some(path) = &entry.media_path {
+                                let video_key = format!("status-video-{}", entry.id);
+                                if app.video.status(&video_key).is_none()
+                                    && !app.gb.status_story_paused
+                                {
+                                    app.video.toggle(&video_key, path);
+                                }
+                                app.video.saw(&video_key);
+                                let vstatus = app.video.status(&video_key);
+                                if let Some(frame) = vstatus.as_ref().and_then(|s| s.frame.clone())
+                                {
+                                    let fsize = frame.size_vec2();
+                                    let scale = (media_rect.width() / fsize.x.max(1.0))
+                                        .min(media_rect.height() / fsize.y.max(1.0));
+                                    let fit = Rect::from_center_size(
+                                        media_rect.center(),
+                                        fsize * scale,
+                                    );
+                                    ui.painter().image(
+                                        frame.id(),
+                                        fit,
+                                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                                        Color32::WHITE,
+                                    );
+                                    let hit = ui.interact(
+                                        fit,
+                                        ui.id().with(("status-video-hit", &entry.id)),
+                                        Sense::click(),
+                                    );
+                                    if hit.clicked() {
+                                        app.video.toggle(&video_key, path);
+                                        app.gb.status_story_paused = !app.gb.status_story_paused;
+                                    }
+                                    // Mute button in top-right of video frame
+                                    let mute_rect = Rect::from_min_size(
+                                        pos2(fit.right() - 38.0, fit.top() + 10.0),
+                                        Vec2::splat(28.0),
+                                    );
+                                    ui.painter().circle_filled(
+                                        mute_rect.center(),
+                                        14.0,
+                                        Color32::from_black_alpha(140),
+                                    );
+                                    let muted = app.video.muted();
+                                    theme::paint_icon(
+                                        ui,
+                                        if muted {
+                                            Icon::VolumeX
+                                        } else {
+                                            Icon::Volume2
+                                        },
+                                        mute_rect,
+                                        15.0,
+                                        Color32::WHITE,
+                                    );
+                                    if ui
+                                        .interact(
+                                            mute_rect,
+                                            ui.id().with(("status-video-mute", &entry.id)),
+                                            Sense::click(),
+                                        )
+                                        .clicked()
+                                    {
+                                        app.video.toggle_mute();
+                                    }
+                                } else {
+                                    theme::paint_spinner(
+                                        ui,
+                                        Rect::from_center_size(
+                                            media_rect.center(),
+                                            Vec2::splat(28.0),
+                                        ),
+                                        28.0,
+                                        Color32::WHITE,
+                                    );
+                                }
+                            }
+                        }
+                        StatusKind::Text => {
+                            let bg_palette = [
+                                Color32::from_rgb(24, 92, 74),
+                                Color32::from_rgb(38, 70, 118),
+                                Color32::from_rgb(98, 46, 98),
+                                Color32::from_rgb(122, 62, 42),
+                                Color32::from_rgb(46, 86, 96),
+                            ];
+                            let hash = entry
+                                .id
+                                .bytes()
+                                .fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize));
+                            let card_bg = bg_palette[hash % bg_palette.len()];
+                            ui.painter()
+                                .rect_filled(media_rect, CornerRadius::same(14), card_bg);
+                            let txt = entry.text.as_deref().unwrap_or("");
+                            let mut text_ui = ui.new_child(
+                                egui::UiBuilder::new()
+                                    .max_rect(media_rect.shrink(32.0))
+                                    .layout(Layout::centered_and_justified(
+                                        egui::Direction::TopDown,
+                                    )),
+                            );
+                            text_ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(txt)
+                                        .font(theme::semibold(22.0))
+                                        .color(Color32::WHITE),
+                                )
+                                .wrap(),
+                            );
+                        }
+                    }
+
+                    // Caption overlay for photo / video statuses
+                    if entry.kind != StatusKind::Text
+                        && let Some(caption) = entry.text.as_deref().filter(|t| !t.trim().is_empty())
+                    {
+                        let cap_rect = Rect::from_min_max(
+                            pos2(content_x + 12.0, media_rect.bottom() - 56.0),
+                            pos2(content_x + content_w - 12.0, media_rect.bottom() - 8.0),
+                        );
+                        ui.painter().rect_filled(
+                            cap_rect,
+                            CornerRadius::same(8),
+                            Color32::from_black_alpha(150),
+                        );
+                        let mut cap_ui = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(cap_rect.shrink(8.0))
+                                .layout(Layout::centered_and_justified(egui::Direction::TopDown)),
+                        );
+                        cap_ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(caption)
+                                    .font(theme::regular(13.5))
+                                    .color(Color32::WHITE),
+                            )
+                            .wrap(),
+                        );
+                    }
+
+                    // 4. Floating Previous (<) and Next (>) Navigation Arrows
+                    if f_idx > 0 {
+                        let left_btn = Rect::from_center_size(
+                            pos2(stage_rect.left() + 34.0, media_rect.center().y),
+                            Vec2::splat(42.0),
+                        );
+                        ui.painter().circle_filled(
+                            left_btn.center(),
+                            21.0,
+                            Color32::from_white_alpha(32),
+                        );
+                        theme::paint_icon(ui, Icon::ChevronLeft, left_btn, 22.0, Color32::WHITE);
+                        if ui
+                            .interact(
+                                left_btn,
+                                ui.id().with("gb-status-prev"),
+                                Sense::click(),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            step_prev = true;
+                        }
+                    }
+                    if f_idx + 1 < flat.len() {
+                        let right_btn = Rect::from_center_size(
+                            pos2(stage_rect.right() - 34.0, media_rect.center().y),
+                            Vec2::splat(42.0),
+                        );
+                        ui.painter().circle_filled(
+                            right_btn.center(),
+                            21.0,
+                            Color32::from_white_alpha(32),
+                        );
+                        theme::paint_icon(ui, Icon::ChevronRight, right_btn, 22.0, Color32::WHITE);
+                        if ui
+                            .interact(
+                                right_btn,
+                                ui.id().with("gb-status-next"),
+                                Sense::click(),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            step_next = true;
+                        }
+                    }
+
+                    // 5. Bottom Reply Bar (Quick reactions + Reply input)
+                    let reply_area = Rect::from_min_max(
+                        pos2(content_x, stage_rect.bottom() - reply_bar_h),
+                        pos2(content_x + content_w, stage_rect.bottom() - 12.0),
+                    );
+                    let mut reply_ui = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(reply_area)
+                            .layout(Layout::top_down(Align::Center)),
+                    );
+                    // Quick emoji reactions
+                    reply_ui.horizontal(|ui| {
+                        let reactions = ["😂", "😮", "😍", "😢", "👏", "🔥"];
+                        let row_w = reactions.len() as f32 * 36.0;
+                        ui.add_space(((content_w - row_w) / 2.0).max(0.0));
+                        for emoji in reactions {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new(emoji).size(18.0),
+                                    )
+                                    .fill(Color32::from_white_alpha(20))
+                                    .corner_radius(CornerRadius::same(16)),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                app.actions.push(Action::GbReplyStatus {
+                                    sender: sender.clone(),
+                                    status_id: entry.id.clone(),
+                                    text: emoji.to_owned(),
+                                });
+                            }
+                        }
+                    });
+                    reply_ui.add_space(6.0);
+                    reply_ui.horizontal(|ui| {
+                        let input_w = (content_w - 46.0).max(160.0);
+                        let resp = ui.add(
+                            egui::TextEdit::singleline(&mut app.gb.status_reply_draft)
+                                .id(reply_id)
+                                .hint_text(gettext(locale, "Reply to status…").as_ref())
+                                .desired_width(input_w)
+                                .font(theme::regular(13.5))
+                                .text_color(Color32::WHITE)
+                                .background_color(Color32::from_white_alpha(26)),
+                        );
+                        let submit = (resp.lost_focus()
+                            && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                            || theme::circle_button(
+                                ui,
+                                Icon::Send,
+                                36.0,
+                                palette.accent,
+                                palette.accent_hover,
+                                palette.on_accent,
+                                &gettext(locale, "Send"),
+                            )
+                            .clicked();
+                        if submit && !app.gb.status_reply_draft.trim().is_empty() {
+                            let text = std::mem::take(&mut app.gb.status_reply_draft);
+                            app.actions.push(Action::GbReplyStatus {
+                                sender: sender.clone(),
+                                status_id: entry.id.clone(),
+                                text,
+                            });
+                        }
+                    });
+                } else {
+                    // Empty state on right stage
+                    let mut empty_ui = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(stage_rect.shrink(40.0))
+                            .layout(Layout::centered_and_justified(egui::Direction::TopDown)),
+                    );
+                    empty_ui.vertical_centered(|ui| {
+                        ui.add_space((stage_rect.height() * 0.35).max(20.0));
+                        theme::icon(ui, Icon::Eye, 42.0, Color32::from_white_alpha(80));
+                        ui.add_space(10.0);
+                        theme::text(
+                            ui,
+                            gettext(
+                                locale,
+                                "Select a contact on the left to view their statuses anonymously",
+                            ),
+                            theme::regular(14.0),
+                            Color32::from_white_alpha(150),
+                        );
+                    });
+                }
+            }
+        });
+
+    if toggle_pause {
+        app.gb.status_story_paused = !app.gb.status_story_paused;
+        if let Some(f_idx) = current_flat_idx {
+            let (s_idx, i_idx, _) = &flat[f_idx];
+            let entry = &by_sender[&sender_order[*s_idx]][*i_idx];
+            if entry.kind == StatusKind::Video
+                && let Some(path) = &entry.media_path
+            {
+                let video_key = format!("status-video-{}", entry.id);
+                app.video.toggle(&video_key, path);
+            } else if !app.gb.status_story_paused {
+                app.gb.status_story_started = Some(std::time::Instant::now());
+            }
+        }
+    }
+    if step_prev && let Some(f_idx) = current_flat_idx && f_idx > 0 {
+        select_status(app, flat[f_idx - 1].2.clone());
+    }
+    if step_next && let Some(f_idx) = current_flat_idx {
+        if f_idx + 1 < flat.len() {
+            select_status(app, flat[f_idx + 1].2.clone());
+        } else {
+            app.video.stop();
+            app.gb.status_selected = None;
+        }
+    }
+    if close_viewer {
+        app.video.stop();
+        app.gb.status_selected = None;
+        app.gb.status_reply_draft.clear();
+        app.dialog = None;
     }
 }
 

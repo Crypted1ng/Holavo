@@ -13449,6 +13449,7 @@ mod tests {
             let mut app = app();
             media_album_sample(&mut app, true);
             app.account_mut().settings.auto_download = auto_download;
+            app.settings.gb.download_rules.auto_photos = auto_download;
             let chat = app.open_chat.clone().unwrap();
             let messages = &mut app.conversations.get_mut(&chat).unwrap().messages;
             messages[1].content.media_at_mut(None).unwrap().size =

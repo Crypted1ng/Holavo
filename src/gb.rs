@@ -269,13 +269,9 @@ impl ChatDownloadPolicy {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DownloadRules {
-    #[serde(default = "default_true")]
     pub auto_photos: bool,
-    #[serde(default = "default_true")]
     pub auto_audio: bool,
-    #[serde(default = "default_true")]
     pub auto_videos: bool,
-    #[serde(default = "default_true")]
     pub auto_documents: bool,
     #[serde(default = "default_true")]
     pub auto_stickers: bool,
@@ -294,10 +290,10 @@ pub struct DownloadRules {
 impl Default for DownloadRules {
     fn default() -> Self {
         Self {
-            auto_photos: true,
-            auto_audio: true,
-            auto_videos: true,
-            auto_documents: true,
+            auto_photos: false,
+            auto_audio: false,
+            auto_videos: false,
+            auto_documents: false,
             auto_stickers: true,
             max_auto_mb: 64,
             max_concurrent: 3,
@@ -349,6 +345,11 @@ impl DownloadRules {
                 DownloadMediaKind::Photo | DownloadMediaKind::Audio | DownloadMediaKind::Sticker
             ),
             ChatDownloadPolicy::Inherit => {
+                // Stickers auto-download by default even when global auto-download
+                // is off, while remaining toggleable via `auto_stickers`.
+                if matches!(kind, DownloadMediaKind::Sticker) {
+                    return self.auto_stickers;
+                }
                 if !global_auto {
                     return false;
                 }
@@ -1279,6 +1280,10 @@ pub struct GbRuntimeState {
     pub draft_broadcast_search: String,
     pub draft_broadcast_targets: HashSet<ChatId>,
     pub status_selected: Option<String>,
+    pub status_reply_draft: String,
+    pub status_story_started: Option<std::time::Instant>,
+    pub status_story_paused: bool,
+    pub status_show_composer: bool,
     /// Last tick second for scheduled messages / reminders.
     pub last_tick_sec: i64,
 }
@@ -1358,6 +1363,10 @@ impl Default for GbRuntimeState {
             draft_broadcast_search: String::new(),
             draft_broadcast_targets: HashSet::new(),
             status_selected: None,
+            status_reply_draft: String::new(),
+            status_story_started: None,
+            status_story_paused: false,
+            status_show_composer: false,
             last_tick_sec: 0,
         }
     }
@@ -2300,10 +2309,12 @@ mod tests {
             .chat_overrides
             .insert("light@g.us".into(), ChatDownloadPolicy::WifiLight);
 
+        rules.auto_photos = true;
         let five_mb = 5 * 1024 * 1024;
         let eleven_mb = 11 * 1024 * 1024;
 
         assert!(rules.allows_auto(true, "other@s.whatsapp.net", DownloadMediaKind::Photo, five_mb));
+        assert!(rules.allows_auto(false, "other@s.whatsapp.net", DownloadMediaKind::Sticker, five_mb));
         assert!(!rules.allows_auto(true, "other@s.whatsapp.net", DownloadMediaKind::Video, five_mb));
         assert!(!rules.allows_auto(false, "other@s.whatsapp.net", DownloadMediaKind::Photo, five_mb));
         assert!(!rules.allows_auto(true, "other@s.whatsapp.net", DownloadMediaKind::Photo, eleven_mb));

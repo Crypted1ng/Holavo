@@ -1029,6 +1029,18 @@ pub enum Command {
         id: String,
         error: Option<String>,
     },
+    /// Downloads a lightweight cached preview (420px JPEG) for an undownloaded photo
+    /// without storing the full-resolution file on disk.
+    DownloadPreview {
+        chat: ChatId,
+        message: String,
+    },
+    /// Internal preview-cache result.
+    PreviewReady {
+        chat: ChatId,
+        id: String,
+        thumbnail: Option<Vec<u8>>,
+    },
     /// Internal attachment-download result.
     Downloaded {
         card: Option<usize>,
@@ -1632,6 +1644,12 @@ pub enum Event {
         chat: ChatId,
         message: String,
         percent: u8,
+    },
+    /// Lightweight cached preview thumbnail ready for an undownloaded photo.
+    PreviewCached {
+        chat: ChatId,
+        message: String,
+        thumbnail: Vec<u8>,
     },
     /// How far a file being sent has gone out, for the strip above the
     /// composer, and roughly how many seconds the rest takes. The first one,

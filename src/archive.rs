@@ -2155,6 +2155,15 @@ impl Archive {
         Ok(())
     }
 
+    /// Stores a lightweight cached preview thumbnail for an undownloaded media message.
+    pub fn set_thumbnail(&self, chat: &str, id: &str, thumbnail: &[u8]) -> Result<()> {
+        self.connection.execute(
+            "UPDATE messages SET thumbnail = ?3 WHERE chat = ?1 AND id = ?2",
+            params![chat, id, thumbnail],
+        )?;
+        Ok(())
+    }
+
     /// Atomically deletes a message and records a durable barrier against replay.
     pub fn delete_message(&self, chat: &str, id: &str) -> Result<bool> {
         self.delete_message_aliases(&[chat.to_owned()], id)

@@ -4265,6 +4265,33 @@ msgstr "Carregar mensagens antigas do celular"
 msgid "Emoji and GIFs"
 msgstr "Emojis e GIFs"
 
+msgid "Anonymous viewing active"
+msgstr "Visualização anônima ativa"
+
+msgid "Anonymous"
+msgstr "Anônimo"
+
+msgid "Deleted by sender"
+msgstr "Apagado pelo contato"
+
+msgid "Reply to status…"
+msgstr "Responder ao status…"
+
+msgid "Status reply sent"
+msgstr "Resposta ao status enviada"
+
+msgid "Select a contact on the left to view their statuses anonymously"
+msgstr "Selecione um contato à esquerda para ver os status anonimamente"
+
+msgid "Publish"
+msgstr "Publicar"
+
+msgid "Pause"
+msgstr "Pausar"
+
+msgid "Resume"
+msgstr "Continuar"
+
 msgid "Asks your phone in the background for older messages in the open, pinned and ten most recent chats (triggers sync notifications on iOS)."
 msgstr "Solicita ao celular em segundo plano mensagens antigas das conversas aberta, fixadas e das dez mais recentes (gera notificações de sincronização no iOS)."
 

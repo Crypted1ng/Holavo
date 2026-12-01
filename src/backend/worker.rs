@@ -1406,6 +1406,8 @@ pub async fn run(
         stars_recovered,
         stars_recovering: false,
         downloads: DownloadManager::default(),
+        preview_downloads: HashSet::new(),
+        preview_semaphore: Arc::new(tokio::sync::Semaphore::new(3)),
         send_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
         read_sync: ReadSync::default(),
         favorite_chats: Default::default(),
@@ -2332,6 +2334,10 @@ struct Worker {
     stars_recovering: bool,
     /// Active and queued attachment downloads with concurrency and cancellation control.
     downloads: DownloadManager,
+    /// In-flight lightweight cached preview fetches for undownloaded photos.
+    preview_downloads: HashSet<(ChatId, String)>,
+    /// Bounds concurrent background preview fetches so scrolling stays light.
+    preview_semaphore: Arc<tokio::sync::Semaphore>,
     /// Bounds concurrent file I/O, transcoding, and CDN uploads in `send_files` (90-photo batches).
     send_semaphore: Arc<tokio::sync::Semaphore>,
     /// Serial forward in flight. The next send waits for the running one.
@@ -10949,6 +10955,12 @@ impl Worker {
                     self.emit(Event::Error(format!("Message not sent: {error}")));
                 }
             }
+            Command::DownloadPreview { chat, message } => self.download_preview(chat, message),
+            Command::PreviewReady {
+                chat,
+                id,
+                thumbnail,
+            } => self.preview_ready(chat, id, thumbnail),
             Command::Downloaded {
                 card,
                 chat,
@@ -12446,6 +12458,124 @@ impl Worker {
 
     fn download(&mut self, chat: ChatId, id: String) {
         self.download_media(chat, id, None, false);
+    }
+
+    /// Downloads an image in the background only to build a compact cached
+    /// preview (max 420 px, JPEG quality 62), discarding the full-resolution
+    /// bytes until the user clicks the photo to expand it.
+    fn download_preview(&mut self, chat: ChatId, id: String) {
+        let key = (chat.clone(), id.clone());
+        if !self.preview_downloads.insert(key) {
+            return;
+        }
+        let preview_path = {
+            use sha2::Digest as _;
+            let mut hasher = sha2::Sha256::new();
+            hasher.update(chat.as_bytes());
+            hasher.update(b":");
+            hasher.update(id.as_bytes());
+            let hex: String = hasher
+                .finalize()
+                .iter()
+                .take(12)
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            self.dirs
+                .media_cache_dir()
+                .join("previews")
+                .join(format!("{hex}.jpg"))
+        };
+        if let Ok(existing) = std::fs::read(&preview_path)
+            && !existing.is_empty()
+        {
+            self.preview_ready(chat, id, Some(existing));
+            return;
+        }
+        let Some(client) = self.client.clone() else {
+            self.preview_downloads.remove(&(chat, id));
+            return;
+        };
+        let raw = self.archive.raw(&chat, &id).ok().flatten();
+        let Some(message) = raw.and_then(|raw| wa::Message::decode_from_slice(&raw).ok()) else {
+            self.preview_downloads.remove(&(chat, id));
+            return;
+        };
+        let view_once = message.view_once_message.is_set()
+            || message.view_once_message_v2.is_set()
+            || message.view_once_message_v2_extension.is_set()
+            || message
+                .image_message
+                .as_option()
+                .is_some_and(|image| image.view_once.unwrap_or(false));
+        if view_once {
+            self.preview_downloads.remove(&(chat, id));
+            return;
+        }
+        let Some(image_msg) = message.image_message.as_option().cloned() else {
+            self.preview_downloads.remove(&(chat, id));
+            return;
+        };
+        // Avoid pulling huge multi-dozen-MB images just for a chat preview.
+        if image_msg.file_length.is_some_and(|len| len > 16 * 1024 * 1024) {
+            self.preview_downloads.remove(&(chat, id));
+            return;
+        }
+        let commands = self.commands.clone();
+        let semaphore = Arc::clone(&self.preview_semaphore);
+        tokio::spawn(async move {
+            let _permit = match semaphore.acquire_owned().await {
+                Ok(permit) => permit,
+                Err(_) => return,
+            };
+            let downloaded = tokio::time::timeout(
+                Duration::from_secs(20),
+                client.download(
+                    &image_msg as &dyn whatsapp_rust::download::Downloadable,
+                    whatsapp_rust::download::DownloadLimits::default(),
+                ),
+            )
+            .await
+            .ok()
+            .and_then(Result::ok);
+            let thumbnail = if let Some(bytes) = downloaded {
+                tokio::task::spawn_blocking(move || {
+                    let decoded = image::load_from_memory(&bytes).ok()?;
+                    let small = if decoded.width() > 420 || decoded.height() > 420 {
+                        decoded.thumbnail(420, 420)
+                    } else {
+                        decoded
+                    };
+                    let preview = encode_jpeg(&small, 62).ok()?;
+                    if let Some(parent) = preview_path.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    let _ = std::fs::write(&preview_path, &preview);
+                    Some(preview)
+                })
+                .await
+                .ok()
+                .flatten()
+            } else {
+                None
+            };
+            let _ = commands.send(Command::PreviewReady {
+                chat,
+                id,
+                thumbnail,
+            });
+        });
+    }
+
+    fn preview_ready(&mut self, chat: ChatId, id: String, thumbnail: Option<Vec<u8>>) {
+        self.preview_downloads.remove(&(chat.clone(), id.clone()));
+        if let Some(bytes) = thumbnail {
+            let _ = self.archive.set_thumbnail(&chat, &id, &bytes);
+            self.emit(Event::PreviewCached {
+                chat,
+                message: id,
+                thumbnail: bytes,
+            });
+        }
     }
 
     fn emit_downloads_snapshot(&self) {
@@ -25076,6 +25206,8 @@ mod receipt_tests {
             stars_recovered: true,
             stars_recovering: false,
             downloads: DownloadManager::default(),
+            preview_downloads: HashSet::new(),
+            preview_semaphore: Arc::new(tokio::sync::Semaphore::new(3)),
             send_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
             read_sync: ReadSync::default(),
             favorite_chats: Default::default(),

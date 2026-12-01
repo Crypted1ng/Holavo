@@ -652,6 +652,10 @@ pub struct App {
     video_chat: Option<ChatId>,
     /// Video to play once its download finishes.
     video_wanted: Option<(ChatId, String)>,
+    /// Photo to open in full-quality viewer once its full download finishes.
+    image_wanted: Option<(ChatId, String)>,
+    /// Undownloaded photos whose lightweight cached preview was already requested.
+    preview_requested: std::collections::HashSet<(ChatId, String)>,
     /// The replied message the keys asked to go to while it was not loaded:
     /// the list moves to it once history brings it, and stays put until then.
     pending_follow: Option<PendingFollow>,
@@ -1716,6 +1720,8 @@ impl App {
             video: crate::video::Player::new(waker.clone()),
             video_chat: None,
             video_wanted: None,
+            image_wanted: None,
+            preview_requested: std::collections::HashSet::new(),
             pending_follow: None,
             voice_chat: None,
             voice_clip_chat: None,
@@ -4661,6 +4667,19 @@ impl App {
                     .or_default()
                     .insert(message, percent);
             }
+            Event::PreviewCached {
+                chat,
+                message,
+                thumbnail,
+            } => {
+                if let Some(row) = self
+                    .conversations
+                    .get_mut(&chat)
+                    .and_then(|conversation| conversation.message_mut(&message))
+                {
+                    row.thumbnail = Some(thumbnail);
+                }
+            }
             Event::UploadProgress {
                 id,
                 gate,
@@ -6744,11 +6763,32 @@ impl App {
                             path,
                         });
                     }
+                } else if self
+                    .image_wanted
+                    .as_ref()
+                    .is_some_and(|(wanted_chat, wanted_id)| wanted_chat == chat && wanted_id == id)
+                {
+                    self.image_wanted = None;
+                    if !self.events_hidden {
+                        self.actions.push(Action::PreviewImage {
+                            path,
+                            chat: chat.to_owned(),
+                            message: id.to_owned(),
+                            card: None,
+                        });
+                    }
                 }
             }
             Err(()) => {
                 if want_voice {
                     self.voice_wanted = None;
+                }
+                if self
+                    .image_wanted
+                    .as_ref()
+                    .is_some_and(|(wanted_chat, wanted_id)| wanted_chat == chat && wanted_id == id)
+                {
+                    self.image_wanted = None;
                 }
             }
         }
@@ -9661,6 +9701,23 @@ impl App {
                     }
                 }
             }
+            Action::GbReplyStatus {
+                sender,
+                status_id: _,
+                text,
+            } => {
+                let trimmed = text.trim().to_owned();
+                if !trimmed.is_empty() {
+                    self.backend.send(Command::SendText {
+                        chat: sender,
+                        text: trimmed,
+                        quoting: None,
+                        mentions: Vec::new(),
+                        preview: None,
+                    });
+                    self.toast(crate::i18n::gettext(self.locale, "Status reply sent"));
+                }
+            }
             Action::GbToggleWatchOnline(chat) => {
                 let watching = self.settings.gb.toggle_watch_online(&chat);
                 self.mark_settings_dirty();
@@ -10433,6 +10490,14 @@ impl App {
                 self.voice_chat = None;
                 self.voice_wanted = None;
                 self.video_wanted = self.open_chat.clone().map(|chat| (chat, message));
+            }
+            Action::OpenImageWhenDownloaded { chat, message } => {
+                self.image_wanted = Some((chat, message));
+            }
+            Action::DownloadPreview { chat, message } => {
+                if self.preview_requested.insert((chat.clone(), message.clone())) {
+                    self.backend.send(Command::DownloadPreview { chat, message });
+                }
             }
             Action::SeekVideo { message, fraction } => self.video.seek(&message, fraction),
             Action::ToggleVideoSound => self.video.toggle_mute(),

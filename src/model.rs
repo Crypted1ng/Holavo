@@ -3146,6 +3146,16 @@ pub enum Action {
     },
     /// Plays a video in the open chat once its download finishes.
     PlayVideoWhenDownloaded(String),
+    /// Opens a photo in full-quality viewer once its full download finishes.
+    OpenImageWhenDownloaded {
+        chat: ChatId,
+        message: String,
+    },
+    /// Fetches a lightweight cached preview for an undownloaded photo.
+    DownloadPreview {
+        chat: ChatId,
+        message: String,
+    },
     /// Jumps to a fraction from 0 to 1 of the playing video.
     SeekVideo {
         message: String,
@@ -3763,6 +3773,12 @@ pub enum Action {
     GbSaveStatus(String),
     /// Marks a captured status as viewed (sending receipt only if not anonymous).
     GbMarkStatusViewed(String),
+    /// Sends a direct reply message to the sender of a captured status.
+    GbReplyStatus {
+        sender: ChatId,
+        status_id: String,
+        text: String,
+    },
     /// Toggles desktop notification when a contact comes online.
     GbToggleWatchOnline(ChatId),
     /// Sets or clears a per-chat wallpaper override.
