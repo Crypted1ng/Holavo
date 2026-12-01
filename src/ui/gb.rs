@@ -2106,6 +2106,7 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
 
     let select_status = |app: &mut App, id: String| {
         app.video.stop();
+        app.gb.status_video_started = None;
         app.gb.status_selected = Some(id.clone());
         app.gb.status_story_started = Some(std::time::Instant::now());
         app.gb.status_story_paused = false;
@@ -2680,7 +2681,6 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                 Color32::WHITE,
                                 &gettext(locale, "Download status"),
                             )
-                            .on_hover_text(gettext(locale, "Download status").as_ref())
                             .clicked()
                         {
                             app.actions.push(Action::GbSaveStatus(entry.id.clone()));
@@ -2702,7 +2702,6 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                             Color32::WHITE,
                             &bell_tip,
                         )
-                        .on_hover_text(bell_tip.as_ref())
                         .clicked()
                         {
                             app.actions
@@ -2712,16 +2711,38 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
 
                     // 3. Center Full-Screen Media Canvas
                     let media_top = header_rect.bottom() + 10.0;
-                    let reply_bar_h = 92.0;
+                    let reply_bar_h = 104.0;
                     let media_bottom = (stage_rect.bottom() - reply_bar_h - 10.0).max(media_top + 80.0);
                     let media_rect = Rect::from_min_max(
                         pos2(content_x, media_top),
                         pos2(content_x + content_w, media_bottom),
                     );
 
+                    let draw_unavailable = |ui: &mut egui::Ui, rect: Rect, msg: &str| {
+                        let mut err_ui = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(rect)
+                                .layout(Layout::top_down(Align::Center)),
+                        );
+                        err_ui.add_space((rect.height() * 0.4).max(16.0));
+                        theme::icon(
+                            &mut err_ui,
+                            Icon::CircleAlert,
+                            32.0,
+                            Color32::from_white_alpha(140),
+                        );
+                        err_ui.add_space(8.0);
+                        theme::text(
+                            &mut err_ui,
+                            msg,
+                            theme::regular(13.5),
+                            Color32::from_white_alpha(180),
+                        );
+                    };
+
                     match entry.kind {
-                        StatusKind::Image => {
-                            if let Some(path) = &entry.media_path {
+                        StatusKind::Image => match &entry.media_path {
+                            Some(path) if path.exists() => {
                                 let img = super::widgets::file_image(ui, path);
                                 match img.load_for_size(ctx, media_rect.size()) {
                                     Ok(egui::load::TexturePoll::Ready { texture }) => {
@@ -2734,7 +2755,7 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                         img.corner_radius(CornerRadius::same(10))
                                             .paint_at(ui, fit);
                                     }
-                                    _ => {
+                                    Ok(egui::load::TexturePoll::Pending { .. }) => {
                                         theme::paint_spinner(
                                             ui,
                                             Rect::from_center_size(
@@ -2745,19 +2766,45 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                             Color32::WHITE,
                                         );
                                     }
+                                    Err(_) => {
+                                        draw_unavailable(
+                                            ui,
+                                            media_rect,
+                                            &gettext(locale, "Media unavailable"),
+                                        );
+                                    }
                                 }
                             }
-                        }
-                        StatusKind::Video => {
-                            if let Some(path) = &entry.media_path {
+                            _ => {
+                                draw_unavailable(
+                                    ui,
+                                    media_rect,
+                                    &gettext(locale, "Media unavailable"),
+                                );
+                            }
+                        },
+                        StatusKind::Video => match &entry.media_path {
+                            Some(path) if path.exists() => {
                                 let video_key = format!("status-video-{}", entry.id);
-                                if app.video.status(&video_key).is_none()
-                                    && !app.gb.status_story_paused
-                                {
+                                let already_started = app.gb.status_video_started.as_deref()
+                                    == Some(video_key.as_str());
+                                if !already_started && !app.gb.status_story_paused {
+                                    app.gb.status_video_started = Some(video_key.clone());
                                     app.video.toggle(&video_key, path);
                                 }
                                 app.video.saw(&video_key);
                                 let vstatus = app.video.status(&video_key);
+                                if let Some(st) = &vstatus
+                                    && st.state == crate::video::State::Paused
+                                    && !app.gb.status_story_paused
+                                    && !st.total.is_zero()
+                                    && st.position
+                                        >= st
+                                            .total
+                                            .saturating_sub(std::time::Duration::from_millis(250))
+                                {
+                                    step_next = true;
+                                }
                                 if let Some(frame) = vstatus.as_ref().and_then(|s| s.frame.clone())
                                 {
                                     let fsize = frame.size_vec2();
@@ -2814,19 +2861,63 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                     {
                                         app.video.toggle_mute();
                                     }
-                                } else {
-                                    theme::paint_spinner(
-                                        ui,
-                                        Rect::from_center_size(
-                                            media_rect.center(),
-                                            Vec2::splat(28.0),
-                                        ),
-                                        28.0,
-                                        Color32::WHITE,
+                                } else if vstatus.is_some() {
+                                    let mut load_ui = ui.new_child(
+                                        egui::UiBuilder::new()
+                                            .max_rect(media_rect)
+                                            .layout(Layout::top_down(Align::Center)),
                                     );
+                                    load_ui.add_space((media_rect.height() * 0.42).max(16.0));
+                                    theme::spinner(&mut load_ui, 28.0, Color32::WHITE);
+                                    load_ui.add_space(10.0);
+                                    theme::text(
+                                        &mut load_ui,
+                                        gettext(locale, "Loading video…"),
+                                        theme::regular(13.0),
+                                        Color32::from_white_alpha(180),
+                                    );
+                                } else {
+                                    let mut err_ui = ui.new_child(
+                                        egui::UiBuilder::new()
+                                            .max_rect(media_rect)
+                                            .layout(Layout::top_down(Align::Center)),
+                                    );
+                                    err_ui.add_space((media_rect.height() * 0.38).max(16.0));
+                                    theme::icon(
+                                        &mut err_ui,
+                                        Icon::CircleAlert,
+                                        32.0,
+                                        Color32::from_white_alpha(140),
+                                    );
+                                    err_ui.add_space(8.0);
+                                    theme::text(
+                                        &mut err_ui,
+                                        gettext(locale, "Media unavailable"),
+                                        theme::regular(13.5),
+                                        Color32::from_white_alpha(180),
+                                    );
+                                    err_ui.add_space(10.0);
+                                    if theme::soft_button(
+                                        &mut err_ui,
+                                        &palette,
+                                        Some(Icon::Play),
+                                        &gettext(locale, "Open in external player"),
+                                        false,
+                                    )
+                                    .clicked()
+                                    {
+                                        app.actions.push(Action::OpenFile(path.clone()));
+                                    }
                                 }
                             }
-                        }
+                            _ => {
+                                draw_unavailable(
+                                    ui,
+                                    media_rect,
+                                    &gettext(locale, "Media unavailable"),
+                                );
+                            }
+                        },
                         StatusKind::Text => {
                             let bg_palette = [
                                 Color32::from_rgb(24, 92, 74),
@@ -2937,7 +3028,7 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                         }
                     }
 
-                    // 5. Bottom Reply Bar (Quick reactions + Reply input)
+                    // 5. Bottom Reply Bar (Centered quick reactions + harmonious pill input)
                     let reply_area = Rect::from_min_max(
                         pos2(content_x, stage_rect.bottom() - reply_bar_h),
                         pos2(content_x + content_w, stage_rect.bottom() - 12.0),
@@ -2945,21 +3036,27 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                     let mut reply_ui = ui.new_child(
                         egui::UiBuilder::new()
                             .max_rect(reply_area)
-                            .layout(Layout::top_down(Align::Center)),
+                            .layout(Layout::top_down(Align::Min)),
                     );
-                    // Quick emoji reactions
+                    // Mathematically centered quick emoji reactions
                     reply_ui.horizontal(|ui| {
                         let reactions = ["😂", "😮", "😍", "😢", "👏", "🔥"];
-                        let row_w = reactions.len() as f32 * 36.0;
-                        ui.add_space(((content_w - row_w) / 2.0).max(0.0));
+                        let btn_size = 34.0;
+                        let gap = 8.0;
+                        ui.spacing_mut().item_spacing.x = gap;
+                        let row_w = reactions.len() as f32 * btn_size
+                            + (reactions.len().saturating_sub(1)) as f32 * gap;
+                        let lead = ((content_w - row_w) / 2.0 - gap).max(0.0);
+                        if lead > 0.0 {
+                            ui.add_space(lead);
+                        }
                         for emoji in reactions {
                             if ui
                                 .add(
-                                    egui::Button::new(
-                                        egui::RichText::new(emoji).size(18.0),
-                                    )
-                                    .fill(Color32::from_white_alpha(20))
-                                    .corner_radius(CornerRadius::same(16)),
+                                    egui::Button::new(egui::RichText::new(emoji).size(18.0))
+                                        .min_size(Vec2::splat(btn_size))
+                                        .fill(Color32::from_white_alpha(22))
+                                        .corner_radius(CornerRadius::same(17)),
                                 )
                                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                                 .clicked()
@@ -2972,39 +3069,62 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                             }
                         }
                     });
-                    reply_ui.add_space(6.0);
-                    reply_ui.horizontal(|ui| {
-                        let input_w = (content_w - 46.0).max(160.0);
-                        let resp = ui.add(
-                            egui::TextEdit::singleline(&mut app.gb.status_reply_draft)
-                                .id(reply_id)
-                                .hint_text(gettext(locale, "Reply to status…").as_ref())
-                                .desired_width(input_w)
-                                .font(theme::regular(13.5))
-                                .text_color(Color32::WHITE)
-                                .background_color(Color32::from_white_alpha(26)),
-                        );
-                        let submit = (resp.lost_focus()
-                            && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-                            || theme::circle_button(
-                                ui,
-                                Icon::Send,
-                                36.0,
-                                palette.accent,
-                                palette.accent_hover,
-                                palette.on_accent,
-                                &gettext(locale, "Send"),
-                            )
-                            .clicked();
-                        if submit && !app.gb.status_reply_draft.trim().is_empty() {
-                            let text = std::mem::take(&mut app.gb.status_reply_draft);
-                            app.actions.push(Action::GbReplyStatus {
-                                sender: sender.clone(),
-                                status_id: entry.id.clone(),
-                                text,
-                            });
-                        }
-                    });
+                    reply_ui.add_space(8.0);
+                    let send_size = 40.0;
+                    let input_row_rect = reply_ui
+                        .allocate_exact_size(vec2(content_w, send_size), Sense::hover())
+                        .0;
+                    let mut input_row = reply_ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(input_row_rect)
+                            .layout(Layout::left_to_right(Align::Center)),
+                    );
+                    input_row.spacing_mut().item_spacing.x = 10.0;
+                    let pill_w = (content_w - send_size - 10.0).max(160.0);
+                    let mut enter_pressed = false;
+                    Frame::new()
+                        .fill(Color32::from_white_alpha(26))
+                        .stroke(Stroke::new(1.0, Color32::from_white_alpha(40)))
+                        .corner_radius(CornerRadius::same(20))
+                        .inner_margin(Margin::symmetric(14, 9))
+                        .show(&mut input_row, |ui| {
+                            ui.set_min_size(vec2((pill_w - 28.0).max(120.0), 20.0));
+                            let resp = ui.add(
+                                egui::TextEdit::singleline(&mut app.gb.status_reply_draft)
+                                    .id(reply_id)
+                                    .frame(Frame::NONE)
+                                    .hint_text(
+                                        egui::RichText::new(gettext(locale, "Reply to status…"))
+                                            .color(Color32::from_white_alpha(150)),
+                                    )
+                                    .desired_width((pill_w - 28.0).max(120.0))
+                                    .font(theme::regular(14.0))
+                                    .text_color(Color32::WHITE),
+                            );
+                            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                enter_pressed = true;
+                            }
+                        });
+                    let send_clicked = theme::circle_button(
+                        &mut input_row,
+                        Icon::Send,
+                        send_size,
+                        palette.accent,
+                        palette.accent_hover,
+                        palette.on_accent,
+                        &gettext(locale, "Send"),
+                    )
+                    .clicked();
+                    if (enter_pressed || send_clicked)
+                        && !app.gb.status_reply_draft.trim().is_empty()
+                    {
+                        let text = std::mem::take(&mut app.gb.status_reply_draft);
+                        app.actions.push(Action::GbReplyStatus {
+                            sender: sender.clone(),
+                            status_id: entry.id.clone(),
+                            text,
+                        });
+                    }
                 } else {
                     // Empty state on right stage
                     let mut empty_ui = ui.new_child(
@@ -3058,6 +3178,7 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
     }
     if close_viewer {
         app.video.stop();
+        app.gb.status_video_started = None;
         app.gb.status_selected = None;
         app.gb.status_reply_draft.clear();
         app.dialog = None;

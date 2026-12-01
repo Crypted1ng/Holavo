@@ -12968,7 +12968,9 @@ impl App {
         }
         // Larger frames while the viewer shows the clip, the bubble's size
         // otherwise. Only a clip on the viewer plays while it is open.
-        self.video.set_expanded(self.image_preview.is_some());
+        self.video.set_expanded(
+            self.image_preview.is_some() || matches!(self.dialog, Some(Dialog::GbStatuses)),
+        );
         if let Some(crate::video::Notice::Unsupported(path)) = self.video.poll(ctx) {
             self.toast(crate::i18n::gettext(
                 self.locale,

@@ -4292,6 +4292,15 @@ msgstr "Pausar"
 msgid "Resume"
 msgstr "Continuar"
 
+msgid "Media unavailable"
+msgstr "Mídia indisponível"
+
+msgid "Loading video…"
+msgstr "Carregando vídeo…"
+
+msgid "Open in external player"
+msgstr "Abrir no player externo"
+
 msgid "Asks your phone in the background for older messages in the open, pinned and ten most recent chats (triggers sync notifications on iOS)."
 msgstr "Solicita ao celular em segundo plano mensagens antigas das conversas aberta, fixadas e das dez mais recentes (gera notificações de sincronização no iOS)."
 
