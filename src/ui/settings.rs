@@ -447,7 +447,7 @@ fn sections(app: &App) -> Vec<Section> {
         translated(locale, "Fetch older history"),
         translated(
             locale,
-            "Asks your phone in the background for older messages in the open, pinned and ten most recent chats.",
+            "Asks your phone in the background for older messages in the open, pinned and ten most recent chats (triggers sync notifications on iOS).",
         ),
         |settings| &mut settings.history_prefetch,
     );

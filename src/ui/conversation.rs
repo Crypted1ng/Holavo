@@ -1836,13 +1836,13 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                         ui,
                         Icon::Smile,
                         22.0,
-                        if app.picker.is_some() {
+                        if matches!(app.picker, Some(PickerTab::Emoji | PickerTab::Gifs)) {
                             palette.accent
                         } else {
                             palette.secondary
                         },
                         palette.text,
-                        "Emoji, GIFs, and stickers",
+                        &crate::i18n::gettext(app.locale, "Emoji and GIFs"),
                     )).tab_stop(Stop::Emoji);
                     app.picker_anchor = Some(smile.rect);
                     if smile.clicked() {
@@ -1850,6 +1850,30 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                             app.actions.push(Action::SetComposerTools(false));
                         }
                         app.actions.push(Action::TogglePicker(PickerTab::Emoji));
+                    }
+                    ui.add_space(COMPOSER_PAIR_GAP - ui.spacing().item_spacing.x);
+                    let sticker_btn = last_line(ui, line, |ui| {
+                        theme::icon_button(
+                            ui,
+                            Icon::Sticker,
+                            22.0,
+                            if app.picker == Some(PickerTab::Stickers) {
+                                palette.accent
+                            } else {
+                                palette.secondary
+                            },
+                            palette.text,
+                            &crate::i18n::gettext(app.locale, "Stickers"),
+                        )
+                    });
+                    if app.picker == Some(PickerTab::Stickers) {
+                        app.picker_anchor = Some(sticker_btn.rect);
+                    }
+                    if sticker_btn.clicked() {
+                        if app.composer_tools_open {
+                            app.actions.push(Action::SetComposerTools(false));
+                        }
+                        app.actions.push(Action::TogglePicker(PickerTab::Stickers));
                     }
                     if chat.is_group() && chat.can_send() {
                         ui.add_space(COMPOSER_PAIR_GAP - ui.spacing().item_spacing.x);
@@ -3680,7 +3704,15 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                     if under > 0.0 {
                         ui.add_space(under);
                     }
-                    top_of_history(ui, &palette, &conversation, chat, &mut actions);
+                    top_of_history(
+                        ui,
+                        &palette,
+                        app.locale,
+                        app.is_connected(),
+                        &conversation,
+                        chat,
+                        &mut actions,
+                    );
                     let mut previous: Option<&Message> = None;
                     let mut day_separator_top = f32::NEG_INFINITY;
                     // The pin notices still to place, in time order. Each one
@@ -4479,8 +4511,6 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
     let complete = conversation.complete;
     let loading = conversation.loading_older;
     let fetching = conversation.fetching_phone;
-    let fetching_explicit = conversation.phone_explicit;
-    let exhausted = conversation.phone_exhausted;
     conversation.rows = rows;
     // Keep the rows on screen where they were when rows above them changed
     // height, unless this frame scrolled on purpose (to the end, a jump, or
@@ -4596,18 +4626,16 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         ui.ctx()
             .request_discard("lay out the current message far from the view");
     }
-    // At the top, load more from the archive and then the phone. Short chats
-    // request more immediately.
+    // At the top, load older pages from the local SQLite archive silently.
+    // Never fire automatic phone `HistorySyncOnDemand` requests just from
+    // opening or scrolling a chat: each on-demand request wakes WhatsApp on
+    // iOS with a visible "Finished syncing..." push notification. Users can
+    // pull older messages from their phone on demand via the button at the
+    // top of the conversation.
     let fits = output.content_size.y <= output.inner_rect.height() + 1.0;
     let near_top = output.state.offset.y < 80.0;
-    // Only a transcript the reader scrolled up through is their ask; a short
-    // chat, or one still on its way to the end, is not.
     let explicit = near_top && !fits && !scroll_to_bottom;
-    // A reader reaching the top while an automatic request waits claims it.
-    let claim = fetching && explicit && !fetching_explicit;
-    if (near_top || fits)
-        && ((!complete && !loading) || (complete && (!fetching || claim) && !exhausted))
-    {
+    if (near_top || fits) && !complete && !loading {
         actions.push(Action::LoadOlder {
             chat: chat.id.clone(),
             explicit,
@@ -4685,9 +4713,11 @@ fn floating_circle(ui: &egui::Ui, palette: &Palette, rect: Rect, hovered: bool) 
 fn top_of_history(
     ui: &mut egui::Ui,
     palette: &Palette,
+    locale: crate::i18n::Locale,
+    connected: bool,
     conversation: &Conversation,
-    _chat: &Chat,
-    _actions: &mut [Action],
+    chat: &Chat,
+    actions: &mut Vec<Action>,
 ) {
     ui.vertical_centered(|ui| {
         if !conversation.complete {
@@ -4703,18 +4733,46 @@ fn top_of_history(
                 theme::spinner(ui, 16.0, palette.accent);
                 theme::text(
                     ui,
-                    "Loading older messages from your phone…",
+                    crate::i18n::gettext(locale, "Loading older messages from your phone…"),
                     theme::regular(12.5),
                     palette.secondary,
                 );
             });
         } else if conversation.messages.is_empty() {
             ui.add_space(24.0);
-            if conversation.fetching_phone {
-                widgets::chip(ui, palette, "Loading messages from your phone…");
-            } else {
-                widgets::chip(ui, palette, "No messages here yet");
+            widgets::chip(
+                ui,
+                palette,
+                &crate::i18n::gettext(locale, "No messages here yet"),
+            );
+            if connected && !conversation.phone_exhausted {
+                ui.add_space(8.0);
+                if theme::soft_button(
+                    ui,
+                    palette,
+                    None,
+                    &crate::i18n::gettext(locale, "Load older messages from phone"),
+                    false,
+                )
+                .clicked()
+                {
+                    actions.push(Action::FetchOlder(chat.id.clone()));
+                }
             }
+        } else if connected && !conversation.phone_exhausted {
+            ui.add_space(6.0);
+            if theme::soft_button(
+                ui,
+                palette,
+                None,
+                &crate::i18n::gettext(locale, "Load older messages from phone"),
+                false,
+            )
+            .clicked()
+            {
+                actions.push(Action::FetchOlder(chat.id.clone()));
+            }
+            ui.add_space(6.0);
         } else {
             ui.add_space(6.0);
         }

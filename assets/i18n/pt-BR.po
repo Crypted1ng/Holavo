@@ -4259,6 +4259,15 @@ msgstr "Enviar foto em HD (qualidade original)"
 msgid "Send as file / document (up to 2 GB)"
 msgstr "Enviar como arquivo / documento (até 2 GB)"
 
+msgid "Load older messages from phone"
+msgstr "Carregar mensagens antigas do celular"
+
+msgid "Emoji and GIFs"
+msgstr "Emojis e GIFs"
+
+msgid "Asks your phone in the background for older messages in the open, pinned and ten most recent chats (triggers sync notifications on iOS)."
+msgstr "Solicita ao celular em segundo plano mensagens antigas das conversas aberta, fixadas e das dez mais recentes (gera notificações de sincronização no iOS)."
+
 #: src/ui/conversation.rs:2273
 msgid "Send files"
 msgstr "Enviar arquivos"
