@@ -9,11 +9,16 @@
 <p align="center">
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/Built_with-Rust-e01616" alt="Built with Rust"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-111114" alt="MIT license"></a>
-  <a href="https://discord.gg/8MnXbuKWaq"><img src="https://img.shields.io/badge/Discord-Join%20Community-5865F2?logo=discord&logoColor=white" alt="Join Discord"></a>
 </p>
 
 <p align="center">
-  <a href="https://discord.gg/8MnXbuKWaq"><strong>Join the ZapFast Plus Discord Server</strong></a> for support, bug reports, release notes, and community discussions (EN / PT / ES).
+  <a href="https://discord.gg/8MnXbuKWaq">
+    <img src="https://img.shields.io/badge/Join_Discord-Community_(EN_%7C_PT_%7C_ES)-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join Discord Community" height="44">
+  </a>
+</p>
+
+<p align="center">
+  Support, bug reports, release notes, and community discussions on the <a href="https://discord.gg/8MnXbuKWaq"><strong>ZapFast Plus Discord Server</strong></a>.
 </p>
 
 ## Install on Arch Linux
