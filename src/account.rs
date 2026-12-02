@@ -133,6 +133,12 @@ pub struct Account {
     pub reply_when_loaded: Option<(ChatId, String)>,
     pub account_privacy: crate::privacy::Snapshot,
     pub blocklist: crate::blocking::Blocklist,
+    /// Multi-signal "blocked by contact" detection reports keyed by chat id.
+    pub block_status: HashMap<ChatId, crate::block_detect::BlockCheckReport>,
+    /// Last time a background/manual block-detection probe was started per chat.
+    pub block_check_at: HashMap<ChatId, Instant>,
+    /// Chats with a block-detection probe currently in flight.
+    pub block_checking: HashSet<ChatId>,
     pub interactive_sending: HashSet<(ChatId, String)>,
     pub group_saving: HashSet<ChatId>,
     /// Chats whose disappearing-timer change is on its way to WhatsApp. The
@@ -254,6 +260,9 @@ impl Account {
             reply_when_loaded: None,
             account_privacy: crate::privacy::Snapshot::default(),
             blocklist: Default::default(),
+            block_status: HashMap::new(),
+            block_check_at: HashMap::new(),
+            block_checking: HashSet::new(),
             interactive_sending: HashSet::new(),
             group_saving: HashSet::new(),
             timer_saving: HashSet::new(),

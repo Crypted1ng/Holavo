@@ -2649,6 +2649,7 @@ impl Worker {
                 event,
                 Event::Blocklist { .. }
                     | Event::BlocklistMapped { .. }
+                    | Event::BlockStatus { .. }
                     | Event::Chats(_)
                     | Event::Drafts(_)
                     | Event::ChatHits { .. }
@@ -8787,6 +8788,27 @@ impl Worker {
                 blocked,
                 result,
             } => self.blocked_set(generation, chat, blocked, result),
+            Command::CheckContactBlocked {
+                chat,
+                manual,
+                has_presence,
+                we_blocked_them,
+            } => self.check_contact_blocked(chat, manual, has_presence, we_blocked_them),
+            Command::ContactBlockProbeFinished {
+                chat,
+                manual,
+                has_presence,
+                we_blocked_them,
+                picture,
+                status,
+            } => self.contact_block_probe_finished(
+                chat,
+                manual,
+                has_presence,
+                we_blocked_them,
+                picture,
+                status,
+            ),
             Command::StartCall {
                 chat,
                 video,
@@ -10996,6 +11018,12 @@ impl Worker {
                 });
             }
             Command::AvatarFetched { id, full, path } => {
+                if path.is_some()
+                    && (id.ends_with("@s.whatsapp.net") || id.ends_with("@lid"))
+                {
+                    let canonical = self.canonical_str(&id);
+                    let _ = self.archive.set_meta(&format!("had_avatar:{canonical}"), "1");
+                }
                 self.emit(Event::Avatar { id, full, path })
             }
             Command::AvatarFailed { id, full } => {
@@ -13294,6 +13322,12 @@ impl Worker {
     /// Drops the cached pictures of a chat whose picture changed, and fetches
     /// the new one unless it was removed.
     fn refresh_avatar(&mut self, id: String, removed: bool) {
+        let had_before = last_avatar(&self.avatar_file(&id, false)).is_some()
+            || last_avatar(&self.avatar_file(&id, true)).is_some();
+        if had_before && (id.ends_with("@s.whatsapp.net") || id.ends_with("@lid")) {
+            let canonical = self.canonical_str(&id);
+            let _ = self.archive.set_meta(&format!("had_avatar:{canonical}"), "1");
+        }
         let _ = std::fs::remove_file(self.avatar_file(&id, false));
         let _ = std::fs::remove_file(self.avatar_file(&id, true));
         if removed {

@@ -121,6 +121,144 @@ impl Worker {
         self.fetch_blocklist();
     }
 
+    pub(super) fn check_contact_blocked(
+        &mut self,
+        chat: ChatId,
+        manual: bool,
+        has_presence: bool,
+        we_blocked_them: bool,
+    ) {
+        let chat = self.canonical_str(&chat);
+        if !crate::blocking::eligible(&chat, self.me_pn.as_deref(), self.me_lid.as_deref()) {
+            return;
+        }
+        let we_blocked = we_blocked_them || self.blocklist.contains(&chat);
+        let (Some(client), Some(jid)) = (self.connected_client(), Self::jid_of(&chat)) else {
+            self.contact_block_probe_finished(
+                chat,
+                manual,
+                has_presence,
+                we_blocked,
+                crate::block_detect::PictureAccess::Unknown,
+                crate::block_detect::StatusAccess::Unknown,
+            );
+            return;
+        };
+        let commands = self.commands.clone();
+        tokio::spawn(async move {
+            use crate::block_detect::{PictureAccess, StatusAccess};
+            let pic_req = whatsapp_rust::ProfilePictureRequest::new(
+                whatsapp_rust::ProfilePictureTarget::Contact(&jid),
+                whatsapp_rust::ProfilePictureType::Preview,
+            );
+            let pictures = client.pictures();
+            let contacts = client.contacts();
+            let (pic_res, info_res) = tokio::join!(
+                pictures.lookup(pic_req),
+                contacts.get_user_info(std::slice::from_ref(&jid)),
+            );
+
+            let mut picture = match pic_res {
+                Ok(whatsapp_rust::ProfilePictureLookup::Found(_)) => PictureAccess::Visible,
+                Ok(whatsapp_rust::ProfilePictureLookup::NotFound) => PictureAccess::NotFound,
+                Ok(whatsapp_rust::ProfilePictureLookup::NotAuthorized) => {
+                    PictureAccess::NotAuthorized
+                }
+                Ok(_) | Err(_) => PictureAccess::Unknown,
+            };
+
+            let mut status = StatusAccess::Unknown;
+            if let Ok(map) = info_res
+                && let Some(info) = map.get(&jid).or_else(|| map.values().next())
+            {
+                let status_denied = info
+                    .status_error
+                    .as_ref()
+                    .and_then(|e| e.code)
+                    .is_some_and(|code| code == 401 || code == 403);
+                if status_denied {
+                    status = StatusAccess::NotAuthorized;
+                } else if info.status.is_some() || info.status_error.is_none() {
+                    status = StatusAccess::Visible;
+                }
+
+                let pic_denied = info
+                    .picture_error
+                    .as_ref()
+                    .and_then(|e| e.code)
+                    .is_some_and(|code| code == 401 || code == 403);
+                if pic_denied && picture != PictureAccess::Visible {
+                    picture = PictureAccess::NotAuthorized;
+                } else if picture == PictureAccess::Unknown && info.picture_id.is_some() {
+                    picture = PictureAccess::Visible;
+                }
+            }
+
+            let _ = commands.send(Command::ContactBlockProbeFinished {
+                chat,
+                manual,
+                has_presence,
+                we_blocked_them: we_blocked,
+                picture,
+                status,
+            });
+        });
+    }
+
+    pub(super) fn contact_block_probe_finished(
+        &mut self,
+        chat: ChatId,
+        manual: bool,
+        has_presence: bool,
+        we_blocked_them: bool,
+        picture: crate::block_detect::PictureAccess,
+        status: crate::block_detect::StatusAccess,
+    ) {
+        let chat = self.canonical_str(&chat);
+        let meta_key = format!("had_avatar:{chat}");
+        let had_cached_file = last_avatar(&self.avatar_file(&chat, false)).is_some()
+            || last_avatar(&self.avatar_file(&chat, true)).is_some();
+        let had_picture_before = had_cached_file
+            || self.archive.meta(&meta_key).ok().flatten().is_some();
+        if picture == crate::block_detect::PictureAccess::Visible || had_cached_file {
+            let _ = self.archive.set_meta(&meta_key, "1");
+        }
+
+        let mut aliases: Vec<String> = Vec::new();
+        if let Some(pn) = chat.strip_suffix("@s.whatsapp.net") {
+            for (lid, mapped_pn) in &self.lid_to_pn {
+                if mapped_pn == pn {
+                    aliases.push(format!("{lid}@lid"));
+                }
+            }
+        } else if let Some(lid) = chat.strip_suffix("@lid")
+            && let Some(pn) = self.lid_to_pn.get(lid)
+        {
+            aliases.push(format!("{pn}@s.whatsapp.net"));
+        }
+
+        let now = crate::util::now();
+        let archive = self
+            .archive
+            .block_delivery_signals(&chat, &aliases, now)
+            .unwrap_or_default();
+        let signals = crate::block_detect::BlockSignals {
+            chat: chat.clone(),
+            picture,
+            had_picture_before,
+            status,
+            has_presence,
+            archive,
+            we_blocked_them: we_blocked_them || self.blocklist.contains(&chat),
+        };
+        let report = crate::block_detect::evaluate(&signals, now);
+        self.emit(Event::BlockStatus {
+            chat,
+            report: Box::new(report),
+            manual,
+        });
+    }
+
     /// Restore composed content if the block arrived after the UI queued a send.
     pub(super) fn refuse_blocked(&self, command: Command) {
         let (chat, quoting, unsent) = match command {

@@ -3885,10 +3885,41 @@ impl App {
                     && let Some(Dialog::ConfirmBlock { chat, .. }) = &mut self.dialog
                     && chat == &from
                 {
-                    *chat = to;
+                    *chat = to.clone();
+                }
+                if let Some(mut report) = self.block_status.remove(&from) {
+                    report.chat = to.clone();
+                    self.block_status.insert(to.clone(), report);
+                }
+                if let Some(at) = self.block_check_at.remove(&from) {
+                    self.block_check_at.insert(to.clone(), at);
+                }
+                if self.block_checking.remove(&from) {
+                    self.block_checking.insert(to);
                 }
                 self.blocklist = state;
                 self.apply_backend_event(Event::Chats(chats), live);
+            }
+            Event::BlockStatus {
+                chat,
+                mut report,
+                manual,
+            } => {
+                self.block_checking.remove(&chat);
+                let live_presence = self
+                    .presence
+                    .get(&chat)
+                    .is_some_and(|p| p.online || p.last_seen.is_some());
+                if live_presence || self.blocklist.contains(&chat) {
+                    report.likelihood = crate::block_detect::BlockLikelihood::None;
+                    report.reasons.clear();
+                }
+                let toast = (live && manual && !self.events_hidden)
+                    .then(|| report.manual_toast(self.locale, &self.display_name(&chat)));
+                self.block_status.insert(chat, *report);
+                if let Some(toast) = toast {
+                    self.toast(toast);
+                }
             }
             Event::Link(status) => self.handle_link(status, live),
             Event::Me {
@@ -4224,6 +4255,9 @@ impl App {
                 }
             }
             Event::Incoming { chat, message } => {
+                if !message.from_me && !chat.ends_with("@g.us") {
+                    self.block_status.remove(&chat);
+                }
                 self.maybe_notify(&chat, &message);
                 self.maybe_auto_reply(&chat, &message);
             }
@@ -4325,6 +4359,16 @@ impl App {
             }
             Event::MessageUpdated(message) => {
                 let message = *message;
+                if !message.chat.ends_with("@g.us")
+                    && ((message.from_me
+                        && matches!(
+                            message.status,
+                            Delivery::Delivered | Delivery::Read | Delivery::Played
+                        ))
+                        || !message.from_me)
+                {
+                    self.block_status.remove(&message.chat);
+                }
                 // The starred panel holds its own copy. An edit has to
                 // replace that row, or the open list keeps the old text.
                 let in_starred = self.starred.iter().any(|entry| {
@@ -4418,6 +4462,10 @@ impl App {
                 sender,
                 activity,
             } => {
+                if activity.is_some() && !chat.ends_with("@g.us") {
+                    self.block_status.remove(&chat);
+                    self.block_status.remove(&sender);
+                }
                 let typers = self.typing.entry(chat).or_default();
                 typers.retain(|(who, _, _)| *who != sender);
                 if let Some(activity) = activity {
@@ -4486,9 +4534,17 @@ impl App {
                 } else {
                     self.gb.known_online.remove(&id);
                 }
+                if online || last_seen.is_some() {
+                    self.block_status.remove(&id);
+                }
                 self.presence.insert(id, Presence { online, last_seen });
             }
             Event::Avatar { id, full, path } => {
+                let avatar_missing = path.is_none() && !full;
+                let avatar_chat = id.clone();
+                if path.is_some() {
+                    self.block_status.remove(&id);
+                }
                 // A changed picture arrives under the file name of the one it
                 // replaces, which egui would otherwise keep showing.
                 self.stale_images
@@ -4520,6 +4576,12 @@ impl App {
                             String::new(),
                         ));
                     }
+                }
+                if live
+                    && avatar_missing
+                    && self.open_chat.as_deref() == Some(avatar_chat.as_str())
+                {
+                    self.maybe_auto_check_blocked(&avatar_chat);
                 }
             }
             Event::Gifs {
@@ -7141,8 +7203,107 @@ impl App {
             self.mark_settings_dirty();
         }
         if self.account().settings.last_chat.as_deref() != Some(id.as_str()) {
-            self.account_mut().settings.last_chat = Some(id);
+            self.account_mut().settings.last_chat = Some(id.clone());
             self.account_mut().mark_settings_dirty();
+        }
+        self.maybe_auto_check_blocked(&id);
+    }
+
+    /// Cached block-detection report for a 1:1 contact, ignored if we blocked them.
+    pub fn block_report(&self, chat: &str) -> Option<&crate::block_detect::BlockCheckReport> {
+        if self.blocklist.contains(chat) {
+            return None;
+        }
+        self.block_status.get(chat)
+    }
+
+    /// Dispatches a protocol + archive probe to check if `chat` has blocked us.
+    pub(crate) fn check_contact_blocked(&mut self, chat: ChatId, manual: bool) {
+        if !crate::blocking::eligible(&chat, self.me.as_deref(), self.me_lid.as_deref()) {
+            return;
+        }
+        if self.blocklist.contains(&chat) {
+            self.block_status.remove(&chat);
+            if manual {
+                self.toast(
+                    crate::i18n::gettext(self.locale, "You have blocked this contact.")
+                        .into_owned(),
+                );
+            }
+            return;
+        }
+        if !self.is_connected() {
+            if manual {
+                self.toast_error(
+                    crate::i18n::gettext(
+                        self.locale,
+                        "Connect to WhatsApp to check if this contact blocked you.",
+                    )
+                    .into_owned(),
+                );
+            }
+            return;
+        }
+        const AUTO_COOLDOWN: Duration = Duration::from_secs(300);
+        if !manual {
+            if self.block_checking.contains(&chat) {
+                return;
+            }
+            if self
+                .block_check_at
+                .get(&chat)
+                .is_some_and(|at| at.elapsed() < AUTO_COOLDOWN)
+            {
+                return;
+            }
+        }
+        self.block_check_at.insert(chat.clone(), Instant::now());
+        self.block_checking.insert(chat.clone());
+        let has_presence = self
+            .presence
+            .get(&chat)
+            .is_some_and(|p| p.online || p.last_seen.is_some());
+        let we_blocked_them = self.blocklist.contains(&chat);
+        self.backend.send(Command::CheckContactBlocked {
+            chat,
+            manual,
+            has_presence,
+            we_blocked_them,
+        });
+    }
+
+    /// Runs a silent, rate-limited block probe when opening a direct chat that
+    /// shows suspicious signs (stuck 1-tick outgoing message or missing avatar)
+    /// and has no live presence.
+    fn maybe_auto_check_blocked(&mut self, chat: &str) {
+        if !self.is_connected()
+            || self.blocklist.contains(chat)
+            || !crate::blocking::eligible(chat, self.me.as_deref(), self.me_lid.as_deref())
+        {
+            return;
+        }
+        if self
+            .presence
+            .get(chat)
+            .is_some_and(|p| p.online || p.last_seen.is_some())
+        {
+            return;
+        }
+        let now = crate::util::now();
+        let has_stuck_last = self.chat(chat).is_some_and(|c| {
+            c.last.as_ref().is_some_and(|last| {
+                last.from_me
+                    && last.status == Delivery::Sent
+                    && now.saturating_sub(c.last_activity)
+                        >= crate::block_detect::MIN_STUCK_AGE_SECS
+            })
+        });
+        let missing_avatar = self
+            .avatars
+            .get(chat)
+            .is_some_and(|path| path.is_none());
+        if has_stuck_last || missing_avatar {
+            self.check_contact_blocked(chat.to_owned(), false);
         }
     }
 
@@ -8277,6 +8438,9 @@ impl App {
                 if self.is_connected() && self.blocklist.editable() {
                     self.backend.send(Command::SetBlocked { chat, blocked });
                 }
+            }
+            Action::CheckContactBlocked { chat, manual } => {
+                self.check_contact_blocked(chat, manual);
             }
             Action::Open(page) => {
                 let opens_chats = page == Page::Chats;

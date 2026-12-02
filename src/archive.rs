@@ -3028,6 +3028,109 @@ impl Archive {
         Ok(())
     }
 
+    /// Computes local delivery and shared-group activity signals for detecting
+    /// whether a 1:1 contact has blocked us.
+    pub fn block_delivery_signals(
+        &self,
+        chat: &str,
+        aliases: &[String],
+        now: i64,
+    ) -> Result<crate::block_detect::ArchiveBlockSignals> {
+        let mut ids: Vec<String> = Vec::with_capacity(1 + aliases.len());
+        ids.push(chat.to_owned());
+        for alias in aliases {
+            if !alias.is_empty() && !ids.iter().any(|existing| existing == alias) {
+                ids.push(alias.clone());
+            }
+        }
+        let placeholders = (0..ids.len())
+            .map(|i| format!("?{}", i + 1))
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        // 1. Latest positive proof of delivery or reply in the direct chat.
+        let last_ok_sql = format!(
+            "SELECT MAX(timestamp) FROM messages
+             WHERE chat IN ({placeholders})
+               AND ((from_me = 1 AND status IN (3, 4, 5)) OR from_me = 0)
+               AND COALESCE(json_extract(content, '$.kind'), '') NOT IN ('system', 'call')"
+        );
+        let last_delivery_or_reply_ts: Option<i64> = self
+            .connection
+            .query_row(
+                &last_ok_sql,
+                rusqlite::params_from_iter(ids.iter()),
+                |row| row.get(0),
+            )?;
+
+        // 2. Outgoing messages stuck at Sent (status = 2) after the latest
+        //    positive delivery/reply, and older than MIN_STUCK_AGE_SECS.
+        let last_ok = last_delivery_or_reply_ts.unwrap_or(0);
+        let cutoff = now - crate::block_detect::MIN_STUCK_AGE_SECS;
+        let stuck_sql = format!(
+            "SELECT COUNT(*), MIN(timestamp) FROM messages
+             WHERE chat IN ({placeholders})
+               AND from_me = 1
+               AND status = 2
+               AND timestamp > ?{}
+               AND timestamp <= ?{}
+               AND COALESCE(json_extract(content, '$.kind'), '') NOT IN ('system', 'call')",
+            ids.len() + 1,
+            ids.len() + 2
+        );
+        let mut stuck_params: Vec<rusqlite::types::Value> = ids
+            .iter()
+            .map(|id| rusqlite::types::Value::Text(id.clone()))
+            .collect();
+        stuck_params.push(rusqlite::types::Value::Integer(last_ok));
+        stuck_params.push(rusqlite::types::Value::Integer(cutoff));
+        let (stuck_count_i64, oldest_stuck_sent_ts): (i64, Option<i64>) = self
+            .connection
+            .query_row(
+                &stuck_sql,
+                rusqlite::params_from_iter(stuck_params),
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+        let stuck_sent_count = u32::try_from(stuck_count_i64.max(0)).unwrap_or(u32::MAX);
+
+        // 3. Cross-group internet proof: did this contact post in any shared
+        //    group at least 30s after our oldest stuck direct message?
+        let group_active_after_stuck_sent = if let Some(oldest_ts) = oldest_stuck_sent_ts {
+            let group_sql = format!(
+                "SELECT 1 FROM messages
+                 WHERE chat LIKE '%@g.us'
+                   AND from_me = 0
+                   AND sender IN ({placeholders})
+                   AND timestamp > ?{}
+                   AND COALESCE(json_extract(content, '$.kind'), '') NOT IN ('system', 'call')
+                 LIMIT 1",
+                ids.len() + 1
+            );
+            let mut group_params: Vec<rusqlite::types::Value> = ids
+                .iter()
+                .map(|id| rusqlite::types::Value::Text(id.clone()))
+                .collect();
+            group_params.push(rusqlite::types::Value::Integer(oldest_ts + 30));
+            self.connection
+                .query_row(
+                    &group_sql,
+                    rusqlite::params_from_iter(group_params),
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional()?
+                .is_some()
+        } else {
+            false
+        };
+
+        Ok(crate::block_detect::ArchiveBlockSignals {
+            stuck_sent_count,
+            oldest_stuck_sent_ts,
+            group_active_after_stuck_sent,
+            last_delivery_or_reply_ts,
+        })
+    }
+
     /// Clears all archived data during unlinking.
     pub fn clear(&self) -> Result<()> {
         self.connection.execute_batch(
@@ -6990,5 +7093,65 @@ mod media_path_tests {
             ids(archive.media_docs_links(chat, 2).expect("rows")),
             ["link"]
         );
+    }
+
+    #[test]
+    fn block_delivery_signals_tracks_stuck_sent_and_group_activity() {
+        let archive = Archive::in_memory().expect("opens");
+        let contact = "5511999999999@s.whatsapp.net";
+        let contact_lid = "123456789@lid";
+        let group = "99999@g.us";
+        let now = 1_750_000_000;
+        archive.ensure_chat(contact, "Jonathan").expect("chat");
+        archive.ensure_chat(group, "Grupo").expect("group");
+
+        // Older delivered message does not count as stuck.
+        let mut delivered = super::tests::message(contact, "m1", now - 5000, true);
+        delivered.status = Delivery::Delivered;
+        archive.insert_message(&delivered, None).expect("m1");
+
+        // Two outgoing messages stuck at Sent (> 120s old).
+        let mut stuck1 = super::tests::message(contact, "m2", now - 2000, true);
+        stuck1.status = Delivery::Sent;
+        archive.insert_message(&stuck1, None).expect("m2");
+
+        let mut stuck2 = super::tests::message(contact, "m3", now - 1000, true);
+        stuck2.status = Delivery::Sent;
+        archive.insert_message(&stuck2, None).expect("m3");
+
+        // A very recent Sent message (< 120s) is excluded.
+        let mut fresh = super::tests::message(contact, "m4", now - 30, true);
+        fresh.status = Delivery::Sent;
+        archive.insert_message(&fresh, None).expect("m4");
+
+        let aliases = vec![contact_lid.to_owned()];
+        let sigs = archive
+            .block_delivery_signals(contact, &aliases, now)
+            .expect("signals");
+        assert_eq!(sigs.stuck_sent_count, 2);
+        assert_eq!(sigs.oldest_stuck_sent_ts, Some(now - 2000));
+        assert!(!sigs.group_active_after_stuck_sent);
+
+        // Contact posts in a shared group under their LID alias after stuck1 ->
+        // proves they have active internet!
+        let mut group_msg = super::tests::message(group, "g1", now - 1500, false);
+        group_msg.sender = contact_lid.to_owned();
+        archive.insert_message(&group_msg, None).expect("g1");
+
+        let sigs = archive
+            .block_delivery_signals(contact, &aliases, now)
+            .expect("signals");
+        assert!(sigs.group_active_after_stuck_sent);
+
+        // Once contact replies directly, stuck messages before that reply clear.
+        let reply = super::tests::message(contact, "m5", now - 500, false);
+        archive.insert_message(&reply, None).expect("m5");
+
+        let sigs = archive
+            .block_delivery_signals(contact, &aliases, now)
+            .expect("signals");
+        assert_eq!(sigs.stuck_sent_count, 0);
+        assert_eq!(sigs.oldest_stuck_sent_ts, None);
+        assert!(!sigs.group_active_after_stuck_sent);
     }
 }

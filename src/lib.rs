@@ -14,6 +14,7 @@ pub mod autostart;
 pub mod backdrop;
 pub mod backend;
 pub mod bidi;
+pub mod block_detect;
 pub mod blocking;
 pub mod browser;
 pub mod call_audio;

@@ -1681,7 +1681,15 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
             stamp_galley.clone(),
             stamp_color,
         );
-        let name_width = (right - stamp_galley.size().x - 8.0 - left).max(0.0);
+        let tag_info = if blur_row {
+            None
+        } else {
+            super::blocking::compact_tag_info(app, ui, &chat.id)
+        };
+        let tag_reserve = tag_info
+            .as_ref()
+            .map_or(0.0, |(width, _, _)| width + 6.0);
+        let name_width = (right - stamp_galley.size().x - 8.0 - left - tag_reserve).max(0.0);
         let name_font = if unread {
             theme::semibold(14.5)
         } else {
@@ -1694,6 +1702,19 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
         };
         let name = widgets::line(ui, shown_title, name_font, palette.text, name_width, 1);
         name.paint(ui, pos2(left, name_top), palette.text);
+        if let Some((tag_w, label, likelihood)) = tag_info {
+            let tag_x = (left + name.size().x + 6.0)
+                .min(right - stamp_galley.size().x - 8.0 - tag_w);
+            if tag_x >= left + 20.0 {
+                super::blocking::paint_compact_tag(
+                    app,
+                    ui,
+                    pos2(tag_x, name_top - 1.0),
+                    label.as_ref(),
+                    likelihood,
+                );
+            }
+        }
 
         // Leave room for badges beside the latest-message preview.
         let mut badge_right = right;
@@ -1880,6 +1901,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
             "Copy number",
             &crate::i18n::gettext(app.locale, "Clear chat"),
             &crate::i18n::gettext(app.locale, "Delete chat"),
+            &crate::i18n::gettext(app.locale, "Check if blocked"),
             &super::blocking::label(app, &chat.id),
         ],
         true,
@@ -2398,6 +2420,7 @@ fn context_menu(app: &mut App, ui: &mut egui::Ui, chat: &Chat, palette: &Palette
     // Blocking, clearing and deleting reach WhatsApp and need a connection.
     let connected = app.is_connected();
     super::blocking::menu(app, ui, &chat.id);
+    super::blocking::check_menu_item(app, ui, &chat.id);
     if widgets::menu_item_enabled(
         ui,
         palette,

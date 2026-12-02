@@ -5857,3 +5857,102 @@ msgstr "• Visualização anônima ativa"
 
 msgid "• Deleted by sender (preserved)"
 msgstr "• Apagado pelo remetente (preservado)"
+
+msgid "Possibly blocked"
+msgstr "Possível bloqueio"
+
+msgid "Likely blocked you"
+msgstr "Provavelmente bloqueou você"
+
+msgid "Likely blocked"
+msgstr "Prov. bloqueou"
+
+msgid "Blocked you"
+msgstr "Bloqueou você"
+
+msgid "Check if blocked"
+msgstr "Verificar se me bloqueou"
+
+msgid "Checking block status…"
+msgstr "Verificando bloqueio…"
+
+msgid "This contact restricted access to their profile info. This can happen if they blocked you or changed privacy settings."
+msgstr "Este contato restringiu o acesso às informações de perfil. Isso pode ocorrer por bloqueio ou por privacidade restrita."
+
+msgid "Strong signs this contact blocked you: profile access is denied and your messages are not being delivered."
+msgstr "Fortes indícios de que este contato bloqueou você: o acesso ao perfil foi negado e suas mensagens não estão sendo entregues."
+
+msgid "This contact has blocked you. WhatsApp denied profile access and your direct messages are not being delivered."
+msgstr "Este contato bloqueou você. O WhatsApp negou acesso ao perfil e suas mensagens diretas não estão sendo entregues."
+
+msgid "Profile photo disappeared and now returns unauthorized (401)"
+msgstr "Foto de perfil sumiu e agora retorna não autorizado (401)"
+
+msgid "Profile photo access denied (401)"
+msgstr "Acesso à foto de perfil negado (401)"
+
+msgid "About/bio access denied (401)"
+msgstr "Acesso ao recado/bio negado (401)"
+
+msgid "Online status and last seen unavailable"
+msgstr "Status online e visto por último indisponíveis"
+
+msgid "1 message stuck at 1 tick (not delivered for {duration})"
+msgstr "1 mensagem parada em 1 tique (não entregue há {duration})"
+
+msgid "{count} messages stuck at 1 tick (not delivered for {duration})"
+msgstr "{count} mensagens paradas em 1 tique (não entregues há {duration})"
+
+msgid "Contact sent messages in a shared group afterwards (has active internet)"
+msgstr "Contato enviou mensagens em um grupo em comum depois (está com internet ativa)"
+
+msgid "{name} blocked you (strong protocol evidence)"
+msgstr "{name} bloqueou você (evidências fortes do protocolo)"
+
+msgid "{name} likely blocked you"
+msgstr "{name} provavelmente bloqueou você"
+
+msgid "Possible block by {name} (could also be strict privacy)"
+msgstr "Possível bloqueio por {name} (também pode ser privacidade restrita)"
+
+msgid "No sign of block by {name} (contact just has no profile photo)"
+msgstr "Sem indícios de bloqueio por {name} (contato apenas não tem foto de perfil)"
+
+msgid "No sign of block by {name} (likely offline / no internet)"
+msgstr "Sem indícios de bloqueio por {name} (provavelmente sem internet)"
+
+msgid "No sign that {name} blocked you"
+msgstr "Sem indícios de que {name} bloqueou você"
+
+msgid "No sign of block (contact just has no profile photo)"
+msgstr "Sem indícios de bloqueio (contato apenas não tem foto de perfil)"
+
+msgid "No sign of block (likely offline / no internet)"
+msgstr "Sem indícios de bloqueio (provavelmente sem internet)"
+
+msgid "No sign that this contact blocked you"
+msgstr "Sem indícios de que este contato bloqueou você"
+
+msgid "Connect to WhatsApp to check if this contact blocked you."
+msgstr "Conecte-se ao WhatsApp para verificar se este contato bloqueou você."
+
+msgid "You have blocked this contact."
+msgstr "Você bloqueou este contato."
+
+msgid "1 day"
+msgstr "1 dia"
+
+msgid "{n} days"
+msgstr "{n} dias"
+
+msgid "1 hour"
+msgstr "1 hora"
+
+msgid "{n} hours"
+msgstr "{n} horas"
+
+msgid "1 minute"
+msgstr "1 minuto"
+
+msgid "{n} minutes"
+msgstr "{n} minutos"

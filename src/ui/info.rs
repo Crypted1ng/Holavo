@@ -511,6 +511,7 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
         } else {
             widgets::selectable_rich_text(ui, name, theme::bold(19.0), palette.text);
         }
+        let _ = super::blocking::status_pill(app, ui, id);
         if let Some(phone) = &shown.phone {
             theme::selectable_text(
                 ui,
@@ -702,6 +703,7 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
     ui.add_space(4.0);
     actions(app, ui, shown, mine, editable);
     ui.vertical_centered(|ui| super::blocking::button(app, ui, id, Stop::InfoControl(BLOCK_STOP)));
+    super::blocking::info_block_detection(app, ui, id);
     let describing = app.group_description_edit.take().filter(|_| group_editable);
     if let Some(mut draft) = describing {
         ui.add_space(8.0);

@@ -2946,6 +2946,11 @@ pub enum Action {
         chat: ChatId,
         blocked: bool,
     },
+    /// Probes whether a 1:1 contact has blocked us.
+    CheckContactBlocked {
+        chat: ChatId,
+        manual: bool,
+    },
     Open(Page),
     /// Opens settings, or closes them when they are already showing.
     ToggleSettings,

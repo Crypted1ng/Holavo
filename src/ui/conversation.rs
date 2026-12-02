@@ -562,6 +562,11 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                                     palette.text,
                                                 )
                                                 .rect;
+                                                if let Some(pill) =
+                                                    super::blocking::status_pill(app, ui, &chat.id)
+                                                {
+                                                    text = text.union(pill.rect);
+                                                }
                                             },
                                         );
                                     } else {
@@ -578,17 +583,26 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                             ),
                                             Layout::top_down(Align::Min),
                                             |ui| {
-                                                text = widgets::rich_text(
-                                                    ui,
-                                                    &title,
-                                                    theme::semibold(if palette.vibrant() {
-                                                        14.0
-                                                    } else {
-                                                        15.0
-                                                    }),
-                                                    palette.text,
-                                                )
-                                                .rect;
+                                                ui.horizontal(|ui| {
+                                                    text = widgets::rich_text(
+                                                        ui,
+                                                        &title,
+                                                        theme::semibold(if palette.vibrant() {
+                                                            14.0
+                                                        } else {
+                                                            15.0
+                                                        }),
+                                                        palette.text,
+                                                    )
+                                                    .rect;
+                                                    if let Some(pill) =
+                                                        super::blocking::status_pill(
+                                                            app, ui, &chat.id,
+                                                        )
+                                                    {
+                                                        text = text.union(pill.rect);
+                                                    }
+                                                });
                                                 ui.with_layout(
                                                     Layout::bottom_up(Align::Min),
                                                     |ui| {
@@ -661,9 +675,14 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                 } else {
                     block.rect
                 };
-                let block = ui
+                let mut block = ui
                     .interact(info_rect, ui.id().with("chat-header-info"), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
+                if let Some(report) = app.block_report(&chat.id)
+                    && report.likelihood.is_detected()
+                {
+                    block = block.on_hover_text(report.tooltip(app.locale));
+                }
                 if !avatar_clicked && block.clicked() {
                     app.actions.push(Action::OpenInfo(chat.id.clone()));
                 }
@@ -733,6 +752,7 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                             &crate::i18n::gettext(app.locale, "Show media in this chat"),
                             &crate::i18n::gettext(app.locale, "Selective cleanup…"),
                             close_label.as_ref(),
+                            &crate::i18n::gettext(app.locale, "Check if blocked"),
                             &super::blocking::label(app, &chat.id),
                         ],
                         true,
@@ -826,6 +846,7 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                 }));
                             }
                             super::blocking::menu(app, ui, &chat.id);
+                            super::blocking::check_menu_item(app, ui, &chat.id);
                             // Clearing reaches the phone, so it waits for a
                             // connection, as deleting does in the chat list.
                             if widgets::menu_item_enabled(

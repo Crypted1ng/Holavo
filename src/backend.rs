@@ -182,6 +182,22 @@ pub enum Command {
         blocked: bool,
         result: Result<(), ()>,
     },
+    /// Probes protocol + archive signals to check whether a 1:1 contact has blocked us.
+    CheckContactBlocked {
+        chat: ChatId,
+        manual: bool,
+        has_presence: bool,
+        we_blocked_them: bool,
+    },
+    /// Internal reply from the async profile-picture + usync probe.
+    ContactBlockProbeFinished {
+        chat: ChatId,
+        manual: bool,
+        has_presence: bool,
+        we_blocked_them: bool,
+        picture: crate::block_detect::PictureAccess,
+        status: crate::block_detect::StatusAccess,
+    },
     RefreshPoll {
         chat: ChatId,
         message: String,
@@ -1407,6 +1423,12 @@ pub enum Event {
         to: ChatId,
         chats: Vec<Chat>,
         state: crate::blocking::Blocklist,
+    },
+    /// Result of probing whether a 1:1 contact has blocked us.
+    BlockStatus {
+        chat: ChatId,
+        report: Box<crate::block_detect::BlockCheckReport>,
+        manual: bool,
     },
     /// The phone's "Disable link previews", sent at start and on every change.
     LinkPreviewsDisabled(bool),
