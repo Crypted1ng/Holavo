@@ -145,7 +145,9 @@ cargo run --features demo -- --demo
 ## Contributors
 
 - **[Lucas Apolinário](https://github.com/lucasapolinarioo)**: ZapFast Plus maintainer
+<!-- FORK-CONTRIBUTORS:START -->
 - **[9M2PJU](https://github.com/9M2PJU)**: Arch Linux AUR packaging (`zapfast-plus`, `zapfast-plus-bin`, `zapfast-plus-git`, [PR #1](https://github.com/lucasapolinarioo/zapfast-plus/pull/1))
+<!-- FORK-CONTRIBUTORS:END -->
 - **[Carmine Paolino](https://paolino.me)** and all upstream [crmne/zapfast](https://github.com/crmne/zapfast) contributors
 
 ## Disclaimer and license

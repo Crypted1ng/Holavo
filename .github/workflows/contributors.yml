@@ -1,0 +1,100 @@
+name: Update Fork Contributors
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-contributors:
+    if: github.repository == 'lucasapolinarioo/zapfast-plus' && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Sync merged PR contributors in README.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+
+          repo = os.environ["REPO"]
+          token = os.environ["GH_TOKEN"]
+          owner = repo.split("/")[0].lower()
+
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "zapfast-plus-contributors",
+          }
+
+          pulls = []
+          page = 1
+          while True:
+              url = f"https://api.github.com/repos/{repo}/pulls?state=closed&per_page=100&page={page}"
+              req = urllib.request.Request(url, headers=headers)
+              with urllib.request.urlopen(req) as resp:
+                  batch = json.loads(resp.read().decode("utf-8"))
+              if not batch:
+                  break
+              pulls.extend(batch)
+              if len(batch) < 100:
+                  break
+              page += 1
+
+          by_user = {}
+          for pr in sorted(pulls, key=lambda p: p.get("number", 0)):
+              if not pr.get("merged_at"):
+                  continue
+              user = pr.get("user") or {}
+              login = user.get("login") or ""
+              if not login or login.lower() == owner or user.get("type") == "Bot" or login.endswith("[bot]"):
+                  continue
+              by_user.setdefault(login, []).append((pr["number"], pr["html_url"], pr.get("title", "")))
+
+          with open("README.md", "r", encoding="utf-8") as f:
+              readme = f.read()
+
+          start_tag = "<!-- FORK-CONTRIBUTORS:START -->"
+          end_tag = "<!-- FORK-CONTRIBUTORS:END -->"
+          if start_tag not in readme or end_tag not in readme:
+              raise SystemExit("Contributor markers missing from README.md")
+
+          lines = [start_tag]
+          for login, prs in by_user.items():
+              if login == "9M2PJU" and prs[0][0] == 1:
+                  extra = ""
+                  if len(prs) > 1:
+                      extra = ", " + ", ".join(f"[PR #{n}]({u})" for n, u, _ in prs[1:])
+                  lines.append(
+                      f"- **[9M2PJU](https://github.com/9M2PJU)**: Arch Linux AUR packaging (`zapfast-plus`, `zapfast-plus-bin`, `zapfast-plus-git`, [PR #1](https://github.com/lucasapolinarioo/zapfast-plus/pull/1){extra})"
+                  )
+              else:
+                  pr_links = ", ".join(f"[PR #{n}]({u})" for n, u, _ in prs)
+                  lines.append(f"- **[{login}](https://github.com/{login})**: {pr_links}")
+          lines.append(end_tag)
+
+          updated_block = "\n".join(lines)
+          new_readme = re.sub(
+              re.escape(start_tag) + r".*?" + re.escape(end_tag),
+              updated_block,
+              readme,
+              flags=re.S,
+          )
+          if new_readme != readme:
+              with open("README.md", "w", encoding="utf-8") as f:
+                  f.write(new_readme)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          if ! git diff --cached --quiet; then
+            git commit -m "docs(readme): update fork contributors"
+            git push origin main
+          fi
