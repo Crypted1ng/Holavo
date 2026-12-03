@@ -1,35 +1,51 @@
-name: Feature request
-description: Suggest an improvement to the app.
+name: Feature Request
+description: Suggest a new feature, privacy option, or UX improvement for ZapFast Plus.
+title: "[Feature]: "
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea to make **ZapFast Plus** better? Describe the use case clearly below.
   - type: checkboxes
     id: checks
     attributes:
-      label: Before requesting
+      label: Pre-flight Checklist
       options:
-        - label: I searched open and closed issues for this request.
+        - label: I searched open and closed issues to make sure this hasn't already been requested.
           required: true
-        - label: I read the project boundaries in CONTRIBUTING.md.
-          required: true
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Privacy & Ghost Mode
+        - Status & Media
+        - Chats & Groups
+        - Calls & Audio
+        - Stickers & Editor
+        - Desktop, Tray & Notifications
+        - Performance & Packaging
+        - Other
+    validations:
+      required: true
   - type: textarea
     id: problem
     attributes:
-      label: What problem should ZapFast solve?
-      description: Explain what you are trying to do and what stops you.
-      placeholder: "When I ..., I cannot ..., so I currently have to ..."
+      label: What problem or need does this address?
+      description: Explain what you are trying to do today and what is missing.
+      placeholder: "When I ..., I can't ..., so I currently have to ..."
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: What would a good solution look like?
-      description: Include other options you tried, how often you need this, and how the official WhatsApp apps handle it.
+      label: Proposed Solution
+      description: Describe how you envision this feature working in ZapFast Plus.
     validations:
       required: true
   - type: textarea
-    id: fit
+    id: context
     attributes:
-      label: Why does this fit ZapFast?
-      description: Explain why it belongs in a small, native WhatsApp client.
-    validations:
-      required: true
+      label: Additional Context or Mockups (Optional)
+      description: Add any screenshots, references, or extra details here.

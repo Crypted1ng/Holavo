@@ -1,56 +1,96 @@
-name: Bug report
-description: Something does not work, or the app crashed or vanished.
+name: Bug Report
+description: Report a bug, crash, UI glitch, or broken behavior in ZapFast Plus.
+title: "[Bug]: "
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Please include the log from ZapFast's last run:
-
-        - Linux: `~/.local/state/zapfast/zapfast.log`
-        - macOS: `~/Library/Application Support/me.paolino.zapfast/zapfast.log`
-        - Windows: `%LOCALAPPDATA%\paolino\zapfast\data\zapfast.log`
-
-        If the app crashed or vanished, include `panic.log` from the same folder.
-        The log leaves out message contents and phone numbers. Do not attach
-        screenshots of real conversations; crop and redact anything personal.
+        Thanks for reporting a bug in **ZapFast Plus**! Please fill out the fields below so we can reproduce and fix it quickly.
+        > **Privacy tip:** Never attach unredacted screenshots of private conversations or personal phone numbers.
+  - type: checkboxes
+    id: precheck
+    attributes:
+      label: Pre-flight Checklist
+      options:
+        - label: I checked the [latest release](https://github.com/lucasapolinarioo/zapfast-plus/releases) and open issues to make sure this isn't already fixed or reported.
+          required: true
   - type: input
     id: version
     attributes:
-      label: ZapFast version and how you installed it
-      placeholder: "0.16.2 from the AUR / the DMG / the Windows installer / the Flatpak bundle"
+      label: ZapFast Plus Version
+      description: Found in Settings > About (e.g. `v0.25.0`).
+      placeholder: "v0.25.0"
     validations:
       required: true
   - type: dropdown
     id: os
     attributes:
-      label: Operating system
+      label: Operating System
       options:
+        - Windows
         - Linux
         - macOS
-        - Windows
+    validations:
+      required: true
+  - type: dropdown
+    id: install_method
+    attributes:
+      label: Installation Method
+      options:
+        - Windows Installer (.msi)
+        - Windows Portable (.zip)
+        - Linux AppImage
+        - Linux .deb (Debian / Ubuntu)
+        - Linux .rpm (Fedora / openSUSE)
+        - Linux Flatpak
+        - Linux AUR (zapfast-plus / zapfast-plus-bin)
+        - Linux Tarball (.tar.gz)
+        - macOS Universal (.dmg)
+        - Built from source
     validations:
       required: true
   - type: input
     id: os_details
     attributes:
-      label: System details
-      description: Distribution and desktop on Linux, or the OS version.
-      placeholder: "Arch, Hyprland / macOS 15.6 / Windows 11 24H2"
+      label: System Details
+      description: OS version, Linux distro/desktop environment, or display setup.
+      placeholder: "Windows 11 24H2 / Arch Linux (Hyprland) / macOS 15.6"
     validations:
       required: true
   - type: textarea
-    id: what
+    id: steps
     attributes:
-      label: What did you do, and what happened instead?
-      placeholder: "1. Opened a chat. 2. Clicked a photo. 3. Nothing opened."
+      label: Steps to Reproduce
+      description: Clear numbered steps to trigger the issue.
+      placeholder: |
+        1. Open a group chat.
+        2. Click a 1080p video.
+        3. Play it inside the viewer.
     validations:
       required: true
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: Expected vs Actual Behavior
+      description: What did you expect to happen, and what happened instead?
+      placeholder: |
+        Expected: ...
+        Actual: ...
+    validations:
+      required: true
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshots or Screen Recording (Optional)
+      description: Drag and drop screenshots or short clips here (blur/crop any personal info).
   - type: textarea
     id: log
     attributes:
-      label: zapfast.log
-      description: Reproduce the problem, quit the app, then paste the whole file here (and panic.log, if there is one). Paths are above.
+      label: Logs (`zapfast.log` / `panic.log`)
+      description: |
+        If the app crashed, froze, or failed to sync/notify, please attach your log (it omits message contents and phone numbers):
+        - **Linux:** `~/.local/state/zapfast/zapfast.log`
+        - **Windows:** `%LOCALAPPDATA%\paolino\zapfast\data\zapfast.log`
+        - **macOS:** `~/Library/Application Support/me.paolino.zapfast/zapfast.log`
       render: text
-    validations:
-      required: true

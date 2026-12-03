@@ -1,8 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Contribution and project scope
-    url: https://github.com/crmne/zapfast/blob/main/CONTRIBUTING.md
-    about: Check product boundaries and contribution requirements before opening an issue or pull request.
-  - name: Documentation
-    url: https://zapfast.rocks
-    about: Install steps, settings, and where ZapFast keeps its files and logs.
+  - name: Discord Community (Support & Questions)
+    url: https://discord.gg/8MnXbuKWaq
+    about: Get help, ask questions, and discuss ZapFast Plus with the community (EN | PT | ES).
+  - name: Latest Releases
+    url: https://github.com/lucasapolinarioo/zapfast-plus/releases
+    about: Check if your issue is already fixed in the newest ZapFast Plus release before opening a report.
+  - name: Documentation & Features
+    url: https://github.com/lucasapolinarioo/zapfast-plus#readme
+    about: Installation instructions, supported platforms, and ZapFast Plus features overview.
