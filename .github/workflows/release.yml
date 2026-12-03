@@ -379,6 +379,7 @@ jobs:
   publish:
     name: GitHub release
     needs: [build, macos, linux-packages, flatpak]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.linux-packages.result == 'success' && needs.flatpak.result == 'success' }}
     runs-on: ubuntu-latest
     environment: ${{ github.repository == 'crmne/zapfast' && 'release-signing' || '' }}
     permissions:

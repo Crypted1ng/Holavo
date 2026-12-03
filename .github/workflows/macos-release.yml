@@ -1,0 +1,121 @@
+name: macOS Release Asset
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach macOS DMG to (e.g. v0.25.0)"
+        required: true
+        type: string
+      runner:
+        description: "macOS runner label"
+        required: false
+        default: "macos-latest"
+        type: choice
+        options:
+          - macos-latest
+          - macos-15
+          - macos-14
+          - macos-15-intel
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+env:
+  CARGO_TERM_COLOR: always
+  ZAPFAST_GIPHY_KEY: ${{ secrets.ZAPFAST_GIPHY_KEY || secrets.FASTSAPP_GIPHY_KEY }}
+
+jobs:
+  macos:
+    name: Build & attach macOS DMG (${{ inputs.tag }} on ${{ inputs.runner }})
+    runs-on: ${{ inputs.runner }}
+    env:
+      APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Build both architectures
+        run: |
+          cargo build --locked --release --target aarch64-apple-darwin
+          cargo build --locked --release --target x86_64-apple-darwin
+
+      - name: Universal binary
+        run: |
+          mkdir -p universal
+          lipo -create \
+            target/aarch64-apple-darwin/release/zapfast \
+            target/x86_64-apple-darwin/release/zapfast \
+            -output universal/zapfast
+          rm -rf target
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+      - name: Install native packaging
+        run: gem install native-packages --version 0.11.0 --no-document
+
+      - name: App bundle
+        run: |
+          version="${{ inputs.tag }}"
+          version="${version#v}"
+          mkdir -p dist/macos-input
+          bash packaging/macos/bundle.sh universal/zapfast dist/macos-input/ZapFast.app "$version"
+          cp README.md LICENSE THIRD-PARTY-NOTICES.md dist/macos-input/
+
+      - name: Package macOS app
+        run: |
+          version="${{ inputs.tag }}"
+          version="${version#v}"
+          native-packages build \
+            --version "$version" --target macos-universal --defer-recipes \
+            --output "$RUNNER_TEMP/macos-packages"
+          cp "$RUNNER_TEMP/macos-packages/packages/macos-universal/dmg/"*.dmg dist/
+
+      - name: Verify the notarized release app
+        if: ${{ env.APPLE_CERTIFICATE_P12 != '' && env.APPLE_ID != '' }}
+        run: bash packaging/macos/verify.sh "dist/zapfast-${{ inputs.tag }}-macos-universal.dmg"
+
+      - name: Verify the unsigned universal macOS DMG
+        if: ${{ env.APPLE_CERTIFICATE_P12 == '' || env.APPLE_ID == '' }}
+        run: |
+          dmg="dist/zapfast-${{ inputs.tag }}-macos-universal.dmg"
+          test -f "$dmg"
+          hdiutil verify "$dmg"
+          mount="$(mktemp -d)"
+          trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true; rmdir "$mount" 2>/dev/null || true' EXIT
+          hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mount" >/dev/null
+          app="$mount/ZapFast.app"
+          test -d "$app"
+          codesign --verify --strict --deep "$app"
+          lipo "$app/Contents/MacOS/zapfast" -verify_arch x86_64 arm64
+
+      - name: Attest macOS package
+        uses: crmne/native-packages/.github/actions/attest@25a4214d2f203357c84b069f39de7c17c0be6253 # v0.11.0
+        with:
+          subject-path: dist/*.dmg
+
+      - name: Attach DMG and update checksums on GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          dmg="dist/zapfast-${TAG}-macos-universal.dmg"
+          gh release upload "$TAG" "$dmg" --clobber
+          if gh release download "$TAG" -p "checksums.txt" -D dist --clobber 2>/dev/null; then
+            grep -v "zapfast-${TAG}-macos-universal.dmg" dist/checksums.txt > dist/checksums.new || true
+            (cd dist && sha256sum "zapfast-${TAG}-macos-universal.dmg") >> dist/checksums.new
+            LC_ALL=C sort -k2 dist/checksums.new > dist/checksums.txt
+            gh release upload "$TAG" dist/checksums.txt --clobber
+          fi
