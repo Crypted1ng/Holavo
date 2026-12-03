@@ -345,6 +345,10 @@ fn own_preview(ui: &mut egui::Ui, app: &mut App, call: &CallUpdate, palette: &Pa
             &image,
         );
         egui::Image::new((texture, size))
+            .uv(mirror_uv_x(Rect::from_min_max(
+                egui::pos2(0.0, 0.0),
+                egui::pos2(1.0, 1.0),
+            )))
             .corner_radius(CornerRadius::same(12))
             .paint_at(ui, at);
         ui.painter().rect_stroke(
@@ -1034,7 +1038,7 @@ fn group_live(
                     if let Some(kept) = kept {
                         app.call_member_textures.insert(person.id.clone(), kept);
                     }
-                    video_tile(ui, &person.name, texture, image_size(&image), rect);
+                    video_tile(ui, &person.name, texture, image_size(&image), rect, false);
                 }
                 None => person_tile(ui, locale, palette, person, rect),
             },
@@ -1047,7 +1051,7 @@ fn group_live(
                     "zapfast-call-local",
                     &image,
                 );
-                video_tile(ui, &you, texture, image_size(&image), rect);
+                video_tile(ui, &you, texture, image_size(&image), rect, true);
                 if call.muted {
                     muted_badge(ui, palette, rect);
                 }
@@ -1124,9 +1128,18 @@ fn notes_height(call: &CallUpdate) -> f32 {
 /// A member's tile while their camera is on: the picture fills it, cropped
 /// to its shape as WhatsApp's grid does, with their name on a plate in the
 /// corner.
-fn video_tile(ui: &mut egui::Ui, name: &str, texture: egui::TextureId, size: Vec2, rect: Rect) {
+fn video_tile(
+    ui: &mut egui::Ui,
+    name: &str,
+    texture: egui::TextureId,
+    size: Vec2,
+    rect: Rect,
+    mirror_x: bool,
+) {
+    let uv = cover_uv(size, rect.size());
+    let uv = if mirror_x { mirror_uv_x(uv) } else { uv };
     egui::Image::new((texture, rect.size()))
-        .uv(cover_uv(size, rect.size()))
+        .uv(uv)
         .corner_radius(CornerRadius::same(14))
         .paint_at(ui, rect);
     let label = ui
@@ -1171,6 +1184,14 @@ fn cover_uv(image: Vec2, tile: Vec2) -> Rect {
             egui::pos2(1.0, (1.0 + keep) / 2.0),
         )
     }
+}
+
+/// Flips a texture region horizontally while leaving its crop and vertical range unchanged.
+fn mirror_uv_x(uv: Rect) -> Rect {
+    Rect::from_min_max(
+        egui::pos2(uv.max.x, uv.min.y),
+        egui::pos2(uv.min.x, uv.max.y),
+    )
 }
 
 /// One person's tile on a group call: their picture and name, dimmed while
@@ -1308,6 +1329,15 @@ fn call_texture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mirroring_uv_reverses_only_the_horizontal_range() {
+        let crop = Rect::from_min_max(egui::pos2(0.2, 0.1), egui::pos2(0.8, 0.9));
+        assert_eq!(
+            mirror_uv_x(crop),
+            Rect::from_min_max(egui::pos2(0.8, 0.1), egui::pos2(0.2, 0.9))
+        );
+    }
 
     #[test]
     fn tiles_fill_the_room_without_overlapping() {
