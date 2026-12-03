@@ -58,6 +58,18 @@ body:
       placeholder: "Windows 11 24H2 / Arch Linux (Hyprland) / macOS 15.6"
     validations:
       required: true
+  - type: dropdown
+    id: mobile_device
+    attributes:
+      label: Linked Mobile Device / WhatsApp App
+      description: Which phone and WhatsApp app is linked to ZapFast Plus?
+      options:
+        - Android (WhatsApp)
+        - iOS / iPhone (WhatsApp)
+        - Android (WhatsApp Business)
+        - iOS / iPhone (WhatsApp Business)
+    validations:
+      required: true
   - type: textarea
     id: steps
     attributes:
