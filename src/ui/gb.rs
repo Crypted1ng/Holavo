@@ -889,11 +889,27 @@ fn productivity_section(app: &App) -> Section {
                 theme::regular(12.0),
                 palette.secondary,
             );
-            if app.settings.gb.scheduled_messages.is_empty() {
+            let account_id = &app.account().id;
+            let account_count = app.accounts.len();
+            let scheduled: Vec<crate::gb::ScheduledMessage> = app
+                .settings
+                .gb
+                .scheduled_messages
+                .iter()
+                .filter(|item| {
+                    crate::gb::belongs_to_account(
+                        item.account_id.as_ref(),
+                        account_id,
+                        account_count,
+                    )
+                })
+                .cloned()
+                .collect();
+            if scheduled.is_empty() {
                 theme::text(ui, gettext(app.locale, "No scheduled messages."), theme::regular(12.0), palette.dim);
             } else {
                 let mut cancel_id = None;
-                for item in &app.settings.gb.scheduled_messages {
+                for item in &scheduled {
                     ui.horizontal(|ui| {
                         theme::text(
                             ui,
@@ -943,11 +959,27 @@ fn productivity_section(app: &App) -> Section {
                 theme::regular(12.0),
                 palette.secondary,
             );
-            if app.settings.gb.reminders.is_empty() {
+            let account_id = &app.account().id;
+            let account_count = app.accounts.len();
+            let reminders: Vec<crate::gb::MessageReminder> = app
+                .settings
+                .gb
+                .reminders
+                .iter()
+                .filter(|rem| {
+                    crate::gb::belongs_to_account(
+                        rem.account_id.as_ref(),
+                        account_id,
+                        account_count,
+                    )
+                })
+                .cloned()
+                .collect();
+            if reminders.is_empty() {
                 theme::text(ui, gettext(app.locale, "No pending reminders."), theme::regular(12.0), palette.dim);
             } else {
                 let mut cancel_rem = None;
-                for rem in &app.settings.gb.reminders {
+                for rem in &reminders {
                     ui.horizontal(|ui| {
                         theme::text(
                             ui,
@@ -1321,10 +1353,7 @@ fn media_status_section(app: &App) -> Section {
     let hidden_media_chats = app
         .settings
         .gb
-        .chat_media_visibility
-        .values()
-        .filter(|v| !v.is_default())
-        .count();
+        .media_visibility_count_for_account(&app.account().id);
     s.row(
         translated(locale, "Per-chat media visibility"),
         gettext(
@@ -1606,7 +1635,10 @@ fn interface_section(app: &App) -> Section {
     );
 
     // #30 Papel de parede diferente por conversa
-    let wp_count = app.settings.gb.chat_wallpapers.len();
+    let wp_count = app
+        .settings
+        .gb
+        .chat_wallpapers_count_for_account(&app.account().id);
     s.row(
         gettext(locale, "Per-chat wallpaper").into_owned(),
         gettext(locale, "{count} chat(s) with a custom wallpaper. Also accessible from the \"More\" menu at the top of each chat.").replace("{count}", &wp_count.to_string()),
@@ -1733,11 +1765,21 @@ fn interface_section(app: &App) -> Section {
 /// Renders fired reminder banners at the top of the conversation area (#20).
 pub fn reminder_banner(app: &mut App, ui: &mut egui::Ui) {
     let locale = app.locale;
-    if app.gb.active_reminders.is_empty() {
+    let account_id = &app.account().id;
+    let account_count = app.accounts.len();
+    let list: Vec<crate::gb::MessageReminder> = app
+        .gb
+        .active_reminders
+        .iter()
+        .filter(|rem| {
+            crate::gb::belongs_to_account(rem.account_id.as_ref(), account_id, account_count)
+        })
+        .cloned()
+        .collect();
+    if list.is_empty() {
         return;
     }
     let palette = app.palette;
-    let list = app.gb.active_reminders.clone();
     for rem in list {
         Frame::new()
             .fill(palette.surface_active)
@@ -2242,6 +2284,15 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
     for list in by_sender.values_mut() {
         list.sort_by_key(|s| s.timestamp);
     }
+    let our_ids: Vec<String> = app.our_ids().into_iter().map(str::to_owned).collect();
+    if let Some(pos) = sender_order
+        .iter()
+        .position(|s| our_ids.iter().any(|me| me == s))
+        && pos > 0
+    {
+        let own = sender_order.remove(pos);
+        sender_order.insert(0, own);
+    }
 
     // Flat ordered list of (sender_index, item_index, status_id) for seamless
     // previous/next navigation across statuses and across contacts.
@@ -2268,6 +2319,7 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
         app.gb.status_selected = Some(id.clone());
         app.gb.status_story_started = Some(std::time::Instant::now());
         app.gb.status_story_paused = false;
+        app.gb.status_viewers_open = false;
         app.actions.push(Action::GbMarkStatusViewed(id));
     };
 
@@ -2502,6 +2554,18 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                         theme::medium(11.5),
                                         palette.accent,
                                     );
+                                    ui.add_space(6.0);
+                                    if theme::soft_button(
+                                        ui,
+                                        &palette,
+                                        None,
+                                        &gettext(locale, "Cancel"),
+                                        false,
+                                    )
+                                    .clicked()
+                                    {
+                                        app.actions.push(Action::GbCancelStatusPublish);
+                                    }
                                 });
                             }
                         });
@@ -2533,11 +2597,16 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                 let Some(latest) = list.last() else {
                                     continue;
                                 };
-                                let who = latest
-                                    .sender_name
-                                    .clone()
-                                    .unwrap_or_else(|| app.display_name(sender));
-                                let has_unviewed = list.iter().any(|s| !s.viewed);
+                                let is_own = our_ids.iter().any(|me| me == sender);
+                                let who = if is_own {
+                                    gettext(locale, "My status").into_owned()
+                                } else {
+                                    latest
+                                        .sender_name
+                                        .clone()
+                                        .unwrap_or_else(|| app.display_name(sender))
+                                };
+                                let has_unviewed = !is_own && list.iter().any(|s| !s.viewed);
                                 let has_deleted = list.iter().any(|s| s.deleted_by_sender);
                                 let is_active = active_sender.as_deref() == Some(sender.as_str());
                                 let picture = app.avatar(sender);
@@ -2593,7 +2662,18 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                                     theme::semibold(13.5),
                                                     palette.text,
                                                 );
-                                                let count_txt = if list.len() == 1 {
+                                                let count_txt = if is_own {
+                                                    let views = latest.viewers.len();
+                                                    let views_txt =
+                                                        gettext(locale, "Viewed by {count}")
+                                                            .replace("{count}", &views.to_string());
+                                                    format!(
+                                                        "{views_txt} · {}",
+                                                        crate::gb::format_local_short(
+                                                            latest.timestamp
+                                                        )
+                                                    )
+                                                } else if list.len() == 1 {
                                                     format!(
                                                         "1 status · {}",
                                                         crate::gb::format_local_short(
@@ -2650,10 +2730,15 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                     let sender = &sender_order[s_idx];
                     let contact_list = &by_sender[sender];
                     let entry = &contact_list[i_idx];
-                    let who = entry
-                        .sender_name
-                        .clone()
-                        .unwrap_or_else(|| app.display_name(sender));
+                    let is_own = our_ids.iter().any(|me| me == sender);
+                    let who = if is_own {
+                        gettext(locale, "My status").into_owned()
+                    } else {
+                        entry
+                            .sender_name
+                            .clone()
+                            .unwrap_or_else(|| app.display_name(sender))
+                    };
                     let picture = app.avatar(sender);
                     let watching = app
                         .settings
@@ -2679,7 +2764,10 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                             .gb
                             .status_story_started
                             .get_or_insert_with(std::time::Instant::now);
-                        if app.gb.status_story_paused || reply_focused {
+                        if app.gb.status_story_paused
+                            || reply_focused
+                            || (is_own && app.gb.status_viewers_open)
+                        {
                             (started.elapsed().as_secs_f32() / STORY_SECS).clamp(0.0, 1.0)
                         } else {
                             let frac =
@@ -3223,102 +3311,251 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                         }
                     }
 
-                    // 5. Bottom Reply Bar (Centered quick reactions + harmonious pill input)
-                    let reply_area = Rect::from_min_max(
-                        pos2(content_x, stage_rect.bottom() - reply_bar_h),
-                        pos2(content_x + content_w, stage_rect.bottom() - 12.0),
-                    );
-                    let mut reply_ui = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(reply_area)
-                            .layout(Layout::top_down(Align::Min)),
-                    );
-                    // Mathematically centered quick emoji reactions
-                    reply_ui.horizontal(|ui| {
-                        let reactions = ["😂", "😮", "😍", "😢", "👏", "🔥"];
-                        let btn_size = 34.0;
-                        let gap = 8.0;
-                        ui.spacing_mut().item_spacing.x = gap;
-                        let row_w = reactions.len() as f32 * btn_size
-                            + (reactions.len().saturating_sub(1)) as f32 * gap;
-                        let lead = ((content_w - row_w) / 2.0 - gap).max(0.0);
-                        if lead > 0.0 {
-                            ui.add_space(lead);
-                        }
-                        for emoji in reactions {
-                            if ui
-                                .add(
-                                    egui::Button::new(egui::RichText::new(emoji).size(18.0))
-                                        .min_size(Vec2::splat(btn_size))
-                                        .fill(Color32::from_white_alpha(22))
-                                        .corner_radius(CornerRadius::same(17)),
-                                )
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .clicked()
-                            {
-                                app.actions.push(Action::GbReplyStatus {
-                                    sender: sender.clone(),
-                                    status_id: entry.id.clone(),
-                                    text: emoji.to_owned(),
+                    // 5. Bottom bar: viewer drawer for own status, or reply bar for contacts
+                    if is_own {
+                        let viewer_count = entry.viewers.len();
+                        let pill_label = gettext(locale, "Viewed by {count}")
+                            .replace("{count}", &viewer_count.to_string());
+                        let pill_area = Rect::from_min_max(
+                            pos2(content_x, stage_rect.bottom() - 56.0),
+                            pos2(content_x + content_w, stage_rect.bottom() - 14.0),
+                        );
+                        let mut pill_ui =
+                            ui.new_child(egui::UiBuilder::new().max_rect(pill_area).layout(
+                                Layout::centered_and_justified(egui::Direction::LeftToRight),
+                            ));
+                        let toggle_resp = Frame::new()
+                            .fill(Color32::from_white_alpha(28))
+                            .stroke(Stroke::new(1.0, Color32::from_white_alpha(48)))
+                            .corner_radius(CornerRadius::same(18))
+                            .inner_margin(Margin::symmetric(14, 7))
+                            .show(&mut pill_ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    theme::icon(ui, Icon::Eye, 15.0, Color32::WHITE);
+                                    ui.add_space(4.0);
+                                    theme::text(
+                                        ui,
+                                        &pill_label,
+                                        theme::medium(13.0),
+                                        Color32::WHITE,
+                                    );
                                 });
-                            }
+                            })
+                            .response
+                            .interact(Sense::click())
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if toggle_resp.clicked() {
+                            app.gb.status_viewers_open = !app.gb.status_viewers_open;
                         }
-                    });
-                    reply_ui.add_space(8.0);
-                    let send_size = 40.0;
-                    let input_row_rect = reply_ui
-                        .allocate_exact_size(vec2(content_w, send_size), Sense::hover())
-                        .0;
-                    let mut input_row = reply_ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(input_row_rect)
-                            .layout(Layout::left_to_right(Align::Center)),
-                    );
-                    input_row.spacing_mut().item_spacing.x = 10.0;
-                    let pill_w = (content_w - send_size - 10.0).max(160.0);
-                    let mut enter_pressed = false;
-                    Frame::new()
-                        .fill(Color32::from_white_alpha(26))
-                        .stroke(Stroke::new(1.0, Color32::from_white_alpha(40)))
-                        .corner_radius(CornerRadius::same(20))
-                        .inner_margin(Margin::symmetric(14, 9))
-                        .show(&mut input_row, |ui| {
-                            ui.set_min_size(vec2((pill_w - 28.0).max(120.0), 20.0));
-                            let resp = ui.add(
-                                egui::TextEdit::singleline(&mut app.gb.status_reply_draft)
-                                    .id(reply_id)
-                                    .frame(Frame::NONE)
-                                    .hint_text(
-                                        egui::RichText::new(gettext(locale, "Reply to status…"))
-                                            .color(Color32::from_white_alpha(150)),
-                                    )
-                                    .desired_width((pill_w - 28.0).max(120.0))
-                                    .font(theme::regular(14.0))
-                                    .text_color(Color32::WHITE),
+
+                        if app.gb.status_viewers_open {
+                            let drawer_h = 260.0_f32.min((stage_rect.height() - 140.0).max(120.0));
+                            let drawer_rect = Rect::from_min_max(
+                                pos2(content_x, stage_rect.bottom() - 62.0 - drawer_h),
+                                pos2(content_x + content_w, stage_rect.bottom() - 62.0),
                             );
-                            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                                enter_pressed = true;
+                            let mut drawer_ui = ui.new_child(
+                                egui::UiBuilder::new()
+                                    .max_rect(drawer_rect)
+                                    .layout(Layout::top_down(Align::Min)),
+                            );
+                            Frame::new()
+                                .fill(Color32::from_black_alpha(228))
+                                .stroke(Stroke::new(1.0, Color32::from_white_alpha(42)))
+                                .corner_radius(CornerRadius::same(12))
+                                .inner_margin(Margin::same(14))
+                                .show(&mut drawer_ui, |ui| {
+                                    ui.set_min_size(vec2(
+                                        (drawer_rect.width() - 28.0).max(160.0),
+                                        (drawer_rect.height() - 28.0).max(80.0),
+                                    ));
+                                    ui.horizontal(|ui| {
+                                        theme::text(
+                                            ui,
+                                            &pill_label,
+                                            theme::semibold(13.5),
+                                            Color32::WHITE,
+                                        );
+                                        ui.with_layout(
+                                            Layout::right_to_left(Align::Center),
+                                            |ui| {
+                                                if theme::icon_button(
+                                                    ui,
+                                                    Icon::X,
+                                                    15.0,
+                                                    Color32::from_white_alpha(190),
+                                                    Color32::WHITE,
+                                                    &gettext(locale, "Close"),
+                                                )
+                                                .clicked()
+                                                {
+                                                    app.gb.status_viewers_open = false;
+                                                }
+                                            },
+                                        );
+                                    });
+                                    ui.add_space(6.0);
+                                    if entry.viewers.is_empty() {
+                                        theme::text(
+                                            ui,
+                                            gettext(locale, "No views yet"),
+                                            theme::regular(13.0),
+                                            Color32::from_white_alpha(160),
+                                        );
+                                    } else {
+                                        egui::ScrollArea::vertical()
+                                            .id_salt(("gb-status-viewers-scroll", &entry.id))
+                                            .max_height((drawer_h - 68.0).max(60.0))
+                                            .auto_shrink([false, false])
+                                            .show(ui, |ui| {
+                                                for viewer in &entry.viewers {
+                                                    let v_name =
+                                                        viewer.name.clone().unwrap_or_else(|| {
+                                                            app.display_name(&viewer.id)
+                                                        });
+                                                    let v_pic = app.avatar(&viewer.id);
+                                                    ui.horizontal(|ui| {
+                                                        let (av_rect, _) = ui.allocate_exact_size(
+                                                            Vec2::splat(28.0),
+                                                            Sense::hover(),
+                                                        );
+                                                        super::widgets::paint_avatar(
+                                                            ui,
+                                                            &palette,
+                                                            av_rect,
+                                                            &v_name,
+                                                            &viewer.id,
+                                                            v_pic.as_deref(),
+                                                        );
+                                                        ui.add_space(4.0);
+                                                        theme::text(
+                                                            ui,
+                                                            &v_name,
+                                                            theme::medium(13.0),
+                                                            Color32::WHITE,
+                                                        );
+                                                        ui.with_layout(
+                                                            Layout::right_to_left(Align::Center),
+                                                            |ui| {
+                                                                theme::text(
+                                                                    ui,
+                                                                    crate::gb::format_local_short(
+                                                                        viewer.viewed_at,
+                                                                    ),
+                                                                    theme::regular(11.5),
+                                                                    Color32::from_white_alpha(160),
+                                                                );
+                                                            },
+                                                        );
+                                                    });
+                                                    ui.add_space(4.0);
+                                                }
+                                            });
+                                    }
+                                });
+                        }
+                    } else {
+                        let reply_area = Rect::from_min_max(
+                            pos2(content_x, stage_rect.bottom() - reply_bar_h),
+                            pos2(content_x + content_w, stage_rect.bottom() - 12.0),
+                        );
+                        let mut reply_ui = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(reply_area)
+                                .layout(Layout::top_down(Align::Min)),
+                        );
+                        // Mathematically centered quick emoji reactions
+                        reply_ui.horizontal(|ui| {
+                            let reactions = ["😂", "😮", "😍", "😢", "👏", "🔥"];
+                            let btn_size = 34.0;
+                            let gap = 8.0;
+                            ui.spacing_mut().item_spacing.x = gap;
+                            let row_w = reactions.len() as f32 * btn_size
+                                + (reactions.len().saturating_sub(1)) as f32 * gap;
+                            let lead = ((content_w - row_w) / 2.0 - gap).max(0.0);
+                            if lead > 0.0 {
+                                ui.add_space(lead);
+                            }
+                            for emoji in reactions {
+                                if ui
+                                    .add(
+                                        egui::Button::new(egui::RichText::new(emoji).size(18.0))
+                                            .min_size(Vec2::splat(btn_size))
+                                            .fill(Color32::from_white_alpha(22))
+                                            .corner_radius(CornerRadius::same(17)),
+                                    )
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .clicked()
+                                {
+                                    app.actions.push(Action::GbReplyStatus {
+                                        sender: sender.clone(),
+                                        status_id: entry.id.clone(),
+                                        text: emoji.to_owned(),
+                                    });
+                                }
                             }
                         });
-                    let send_clicked = theme::circle_button(
-                        &mut input_row,
-                        Icon::Send,
-                        send_size,
-                        palette.accent,
-                        palette.accent_hover,
-                        palette.on_accent,
-                        &gettext(locale, "Send"),
-                    )
-                    .clicked();
-                    if (enter_pressed || send_clicked)
-                        && !app.gb.status_reply_draft.trim().is_empty()
-                    {
-                        let text = std::mem::take(&mut app.gb.status_reply_draft);
-                        app.actions.push(Action::GbReplyStatus {
-                            sender: sender.clone(),
-                            status_id: entry.id.clone(),
-                            text,
-                        });
+                        reply_ui.add_space(8.0);
+                        let send_size = 40.0;
+                        let input_row_rect = reply_ui
+                            .allocate_exact_size(vec2(content_w, send_size), Sense::hover())
+                            .0;
+                        let mut input_row = reply_ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(input_row_rect)
+                                .layout(Layout::left_to_right(Align::Center)),
+                        );
+                        input_row.spacing_mut().item_spacing.x = 10.0;
+                        let pill_w = (content_w - send_size - 10.0).max(160.0);
+                        let mut enter_pressed = false;
+                        Frame::new()
+                            .fill(Color32::from_white_alpha(26))
+                            .stroke(Stroke::new(1.0, Color32::from_white_alpha(40)))
+                            .corner_radius(CornerRadius::same(20))
+                            .inner_margin(Margin::symmetric(14, 9))
+                            .show(&mut input_row, |ui| {
+                                ui.set_min_size(vec2((pill_w - 28.0).max(120.0), 20.0));
+                                let resp = ui.add(
+                                    egui::TextEdit::singleline(&mut app.gb.status_reply_draft)
+                                        .id(reply_id)
+                                        .frame(Frame::NONE)
+                                        .hint_text(
+                                            egui::RichText::new(gettext(
+                                                locale,
+                                                "Reply to status…",
+                                            ))
+                                            .color(Color32::from_white_alpha(150)),
+                                        )
+                                        .desired_width((pill_w - 28.0).max(120.0))
+                                        .font(theme::regular(14.0))
+                                        .text_color(Color32::WHITE),
+                                );
+                                if resp.lost_focus()
+                                    && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                {
+                                    enter_pressed = true;
+                                }
+                            });
+                        let send_clicked = theme::circle_button(
+                            &mut input_row,
+                            Icon::Send,
+                            send_size,
+                            palette.accent,
+                            palette.accent_hover,
+                            palette.on_accent,
+                            &gettext(locale, "Send"),
+                        )
+                        .clicked();
+                        if (enter_pressed || send_clicked)
+                            && !app.gb.status_reply_draft.trim().is_empty()
+                        {
+                            let text = std::mem::take(&mut app.gb.status_reply_draft);
+                            app.actions.push(Action::GbReplyStatus {
+                                sender: sender.clone(),
+                                status_id: entry.id.clone(),
+                                text,
+                            });
+                        }
                     }
                 } else {
                     // Empty state on right stage
@@ -3491,6 +3728,12 @@ fn show_statuses_dialog(app: &mut App, ui: &mut egui::Ui) {
                         gettext(locale, "Publishing status…").into_owned()
                     };
                     theme::text(ui, progress_text, theme::medium(12.0), palette.accent);
+                    ui.add_space(6.0);
+                    if theme::soft_button(ui, &palette, None, &gettext(locale, "Cancel"), false)
+                        .clicked()
+                    {
+                        app.actions.push(Action::GbCancelStatusPublish);
+                    }
                 });
             }
         });
@@ -3535,11 +3778,13 @@ fn show_statuses_dialog(app: &mut App, ui: &mut egui::Ui) {
         );
     } else {
         let statuses = app.gb.statuses.clone();
+        let compact_our_ids: Vec<String> = app.our_ids().into_iter().map(str::to_owned).collect();
         egui::ScrollArea::vertical()
             .max_height(310.0)
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for entry in &statuses {
+                    let is_own = compact_our_ids.iter().any(|me| me == &entry.sender);
                     let selected = app.gb.status_selected.as_deref() == Some(entry.id.as_str());
                     let watching = app
                         .settings
@@ -3547,10 +3792,14 @@ fn show_statuses_dialog(app: &mut App, ui: &mut egui::Ui) {
                         .notify_status_contacts
                         .iter()
                         .any(|id| id == &entry.sender);
-                    let who = entry
-                        .sender_name
-                        .clone()
-                        .unwrap_or_else(|| app.display_name(&entry.sender));
+                    let who = if is_own {
+                        gettext(locale, "My status").into_owned()
+                    } else {
+                        entry
+                            .sender_name
+                            .clone()
+                            .unwrap_or_else(|| app.display_name(&entry.sender))
+                    };
                     let kind_lbl = match entry.kind {
                         StatusKind::Text => gettext(locale, "Text"),
                         StatusKind::Image => gettext(locale, "Photo"),
@@ -3576,6 +3825,16 @@ fn show_statuses_dialog(app: &mut App, ui: &mut egui::Ui) {
                                     theme::regular(12.0),
                                     palette.secondary,
                                 );
+                                if is_own {
+                                    let views_txt = gettext(locale, "Viewed by {count}")
+                                        .replace("{count}", &entry.viewers.len().to_string());
+                                    theme::text(
+                                        ui,
+                                        format!("• {views_txt}"),
+                                        theme::medium(12.0),
+                                        palette.accent,
+                                    );
+                                }
                                 if entry.deleted_by_sender {
                                     theme::text(
                                         ui,
@@ -3705,7 +3964,9 @@ fn show_chat_privacy_dialog(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         Some((ref saved_chat, ov, vis)) if saved_chat == chat => (ov, vis),
         _ => (
             app.settings.gb.chat_privacy_for(chat),
-            app.settings.gb.media_visibility_for(chat),
+            app.settings
+                .gb
+                .media_visibility_for_account(&app.account().id, chat),
         ),
     };
 
@@ -4887,7 +5148,11 @@ fn show_chat_wallpaper_dialog(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         theme::semibold(16.0),
         palette.text,
     );
-    let current = app.settings.gb.chat_wallpapers.get(chat).cloned();
+    let current = app
+        .settings
+        .gb
+        .chat_wallpaper(&app.account().id, chat)
+        .cloned();
     let current_img = current.as_ref().and_then(|c| c.image.clone());
     ui.horizontal_wrapped(|ui| {
         if theme::soft_button(

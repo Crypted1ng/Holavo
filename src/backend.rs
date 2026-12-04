@@ -1354,6 +1354,8 @@ pub enum Command {
         segment_secs: u32,
         audience: crate::gb::StatusAudienceSpec,
     },
+    /// Aborts any in-flight Status publish task.
+    CancelStatusPublish,
     /// Sends a direct reply quoting a contact's WhatsApp Status (`status@broadcast`).
     ReplyStatus {
         sender: ChatId,
@@ -1920,6 +1922,11 @@ pub enum Event {
     },
     /// Finished publishing a text, image, or video Status update (`Ok(parts_sent)`).
     StatusPublished(Result<usize, String>),
+    /// A contact viewed one of our published WhatsApp Status updates.
+    StatusViewed {
+        status_id: String,
+        viewer: crate::gb::StatusViewer,
+    },
     /// Dry-run counts for a selective cleanup filter.
     SelectiveCleanupPreview(Result<crate::archive::cleanup::SelectiveCleanupPreview, String>),
     /// Completed selective cleanup summary.

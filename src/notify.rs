@@ -352,6 +352,7 @@ impl Notifications {
                     &body,
                     picture.as_deref(),
                     &sound,
+                    &key,
                     target,
                     opened,
                     wake,
@@ -605,12 +606,19 @@ fn get_or_init_client(
 
 /// Fastframe owns the platform adapters and one bounded native worker. This
 /// thread only keeps ZapFast's account-scoped cancellation and click routing.
+fn sanitize_notification_key(account: &crate::model::AccountId, key: &str) -> Option<String> {
+    let raw = format!("{}:{key}", account.as_str());
+    let cleaned: String = raw.chars().filter(|c| !c.is_control()).take(200).collect();
+    (!cleaned.is_empty()).then_some(cleaned)
+}
+
 #[expect(clippy::too_many_arguments)]
 fn deliver(
     title: &str,
     body: &str,
     picture: Option<&std::path::Path>,
     sound: &NotificationSound,
+    key: &str,
     target: NotificationTarget,
     opened: Arc<Mutex<Vec<NotificationTarget>>>,
     wake: impl Fn() + Send + 'static,
@@ -665,13 +673,17 @@ fn deliver(
         } else {
             false
         };
+        let notif_key = sanitize_notification_key(&target.account, key);
         let build_notification = || {
             let mut n = Notification::new(title)
                 .body(body)
                 .category("im.received")
                 .sound(native_sound(sound))
                 .action("default", "Open");
-            if let Some(picture) = picture {
+            if let Some(ref k) = notif_key {
+                n = n.key(k);
+            }
+            if let Some(picture) = picture.filter(|p| p.is_file()) {
                 n = n.image(picture);
             }
             n

@@ -1,0 +1,204 @@
+name: Sync AUR recipes
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to sync to AUR (e.g. v0.25.0). Defaults to latest published stable release."
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  aur-sync:
+    name: Update AUR recipes
+    if: >-
+      github.repository == 'lucasapolinarioo/zapfast-plus' &&
+      (github.event_name == 'workflow_dispatch' || (!github.event.release.draft && !github.event.release.prerelease))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+
+      - name: Resolve release tag and checksums
+        id: resolve
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          TAG="${INPUT_TAG}"
+          if [ -z "$TAG" ] && [ -n "$EVENT_TAG" ]; then
+            TAG="$EVENT_TAG"
+          fi
+          if [ -z "$TAG" ]; then
+            TAG=$(curl -fsSL \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${REPO}/releases/latest" \
+              | python3 -c 'import json, sys; print(json.load(sys.stdin)["tag_name"])')
+          fi
+          if [ -z "$TAG" ]; then
+            echo "::error::Could not determine release tag."
+            exit 1
+          fi
+          if [ -z "$INPUT_TAG" ] && [[ "$TAG" == *-* ]]; then
+            echo "::error::Latest release ${TAG} is a prerelease; pass tag explicitly to sync."
+            exit 1
+          fi
+
+          REPO_URL="https://github.com/${REPO}"
+          SRC_SHA=$(curl -fsSL "${REPO_URL}/archive/refs/tags/${TAG}.tar.gz" | sha256sum | awk '{print $1}')
+
+          CHECKSUMS=""
+          for attempt in $(seq 1 12); do
+            if CHECKSUMS=$(curl -fsSL "${REPO_URL}/releases/download/${TAG}/checksums.txt"); then
+              break
+            fi
+            echo "checksums.txt not available yet for ${TAG} (attempt ${attempt}/12); retrying in 5s..."
+            sleep 5
+          done
+          if [ -z "$CHECKSUMS" ]; then
+            echo "::error::Failed to download checksums.txt for ${TAG}"
+            exit 1
+          fi
+
+          X64_SHA=$(printf '%s\n' "$CHECKSUMS" | awk -v f="zapfast-${TAG}-x86_64-unknown-linux-gnu.tar.gz" '$2 == f {print $1}')
+          ARM_SHA=$(printf '%s\n' "$CHECKSUMS" | awk -v f="zapfast-${TAG}-aarch64-unknown-linux-gnu.tar.gz" '$2 == f {print $1}')
+          if [ -z "$SRC_SHA" ] || [ -z "$X64_SHA" ] || [ -z "$ARM_SHA" ]; then
+            echo "::error::Failed to resolve release checksums for ${TAG} (src=${SRC_SHA}, x64=${X64_SHA}, arm=${ARM_SHA})"
+            exit 1
+          fi
+
+          {
+            echo "tag=${TAG}"
+            echo "src_sha=${SRC_SHA}"
+            echo "x64_sha=${X64_SHA}"
+            echo "arm_sha=${ARM_SHA}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Update packaging/arch-plus in repository
+        id: repo_update
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          SRC_SHA: ${{ steps.resolve.outputs.src_sha }}
+          X64_SHA: ${{ steps.resolve.outputs.x64_sha }}
+          ARM_SHA: ${{ steps.resolve.outputs.arm_sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          VER="${TAG#v}"
+          REPO_URL="https://github.com/${REPO}"
+          python3 - <<'PY' "$VER" "$SRC_SHA" "$X64_SHA" "$ARM_SHA" "$REPO_URL"
+          import re, sys
+          ver, src_sha, x64_sha, arm_sha, repo_url = sys.argv[1:]
+
+          def sub_file(path, pairs):
+              with open(path, "r", encoding="utf-8") as f:
+                  text = f.read()
+              for pat, rep in pairs:
+                  text = re.sub(pat, rep, text, flags=re.M)
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(text)
+
+          sub_file("packaging/arch-plus/zapfast-plus/PKGBUILD", [
+              (r"^pkgver=.*$", f"pkgver={ver}"),
+              (r"^pkgrel=.*$", "pkgrel=1"),
+              (r"^sha256sums=.*$", f"sha256sums=('{src_sha}')"),
+          ])
+          sub_file("packaging/arch-plus/zapfast-plus/.SRCINFO", [
+              (r"^\tpkgver = .*$", f"\tpkgver = {ver}"),
+              (r"^\tpkgrel = .*$", "\tpkgrel = 1"),
+              (r"^\tsource = .*$", f"\tsource = zapfast-plus-{ver}.tar.gz::{repo_url}/archive/refs/tags/v{ver}.tar.gz"),
+              (r"^\tsha256sums = .*$", f"\tsha256sums = {src_sha}"),
+          ])
+          sub_file("packaging/arch-plus/zapfast-plus-bin/PKGBUILD", [
+              (r"^pkgver=.*$", f"pkgver={ver}"),
+              (r"^pkgrel=.*$", "pkgrel=1"),
+              (r"^sha256sums_x86_64=.*$", f"sha256sums_x86_64=('{x64_sha}')"),
+              (r"^sha256sums_aarch64=.*$", f"sha256sums_aarch64=('{arm_sha}')"),
+          ])
+          sub_file("packaging/arch-plus/zapfast-plus-bin/.SRCINFO", [
+              (r"^\tpkgver = .*$", f"\tpkgver = {ver}"),
+              (r"^\tpkgrel = .*$", "\tpkgrel = 1"),
+              (r"^\tsource_x86_64 = .*$", f"\tsource_x86_64 = {repo_url}/releases/download/v{ver}/zapfast-v{ver}-x86_64-unknown-linux-gnu.tar.gz"),
+              (r"^\tsha256sums_x86_64 = .*$", f"\tsha256sums_x86_64 = {x64_sha}"),
+              (r"^\tsource_aarch64 = .*$", f"\tsource_aarch64 = {repo_url}/releases/download/v{ver}/zapfast-v{ver}-aarch64-unknown-linux-gnu.tar.gz"),
+              (r"^\tsha256sums_aarch64 = .*$", f"\tsha256sums_aarch64 = {arm_sha}"),
+          ])
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add packaging/arch-plus/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(arch-plus): update AUR recipes to ${TAG}"
+            git push origin main
+            echo "status=updated" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=unchanged" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push updated recipes to AUR and write summary
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          REPO_STATUS: ${{ steps.repo_update.outputs.status }}
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          AUR_GIT_NAME: ${{ vars.AUR_GIT_NAME || 'Lucas Apolinário' }}
+          AUR_GIT_EMAIL: ${{ vars.AUR_GIT_EMAIL || 'lucasapolinarioo@users.noreply.github.com' }}
+        run: |
+          STATUS_SRC="skipped (AUR_SSH_PRIVATE_KEY secret not set)"
+          STATUS_BIN="skipped (AUR_SSH_PRIVATE_KEY secret not set)"
+
+          if [ -n "$AUR_SSH_PRIVATE_KEY" ]; then
+            VER="${TAG#v}"
+            mkdir -p ~/.ssh
+            printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur
+            chmod 600 ~/.ssh/aur
+            ssh-keyscan -t ed25519,rsa aur.archlinux.org >> ~/.ssh/known_hosts 2>/dev/null
+            export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur -o IdentitiesOnly=yes"
+
+            for pkg in zapfast-plus zapfast-plus-bin; do
+              rm -rf "/tmp/${pkg}"
+              git clone "ssh://aur@aur.archlinux.org/${pkg}.git" "/tmp/${pkg}"
+              cp "packaging/arch-plus/${pkg}/PKGBUILD" \
+                 "packaging/arch-plus/${pkg}/${pkg}.install" \
+                 "packaging/arch-plus/${pkg}/.SRCINFO" \
+                 "/tmp/${pkg}/"
+              PKG_STATE="unchanged"
+              (
+                cd "/tmp/${pkg}"
+                git config user.name "$AUR_GIT_NAME"
+                git config user.email "$AUR_GIT_EMAIL"
+                git add PKGBUILD "${pkg}.install" .SRCINFO
+                if ! git diff --cached --quiet; then
+                  git commit -m "${pkg} ${VER}-1"
+                  git push
+                  PKG_STATE="pushed"
+                fi
+                echo "$PKG_STATE" > "/tmp/${pkg}.status"
+              )
+              PKG_STATE=$(cat "/tmp/${pkg}.status")
+              if [ "$pkg" = "zapfast-plus" ]; then
+                STATUS_SRC="$PKG_STATE"
+              else
+                STATUS_BIN="$PKG_STATE"
+              fi
+            done
+          else
+            echo "AUR_SSH_PRIVATE_KEY secret not configured; skipping direct AUR push."
+          fi
+
+          {
+            echo "### AUR Sync Summary (${TAG})"
+            echo ""
+            echo "| Target | Status |"
+            echo "| --- | --- |"
+            echo "| Repository recipes (\`packaging/arch-plus/\`) | ${REPO_STATUS} |"
+            echo "| AUR \`zapfast-plus\` | ${STATUS_SRC} |"
+            echo "| AUR \`zapfast-plus-bin\` | ${STATUS_BIN} |"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -6155,3 +6155,70 @@ msgstr "Sua doação ajuda a financiar novos recursos, correções e a manutenç
 
 msgid "Donate on Ko-fi"
 msgstr "Doar no Ko-fi"
+
+
+msgid "Check privacy & delivery signals"
+msgstr "Verificar sinais de privacidade e entrega"
+
+msgid "Checking signals…"
+msgstr "Verificando sinais…"
+
+msgid "Keep on top"
+msgstr "Manter sempre no topo"
+
+msgid "Multiple signals observed (not proof)"
+msgstr "Vários sinais observados (não é prova)"
+
+msgid "Multiple signals observed for {name} (not proof)"
+msgstr "Vários sinais observados para {name} (não é prova)"
+
+msgid "My contacts"
+msgstr "Meus contatos"
+
+msgid "My status"
+msgstr "Meu status"
+
+msgid "No block signals observed"
+msgstr "Nenhum sinal de bloqueio observado"
+
+msgid "No block signals observed for {name}"
+msgstr "Nenhum sinal de bloqueio observado para {name}"
+
+msgid "No views yet"
+msgstr "Nenhuma visualização ainda"
+
+msgid "None"
+msgstr "Nenhum"
+
+msgid "Pop out call window"
+msgstr "Destacar janela de chamada"
+
+msgid "Reminder set for {time}"
+msgstr "Lembrete definido para {time}"
+
+msgid "Reminder: {chat}"
+msgstr "Lembrete: {chat}"
+
+msgid "Return to main window"
+msgstr "Voltar para a janela principal"
+
+msgid "Scheduled message sent to {chat}"
+msgstr "Mensagem agendada enviada para {chat}"
+
+msgid "Some signals observed (not proof)"
+msgstr "Alguns sinais observados (não é prova)"
+
+msgid "Strong signals observed (not proof)"
+msgstr "Fortes sinais observados (não é prova)"
+
+msgid "Strong signals observed for {name} (not proof)"
+msgstr "Fortes sinais observados para {name} (não é prova)"
+
+msgid "Unpin from top"
+msgstr "Desafixar do topo"
+
+msgid "Viewed by {count}"
+msgstr "Visto por {count}"
+
+msgid "No block signals (contact may be offline)"
+msgstr "Nenhum sinal de bloqueio (o contato pode estar offline)"

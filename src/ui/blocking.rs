@@ -200,110 +200,30 @@ pub(super) fn list(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// Colors (text/accent, background fill, border) for a detected block likelihood.
+/// Colors (text/accent, background fill, border) for an observational signals card.
 fn badge_colors(
     palette: &theme::Palette,
     likelihood: crate::block_detect::BlockLikelihood,
 ) -> (egui::Color32, egui::Color32, egui::Color32) {
     match likelihood {
-        crate::block_detect::BlockLikelihood::Confirmed => (
-            palette.danger,
-            palette.danger.gamma_multiply(0.18),
-            palette.danger.gamma_multiply(0.55),
-        ),
-        crate::block_detect::BlockLikelihood::Likely => (
-            palette.danger,
-            palette.danger.gamma_multiply(0.13),
-            palette.danger.gamma_multiply(0.42),
+        crate::block_detect::BlockLikelihood::Confirmed
+        | crate::block_detect::BlockLikelihood::Likely => (
+            palette.warning,
+            palette.warning.gamma_multiply(0.14),
+            palette.warning.gamma_multiply(0.45),
         ),
         crate::block_detect::BlockLikelihood::Possible
         | crate::block_detect::BlockLikelihood::None => (
-            palette.warning,
-            palette.warning.gamma_multiply(0.15),
-            palette.warning.gamma_multiply(0.45),
+            palette.secondary,
+            palette.surface_active.gamma_multiply(0.65),
+            palette.outline,
         ),
     }
 }
 
-/// Draws a pill tag beside the contact's name when block detection flagged them.
-/// Hovering shows the full breakdown of detected signals.
-pub(super) fn status_pill(app: &App, ui: &mut egui::Ui, chat: &str) -> Option<egui::Response> {
-    let report = app.block_report(chat)?;
-    let label = report.tag_label(app.locale)?;
-    let (fg, bg, border) = badge_colors(&app.palette, report.likelihood);
-    let resp = egui::Frame::new()
-        .fill(bg)
-        .stroke(egui::Stroke::new(1.0, border))
-        .corner_radius(egui::CornerRadius::same(99))
-        .inner_margin(egui::Margin::symmetric(7, 2))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                let (icon_rect, _) =
-                    ui.allocate_exact_size(egui::Vec2::splat(11.5), egui::Sense::hover());
-                Icon::Ban.image(fg, 11.5).paint_at(ui, icon_rect);
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(label.as_ref())
-                            .font(theme::semibold(11.5))
-                            .color(fg),
-                    )
-                    .selectable(false),
-                );
-            });
-        })
-        .response;
-    let tooltip = report.tooltip(app.locale);
-    Some(resp.on_hover_text(tooltip))
-}
-
-/// Measures the compact chat-list tag for a contact (`Confirmed` / `Likely`).
-/// Returns `Some((width, label, likelihood))` if a tag should be drawn.
-pub(super) fn compact_tag_info(
-    app: &App,
-    ui: &egui::Ui,
-    chat: &str,
-) -> Option<(
-    f32,
-    std::borrow::Cow<'static, str>,
-    crate::block_detect::BlockLikelihood,
-)> {
-    let report = app.block_report(chat)?;
-    let label = report.compact_tag_label(app.locale)?;
-    let galley =
-        ui.painter()
-            .layout_no_wrap(label.to_string(), theme::semibold(10.5), app.palette.danger);
-    let width = galley.size().x + 12.0;
-    Some((width, label, report.likelihood))
-}
-
-/// Paints the compact red tag right beside a chat's title in the chat list row.
-pub(super) fn paint_compact_tag(
-    app: &App,
-    ui: &egui::Ui,
-    top_left: egui::Pos2,
-    label: &str,
-    likelihood: crate::block_detect::BlockLikelihood,
-) {
-    let (fg, bg, border) = badge_colors(&app.palette, likelihood);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), theme::semibold(10.5), fg);
-    let size = egui::vec2(galley.size().x + 12.0, galley.size().y + 4.0);
-    let rect = egui::Rect::from_min_size(top_left, size);
-    ui.painter().rect(
-        rect,
-        egui::CornerRadius::same(99),
-        bg,
-        egui::Stroke::new(1.0, border),
-        egui::StrokeKind::Inside,
-    );
-    ui.painter()
-        .galley(egui::pos2(rect.left() + 6.0, rect.top() + 2.0), galley, fg);
-}
-
-/// Contact Info section: prominent disclaimer card (when detected) + 1-click
-/// "Check if blocked" button for any eligible 1:1 contact.
+/// Contact Info section: observational privacy/delivery card (when signals
+/// were observed) + 1-click manual "Check privacy & delivery signals" button
+/// for any eligible 1:1 contact.
 pub(super) fn info_block_detection(app: &mut App, ui: &mut egui::Ui, chat: &str) {
     if !crate::blocking::eligible(chat, app.me.as_deref(), app.me_lid.as_deref()) {
         return;
@@ -331,7 +251,7 @@ pub(super) fn info_block_detection(app: &mut App, ui: &mut egui::Ui, chat: &str)
                     ui.spacing_mut().item_spacing.x = 6.0;
                     let (icon_rect, _) =
                         ui.allocate_exact_size(egui::Vec2::splat(15.0), egui::Sense::hover());
-                    Icon::Ban.image(fg, 15.0).paint_at(ui, icon_rect);
+                    Icon::Shield.image(fg, 15.0).paint_at(ui, icon_rect);
                     theme::text(ui, tag.as_ref(), theme::bold(13.5), fg);
                 });
                 if let Some(disclaimer) = report.disclaimer(app.locale) {
@@ -355,9 +275,9 @@ pub(super) fn info_block_detection(app: &mut App, ui: &mut egui::Ui, chat: &str)
 
     ui.add_space(4.0);
     let btn_label = if checking {
-        gettext(app.locale, "Checking block status…")
+        gettext(app.locale, "Checking signals…")
     } else {
-        gettext(app.locale, "Check if blocked")
+        gettext(app.locale, "Check privacy & delivery signals")
     };
     let enabled = app.is_connected() && !checking;
     ui.vertical_centered(|ui| {
@@ -382,48 +302,18 @@ pub(super) fn info_block_detection(app: &mut App, ui: &mut egui::Ui, chat: &str)
             {
                 gettext(
                     app.locale,
-                    "No sign of block (contact just has no profile photo)",
+                    "No block signals (contact has no profile photo)",
                 )
             } else if report.stuck_sent_count > 0
                 && report.picture != crate::block_detect::PictureAccess::NotAuthorized
                 && report.status != crate::block_detect::StatusAccess::NotAuthorized
                 && !report.group_active_after_stuck_sent
             {
-                gettext(
-                    app.locale,
-                    "No sign of block (likely offline / no internet)",
-                )
+                gettext(app.locale, "No block signals (contact may be offline)")
             } else {
-                gettext(app.locale, "No sign that this contact blocked you")
+                gettext(app.locale, "No block signals observed")
             };
             theme::text(ui, note, theme::regular(11.5), palette.dim);
         }
     });
-}
-
-/// Menu item for checking whether a direct contact has blocked us.
-pub(super) fn check_menu_item(app: &mut App, ui: &mut egui::Ui, chat: &str) {
-    if !crate::blocking::eligible(chat, app.me.as_deref(), app.me_lid.as_deref())
-        || app.blocklist.contains(chat)
-    {
-        return;
-    }
-    let checking = app.block_checking.contains(chat);
-    let label = if checking {
-        gettext(app.locale, "Checking block status…")
-    } else {
-        gettext(app.locale, "Check if blocked")
-    };
-    if widgets::menu_item_enabled(
-        ui,
-        &app.palette,
-        Some(Icon::Shield),
-        &label,
-        app.is_connected() && !checking,
-    ) {
-        app.actions.push(Action::CheckContactBlocked {
-            chat: chat.to_owned(),
-            manual: true,
-        });
-    }
 }

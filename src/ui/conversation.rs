@@ -562,11 +562,6 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                                     palette.text,
                                                 )
                                                 .rect;
-                                                if let Some(pill) =
-                                                    super::blocking::status_pill(app, ui, &chat.id)
-                                                {
-                                                    text = text.union(pill.rect);
-                                                }
                                             },
                                         );
                                     } else {
@@ -595,13 +590,6 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                                         palette.text,
                                                     )
                                                     .rect;
-                                                    if let Some(pill) =
-                                                        super::blocking::status_pill(
-                                                            app, ui, &chat.id,
-                                                        )
-                                                    {
-                                                        text = text.union(pill.rect);
-                                                    }
                                                 });
                                                 ui.with_layout(
                                                     Layout::bottom_up(Align::Min),
@@ -846,7 +834,6 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                 }));
                             }
                             super::blocking::menu(app, ui, &chat.id);
-                            super::blocking::check_menu_item(app, ui, &chat.id);
                             // Clearing reaches the phone, so it waits for a
                             // connection, as deleting does in the chat list.
                             if widgets::menu_item_enabled(
@@ -936,8 +923,11 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                             ) {
                                 app.actions.push(Action::GbOpenChatPrivacy(chat.id.clone()));
                             }
-                            let media_hidden =
-                                app.settings.gb.media_visibility_for(&chat.id).hide_in_chat;
+                            let media_hidden = app
+                                .settings
+                                .gb
+                                .media_visibility_for_account(&app.account().id, &chat.id)
+                                .hide_in_chat;
                             let media_vis_label = if media_hidden {
                                 crate::i18n::gettext(app.locale, "Show media in this chat")
                             } else {
@@ -3457,7 +3447,11 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         gb_revoked_preserved: Some(&app.gb.revoked_preserved),
         gb_revealed_view_once: Some(&app.gb.revealed_view_once),
         gb_translations: Some(&app.gb.translations),
-        gb_hide_media: app.settings.gb.media_visibility_for(&chat.id).hide_in_chat,
+        gb_hide_media: app
+            .settings
+            .gb
+            .media_visibility_for_account(&app.account().id, &chat.id)
+            .hide_in_chat,
         gb_revealed_media: &app.gb.revealed_hidden_media,
         download_rules: &app.settings.gb.download_rules,
     };
@@ -7577,7 +7571,11 @@ pub(crate) fn list_menu(
         gb_revoked_preserved: Some(&app.gb.revoked_preserved),
         gb_revealed_view_once: Some(&app.gb.revealed_view_once),
         gb_translations: Some(&app.gb.translations),
-        gb_hide_media: app.settings.gb.media_visibility_for(&chat.id).hide_in_chat,
+        gb_hide_media: app
+            .settings
+            .gb
+            .media_visibility_for_account(&app.account().id, &chat.id)
+            .hide_in_chat,
         gb_revealed_media: &app.gb.revealed_hidden_media,
         download_rules: &app.settings.gb.download_rules,
     };
