@@ -533,9 +533,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         });
     }
     let rect = ui.available_rect_before_wrap().shrink(20.0);
-    let mut toggle_video: Option<(String, std::path::PathBuf)> = None;
-    let mut seek_video: Option<(String, f32)> = None;
-    let mut toggle_video_mute = false;
+    let mut video_actions: Vec<Action> = Vec::new();
     if rect.is_positive() {
         if let Some(vpath) = &video_path {
             let video_key = format!("pending-video-{target}");
@@ -592,7 +590,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 fit
             };
 
-            let bar_h = if vstatus.is_some() { 36.0 } else { 0.0 };
+            let bar_h = if vstatus.is_some() { 32.0 } else { 0.0 };
             let click_rect = Rect::from_min_max(
                 fit.min,
                 pos2(fit.right(), (fit.bottom() - bar_h).max(fit.top())),
@@ -605,7 +603,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 )
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             if hit.clicked() {
-                toggle_video = Some((video_key.clone(), vpath.clone()));
+                video_actions.push(Action::PlayVideo {
+                    message: video_key.clone(),
+                    path: vpath.clone(),
+                });
             }
 
             if is_loading {
@@ -630,114 +631,27 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             }
 
             if let Some(ref st) = vstatus {
-                let bar_rect = Rect::from_min_max(pos2(fit.left(), fit.bottom() - bar_h), fit.max);
-                ui.painter()
-                    .rect_filled(bar_rect, 0.0, Color32::from_black_alpha(170));
-                let play_rect = Rect::from_min_size(
-                    pos2(bar_rect.left() + 6.0, bar_rect.top() + 4.0),
-                    Vec2::splat(28.0),
+                // Keep the control bar wide enough for speed + volume even on portrait videos.
+                let bar_w = fit.width().max(340.0_f32.min(media_rect.width()));
+                let controls_rect = Rect::from_min_max(
+                    pos2(fit.center().x - bar_w / 2.0, fit.top()),
+                    pos2(fit.center().x + bar_w / 2.0, fit.bottom()),
                 );
-                theme::paint_icon(
+                super::conversation::video_controls(
                     ui,
-                    if matches!(st.state, crate::video::State::Playing) {
-                        Icon::Pause
-                    } else {
-                        Icon::Play
+                    &super::conversation::VideoControls {
+                        player: &app.video,
+                        locale,
+                        accent: palette.accent,
+                        expanded: true,
+                        show_window_button: false,
                     },
-                    play_rect,
-                    16.0,
-                    Color32::WHITE,
+                    &video_key,
+                    vpath,
+                    controls_rect,
+                    st,
+                    &mut video_actions,
                 );
-                if ui
-                    .interact(
-                        play_rect,
-                        ui.id().with(("pending-video-play", target)),
-                        Sense::click(),
-                    )
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    toggle_video = Some((video_key.clone(), vpath.clone()));
-                }
-
-                let mute_rect = Rect::from_min_size(
-                    pos2(bar_rect.right() - 34.0, bar_rect.top() + 4.0),
-                    Vec2::splat(28.0),
-                );
-                let muted = app.video.muted() || app.video.effective_volume() <= 0.001;
-                theme::paint_icon(
-                    ui,
-                    if muted { Icon::VolumeX } else { Icon::Volume2 },
-                    mute_rect,
-                    16.0,
-                    Color32::WHITE,
-                );
-                if ui
-                    .interact(
-                        mute_rect,
-                        ui.id().with(("pending-video-mute", target)),
-                        Sense::click(),
-                    )
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    toggle_video_mute = true;
-                }
-
-                let total_s = st.total.as_secs_f32().max(0.001);
-                let frac = (st.position.as_secs_f32() / total_s).clamp(0.0, 1.0);
-                let time_label = format!(
-                    "{} / {}",
-                    crate::util::duration(st.position.as_secs() as u32),
-                    crate::util::duration(st.total.as_secs() as u32)
-                );
-                let time_galley = ui.painter().layout_no_wrap(
-                    time_label,
-                    theme::tabular(fastframe_fonts::Weight::Medium, 11.0),
-                    Color32::WHITE,
-                );
-                let time_w = time_galley.size().x + 8.0;
-                let time_x = mute_rect.left() - time_w;
-                ui.painter().galley(
-                    pos2(time_x, bar_rect.center().y - time_galley.size().y / 2.0),
-                    time_galley,
-                    Color32::WHITE,
-                );
-
-                let track_rect = Rect::from_min_max(
-                    pos2(play_rect.right() + 8.0, bar_rect.center().y - 8.0),
-                    pos2(
-                        (time_x - 8.0).max(play_rect.right() + 24.0),
-                        bar_rect.center().y + 8.0,
-                    ),
-                );
-                let rail = Rect::from_min_max(
-                    pos2(track_rect.left(), bar_rect.center().y - 2.0),
-                    pos2(track_rect.right(), bar_rect.center().y + 2.0),
-                );
-                ui.painter()
-                    .rect_filled(rail, 2.0, Color32::from_white_alpha(70));
-                let fill_x = rail.left() + rail.width() * frac;
-                ui.painter().rect_filled(
-                    Rect::from_min_max(rail.min, pos2(fill_x, rail.bottom())),
-                    2.0,
-                    palette.accent,
-                );
-                ui.painter()
-                    .circle_filled(pos2(fill_x, rail.center().y), 5.0, Color32::WHITE);
-                let seek_resp = ui
-                    .interact(
-                        track_rect,
-                        ui.id().with(("pending-video-seek", target)),
-                        Sense::click_and_drag(),
-                    )
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                if (seek_resp.clicked() || seek_resp.dragged())
-                    && let Some(pos) = seek_resp.interact_pointer_pos()
-                {
-                    let new_frac = ((pos.x - rail.left()) / rail.width().max(1.0)).clamp(0.0, 1.0);
-                    seek_video = Some((video_key.clone(), new_frac));
-                }
             }
 
             let footer_rect =
@@ -811,18 +725,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             }
         }
     }
-    if let Some((key, path)) = toggle_video {
-        app.player.stop();
-        app.video.toggle(&key, &path);
-        app.video.saw(&key);
-        ui.ctx().request_repaint();
-    }
-    if let Some((key, frac)) = seek_video {
-        app.video.seek(&key, frac);
-    }
-    if toggle_video_mute {
-        app.video.toggle_mute();
-    }
+    app.actions.extend(video_actions);
     if let Some(vo) = toggle_view_once {
         app.actions.push(Action::SetPendingViewOnce(vo));
     }
