@@ -151,22 +151,15 @@ fn static_download_url() -> Option<(&'static str, &'static str)> {
             "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
             "zip",
         )),
-        ("macos", "aarch64") => Some((
-            "https://www.osxexperts.net/ffmpeg71arm.zip",
-            "zip",
-        )),
-        ("macos", "x86_64") => Some((
-            "https://evermeet.cx/ffmpeg/getrelease/zip",
-            "zip",
-        )),
+        ("macos", "aarch64") => Some(("https://www.osxexperts.net/ffmpeg71arm.zip", "zip")),
+        ("macos", "x86_64") => Some(("https://evermeet.cx/ffmpeg/getrelease/zip", "zip")),
         _ => None,
     }
 }
 
 fn provision_managed_ffmpeg() -> Result<PathBuf, String> {
     let (url, kind) = static_download_url().ok_or_else(|| {
-        "No bundled FFmpeg build is available for this platform. Please install ffmpeg."
-            .to_owned()
+        "No bundled FFmpeg build is available for this platform. Please install ffmpeg.".to_owned()
     })?;
     let dest = managed_binary_path();
     let dir = dest
@@ -287,7 +280,9 @@ mod tests {
         let path = managed_binary_path();
         assert_eq!(path.file_name().and_then(|s| s.to_str()), Some(bin_name()));
         assert_eq!(
-            path.parent().and_then(|p| p.file_name()).and_then(|s| s.to_str()),
+            path.parent()
+                .and_then(|p| p.file_name())
+                .and_then(|s| s.to_str()),
             Some("bin")
         );
     }

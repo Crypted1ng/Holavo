@@ -188,6 +188,7 @@ pub(super) fn script() -> Vec<Cue> {
     add(22.0, Click(left));
     add(22.9, Move(Bubble(VIDEO)));
     add(23.3, Click(left));
+    add(26.2, esc("Esc · Close video"));
     add(26.6, Move(Bubble(NOTE)));
     add(27.0, Click(left));
 

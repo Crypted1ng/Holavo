@@ -122,7 +122,8 @@ pub fn inspect_media(
         return inspect_video(source, cache_dir);
     }
 
-    let bytes = std::fs::read(source).map_err(|error| format!("Não foi possível ler o arquivo: {error}"))?;
+    let bytes = std::fs::read(source)
+        .map_err(|error| format!("Não foi possível ler o arquivo: {error}"))?;
     let (width, height, transparent) = inspect(&bytes)?;
     let animated = is_animated_image(&bytes, &ext);
     let kind = if animated {
@@ -170,7 +171,10 @@ fn inspect_video(source: &Path, cache_dir: &Path) -> Result<StickerSourceInspect
             h.update(meta.len().to_le_bytes());
         }
         let digest = h.finalize();
-        digest[..8].iter().map(|b| format!("{b:02x}")).collect::<String>()
+        digest[..8]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
     };
     let preview_path = cache_dir.join(format!("video-preview-{hash}.png"));
 
@@ -201,8 +205,8 @@ fn inspect_video(source: &Path, cache_dir: &Path) -> Result<StickerSourceInspect
     }
 
     // In-process H.264 MP4 fallback (works on Windows/macOS/Linux without ffmpeg).
-    let bytes = std::fs::read(source)
-        .map_err(|error| format!("Não foi possível ler o vídeo: {error}"))?;
+    let bytes =
+        std::fs::read(source).map_err(|error| format!("Não foi possível ler o vídeo: {error}"))?;
     if let Some(poster) = crate::animation::poster(&bytes) {
         let width = poster.width.max(1);
         let height = poster.height.max(1);
@@ -236,11 +240,7 @@ fn ffmpeg_available() -> bool {
 }
 
 fn probe_video_info_ffmpeg(source: &Path) -> (Option<f32>, bool) {
-    let Ok(out) = crate::ffmpeg::command()
-        .arg("-i")
-        .arg(source)
-        .output()
-    else {
+    let Ok(out) = crate::ffmpeg::command().arg("-i").arg(source).output() else {
         return (None, false);
     };
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -640,7 +640,11 @@ fn attach_metadata(
     crate::sticker_meta::write(webp, &info).unwrap_or_else(|| webp.to_vec())
 }
 
-fn crop_and_scale(picture: &image::RgbaImage, crop: StickerCrop, transparent: bool) -> image::RgbaImage {
+fn crop_and_scale(
+    picture: &image::RgbaImage,
+    crop: StickerCrop,
+    transparent: bool,
+) -> image::RgbaImage {
     let crop = crop.clamped(picture.width(), picture.height());
     let square =
         image::imageops::crop_imm(picture, crop.x, crop.y, crop.side, crop.side).to_image();
@@ -717,7 +721,12 @@ fn encode_animated_frames(
 ) -> Result<Vec<u8>, String> {
     let prepared: Vec<(image::RgbaImage, u32)> = raw_frames
         .iter()
-        .map(|(img, delay)| (crop_and_scale(img, crop, transparent), (*delay).clamp(20, 2000)))
+        .map(|(img, delay)| {
+            (
+                crop_and_scale(img, crop, transparent),
+                (*delay).clamp(20, 2000),
+            )
+        })
         .collect();
 
     let mut smallest = Vec::new();
@@ -813,7 +822,11 @@ fn encode_video_webp_pass(
     hwaccel_ok: &mut bool,
 ) -> Result<Vec<u8>, String> {
     static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let attempts: &[bool] = if *hwaccel_ok { &[true, false] } else { &[false] };
+    let attempts: &[bool] = if *hwaccel_ok {
+        &[true, false]
+    } else {
+        &[false]
+    };
     let mut last_err = String::new();
     for &use_hwaccel in attempts {
         let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -865,7 +878,9 @@ fn encode_video_webp_pass(
         last_err = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         if use_hwaccel {
             *hwaccel_ok = false;
-            log::debug!("sticker_maker: GPU hwaccel decode failed ({last_err}), falling back to CPU");
+            log::debug!(
+                "sticker_maker: GPU hwaccel decode failed ({last_err}), falling back to CPU"
+            );
         }
     }
     Err(format!("Falha ao converter vídeo: {last_err}"))
@@ -970,8 +985,8 @@ fn make_video_sticker(
     }
 
     // In-process H.264 MP4 fallback when ffmpeg is not installed.
-    let bytes = std::fs::read(source)
-        .map_err(|error| format!("Não foi possível ler o vídeo: {error}"))?;
+    let bytes =
+        std::fs::read(source).map_err(|error| format!("Não foi possível ler o vídeo: {error}"))?;
     let (_, _, _, all_frames) = crate::animation::decode_mp4_rgba(&bytes, 240).ok_or_else(|| {
         "Não foi possível decodificar este vídeo sem ffmpeg. Instale o ffmpeg para converter vídeos em figurinhas.".to_owned()
     })?;
@@ -1058,9 +1073,10 @@ mod tests {
         {
             let mut encoder = image::codecs::gif::GifEncoder::new(&mut bytes);
             for step in 0..3u8 {
-                let frame_img = image::RgbaImage::from_fn(u32::from(width), u32::from(height), |x, _| {
-                    image::Rgba([step * 80, (x % 255) as u8, 120, 255])
-                });
+                let frame_img =
+                    image::RgbaImage::from_fn(u32::from(width), u32::from(height), |x, _| {
+                        image::Rgba([step * 80, (x % 255) as u8, 120, 255])
+                    });
                 let frame = image::Frame::from_parts(
                     frame_img,
                     0,
@@ -1168,8 +1184,8 @@ mod tests {
             .expect("ffmpeg");
         assert!(status.success(), "ffmpeg generated test mp4");
 
-        let inspected = inspect_media(&mp4_path, StickerSourceKind::Video, dir.path())
-            .expect("inspects video");
+        let inspected =
+            inspect_media(&mp4_path, StickerSourceKind::Video, dir.path()).expect("inspects video");
         assert_eq!(inspected.kind, StickerSourceKind::Video);
         assert!(inspected.preview.is_file());
         assert_eq!((inspected.width, inspected.height), (160, 120));

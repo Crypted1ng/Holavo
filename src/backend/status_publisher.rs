@@ -322,7 +322,10 @@ fn prepare_status_video_segments_with_secs(
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         return Err(if stderr.is_empty() {
-            format!("FFmpeg status video splitting failed with status {}", output.status)
+            format!(
+                "FFmpeg status video splitting failed with status {}",
+                output.status
+            )
         } else {
             format!("FFmpeg status video splitting failed: {stderr}")
         });
@@ -343,8 +346,9 @@ fn prepare_status_video_segments_with_secs(
             continue;
         }
 
-        let exact_secs = mp4_duration_secs(&part_path)
-            .or_else(|| crate::animation::probe_video_ffmpeg(&part_path).and_then(|p| p.duration_secs));
+        let exact_secs = mp4_duration_secs(&part_path).or_else(|| {
+            crate::animation::probe_video_ffmpeg(&part_path).and_then(|p| p.duration_secs)
+        });
         let is_trailing = index + 1 == total_raw;
         if is_trailing
             && total_raw > 1
@@ -411,8 +415,18 @@ mod tests {
         ] {
             assert!(is_video_path(Path::new(name)), "{name} should be video");
         }
-        for name in ["photo.jpg", "pic.JPEG", "graphic.png", "sticker.webp", "doc.pdf", "noext"] {
-            assert!(!is_video_path(Path::new(name)), "{name} should not be video");
+        for name in [
+            "photo.jpg",
+            "pic.JPEG",
+            "graphic.png",
+            "sticker.webp",
+            "doc.pdf",
+            "noext",
+        ] {
+            assert!(
+                !is_video_path(Path::new(name)),
+                "{name} should not be video"
+            );
         }
     }
 
@@ -424,7 +438,13 @@ mod tests {
         assert_eq!(normalize_segment_secs(30), 30);
         assert_eq!(normalize_segment_secs(60), 60);
         assert_eq!(normalize_segment_secs(120), 60);
-        assert_eq!(StatusMediaOptions::default(), StatusMediaOptions { hd: true, segment_secs: 30 });
+        assert_eq!(
+            StatusMediaOptions::default(),
+            StatusMediaOptions {
+                hd: true,
+                segment_secs: 30
+            }
+        );
     }
 
     #[test]
@@ -433,7 +453,9 @@ mod tests {
 
         // Large 3000x2000 photo: Standard caps at 1280px (q=82), HD keeps >2048px up to 4096px (q=95).
         let large_path = dir.path().join("large.png");
-        textured_image(3000, 2000).save(&large_path).expect("saves large png");
+        textured_image(3000, 2000)
+            .save(&large_path)
+            .expect("saves large png");
 
         let standard = prepare_status_image(&large_path, false).expect("standard image");
         let hd = prepare_status_image(&large_path, true).expect("hd image");
@@ -446,10 +468,17 @@ mod tests {
         assert!(hd.jpeg_bytes.len() <= HD_IMAGE_MAX_BYTES);
 
         // Decoded JPEG dimensions must exactly match reported (width, height).
-        let std_decoded = image::load_from_memory(&standard.jpeg_bytes).expect("valid standard jpeg");
-        assert_eq!((std_decoded.width(), std_decoded.height()), (standard.width, standard.height));
+        let std_decoded =
+            image::load_from_memory(&standard.jpeg_bytes).expect("valid standard jpeg");
+        assert_eq!(
+            (std_decoded.width(), std_decoded.height()),
+            (standard.width, standard.height)
+        );
         let hd_decoded = image::load_from_memory(&hd.jpeg_bytes).expect("valid hd jpeg");
-        assert_eq!((hd_decoded.width(), hd_decoded.height()), (hd.width, hd.height));
+        assert_eq!(
+            (hd_decoded.width(), hd_decoded.height()),
+            (hd.width, hd.height)
+        );
 
         // Thumbnails must always be valid JPEGs bounded to <= 320px.
         for thumb_bytes in [&standard.thumbnail, &hd.thumbnail] {
@@ -461,7 +490,9 @@ mod tests {
 
         // Small photo: neither mode upscales, and HD quality (95) retains more detail than Standard (82).
         let small_path = dir.path().join("small.png");
-        textured_image(640, 480).save(&small_path).expect("saves small png");
+        textured_image(640, 480)
+            .save(&small_path)
+            .expect("saves small png");
         let small_std = prepare_status_image(&small_path, false).expect("small standard");
         let small_hd = prepare_status_image(&small_path, true).expect("small hd");
         assert_eq!((small_std.width, small_std.height), (640, 480));
@@ -546,8 +577,9 @@ mod tests {
             .is_ok_and(|s| s.success());
         if made_stub {
             let work_stub = dir.path().join("work_stub");
-            let stub_clips = prepare_status_video_segments_with_secs(&src_stub, false, 2, &work_stub)
-                .expect("splits stub video");
+            let stub_clips =
+                prepare_status_video_segments_with_secs(&src_stub, false, 2, &work_stub)
+                    .expect("splits stub video");
             assert_eq!(
                 stub_clips.len(),
                 2,
@@ -587,7 +619,11 @@ mod tests {
                 &work_16s,
             )
             .expect("public API splits 16s clip");
-            assert_eq!(public_clips.len(), 2, "16s video clamped to 15s produces 2 clips");
+            assert_eq!(
+                public_clips.len(),
+                2,
+                "16s video clamped to 15s produces 2 clips"
+            );
         }
     }
 }

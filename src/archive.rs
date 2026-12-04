@@ -284,7 +284,11 @@ const MIGRATIONS: &[(&str, &str, &str)] = &[
     ("messages", "broadcast_list", "TEXT"),
     // WhatsApp Community hierarchy metadata.
     ("chats", "is_community", "INTEGER NOT NULL DEFAULT 0"),
-    ("chats", "is_community_announce", "INTEGER NOT NULL DEFAULT 0"),
+    (
+        "chats",
+        "is_community_announce",
+        "INTEGER NOT NULL DEFAULT 0",
+    ),
     ("chats", "community_parent", "TEXT"),
 ];
 
@@ -1589,7 +1593,13 @@ impl Archive {
                     .as_ref()
                     .is_none_or(|content| !replaceable(content))
             })
-        } else if matches!(kept, Content::PhoneOnly { view_once: true, .. }) {
+        } else if matches!(
+            kept,
+            Content::PhoneOnly {
+                view_once: true,
+                ..
+            }
+        ) {
             copies.iter().find(|copy| {
                 copy.content
                     .as_ref()
@@ -3119,13 +3129,11 @@ impl Archive {
                AND ((from_me = 1 AND status IN (3, 4, 5)) OR from_me = 0)
                AND COALESCE(json_extract(content, '$.kind'), '') NOT IN ('system', 'call')"
         );
-        let last_delivery_or_reply_ts: Option<i64> = self
-            .connection
-            .query_row(
-                &last_ok_sql,
-                rusqlite::params_from_iter(ids.iter()),
-                |row| row.get(0),
-            )?;
+        let last_delivery_or_reply_ts: Option<i64> = self.connection.query_row(
+            &last_ok_sql,
+            rusqlite::params_from_iter(ids.iter()),
+            |row| row.get(0),
+        )?;
 
         // 2. Outgoing messages stuck at Sent (status = 2) after the latest
         //    positive delivery/reply, and older than MIN_STUCK_AGE_SECS.
@@ -3148,9 +3156,8 @@ impl Archive {
             .collect();
         stuck_params.push(rusqlite::types::Value::Integer(last_ok));
         stuck_params.push(rusqlite::types::Value::Integer(cutoff));
-        let (stuck_count_i64, oldest_stuck_sent_ts): (i64, Option<i64>) = self
-            .connection
-            .query_row(
+        let (stuck_count_i64, oldest_stuck_sent_ts): (i64, Option<i64>) =
+            self.connection.query_row(
                 &stuck_sql,
                 rusqlite::params_from_iter(stuck_params),
                 |row| Ok((row.get(0)?, row.get(1)?)),
@@ -6525,7 +6532,11 @@ pub(crate) mod tests {
         let rows = archive.view_once_placeholders_with_raw().unwrap();
         assert_eq!(
             rows,
-            vec![(chat.to_owned(), "vo-raw".to_owned(), b"proto-bytes".to_vec())]
+            vec![(
+                chat.to_owned(),
+                "vo-raw".to_owned(),
+                b"proto-bytes".to_vec()
+            )]
         );
     }
 

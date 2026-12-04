@@ -824,23 +824,24 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
             .chats
             .iter()
             .filter(|c| {
-                c.id != shown.id
-                    && (c.id == root || c.community_parent.as_deref() == Some(root))
+                c.id != shown.id && (c.id == root || c.community_parent.as_deref() == Some(root))
             })
             .map(|c| (c.id.clone(), app.chat_title(c)))
             .collect();
         if !siblings.is_empty() {
             ui.add_space(8.0);
             let heading = match shown.community_name.as_deref() {
-                Some(name) => crate::i18n::gettext(app.locale, "Groups in {name}")
-                    .replace("{name}", name),
+                Some(name) => {
+                    crate::i18n::gettext(app.locale, "Groups in {name}").replace("{name}", name)
+                }
                 None => crate::i18n::gettext(app.locale, "Groups in this community").into_owned(),
             };
             theme::text(ui, heading, theme::medium(12.5), palette.secondary);
             ui.add_space(4.0);
             for (gid, gname) in siblings {
                 if widgets::menu_item(ui, &palette, Some(Icon::Users), &gname) {
-                    app.actions.extend([Action::OpenChat(gid), Action::CloseInfo]);
+                    app.actions
+                        .extend([Action::OpenChat(gid), Action::CloseInfo]);
                 }
             }
         }
@@ -1665,7 +1666,11 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
                     );
                     if let Some(pic) = picture
                         && ui
-                            .interact(avatar, ui.id().with(("member-avatar", member)), Sense::click())
+                            .interact(
+                                avatar,
+                                ui.id().with(("member-avatar", member)),
+                                Sense::click(),
+                            )
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .on_hover_text(crate::i18n::gettext(locale, "View photo"))
                             .clicked()
@@ -2737,8 +2742,11 @@ fn invite_link(app: &mut App, ui: &mut egui::Ui, id: &str, can_reset: bool) {
                     pos2(title_rect.right() + 14.0, title_rect.center().y),
                     vec2(20.0, 18.0),
                 );
-                let qr_resp =
-                    ui.interact(qr_rect, egui::Id::new(("invite-qr-btn", id)), Sense::click());
+                let qr_resp = ui.interact(
+                    qr_rect,
+                    egui::Id::new(("invite-qr-btn", id)),
+                    Sense::click(),
+                );
                 let qr_tint = if app.gb.show_invite_qr {
                     palette.accent
                 } else if qr_resp.hovered() {

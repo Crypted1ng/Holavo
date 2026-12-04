@@ -1542,7 +1542,10 @@ mod tests {
         assert_eq!(decoded.app_lock_method, LockMethod::Pin);
         assert_eq!(decoded.chat_lock_method, LockMethod::Pattern);
 
-        assert_eq!(AutoLock::FiveMinutes.label(Locale::English), "After 5 minutes");
+        assert_eq!(
+            AutoLock::FiveMinutes.label(Locale::English),
+            "After 5 minutes"
+        );
         assert_eq!(
             AutoLock::ThirtyMinutes.label(Locale::English),
             "After 30 minutes"

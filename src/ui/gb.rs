@@ -1,6 +1,8 @@
 //! UI for all 30 GBWhatsApp-inspired settings, dialogs, status viewer, and banners.
 
-use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Stroke, Vec2, pos2, vec2};
+use egui::{
+    Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Stroke, Vec2, pos2, vec2,
+};
 
 use crate::app::App;
 use crate::emoji::EmojiStyle;
@@ -2077,7 +2079,10 @@ fn status_audience_controls(
             (StatusAudienceMode::Default, gettext(locale, "Default")),
             (StatusAudienceMode::Contacts, gettext(locale, "My contacts")),
             (StatusAudienceMode::Exclude, gettext(locale, "Except…")),
-            (StatusAudienceMode::OnlyShareWith, gettext(locale, "Only with…")),
+            (
+                StatusAudienceMode::OnlyShareWith,
+                gettext(locale, "Only with…"),
+            ),
         ];
         for (mode, label) in choices {
             let active = app.gb.status_audience_mode == mode;
@@ -2221,7 +2226,8 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
     let mut by_sender: std::collections::HashMap<String, Vec<crate::gb::StatusEntry>> =
         std::collections::HashMap::new();
     for entry in &app.gb.statuses {
-        if entry.timestamp > 0 && now.saturating_sub(entry.timestamp) >= crate::gb::STATUS_EXPIRY_SECS
+        if entry.timestamp > 0
+            && now.saturating_sub(entry.timestamp) >= crate::gb::STATUS_EXPIRY_SECS
         {
             continue;
         }
@@ -2481,15 +2487,15 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                 ui.add_space(4.0);
                                 ui.horizontal(|ui| {
                                     theme::spinner(ui, 13.0, palette.accent);
-                                    let progress_text =
-                                        if let Some((part, total)) = app.gb.status_publish_progress
-                                        {
-                                            gettext(locale, "Publishing part {part} of {total}…")
-                                                .replace("{part}", &part.to_string())
-                                                .replace("{total}", &total.to_string())
-                                        } else {
-                                            gettext(locale, "Publishing status…").into_owned()
-                                        };
+                                    let progress_text = if let Some((part, total)) =
+                                        app.gb.status_publish_progress
+                                    {
+                                        gettext(locale, "Publishing part {part} of {total}…")
+                                            .replace("{part}", &part.to_string())
+                                            .replace("{total}", &total.to_string())
+                                    } else {
+                                        gettext(locale, "Publishing status…").into_owned()
+                                    };
                                     theme::text(
                                         ui,
                                         progress_text,
@@ -2571,7 +2577,10 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                             );
                                             if has_deleted {
                                                 ui.painter().circle_filled(
-                                                    pos2(av_rect.right() - 4.0, av_rect.bottom() - 4.0),
+                                                    pos2(
+                                                        av_rect.right() - 4.0,
+                                                        av_rect.bottom() - 4.0,
+                                                    ),
                                                     5.0,
                                                     palette.danger,
                                                 );
@@ -2673,7 +2682,8 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                         if app.gb.status_story_paused || reply_focused {
                             (started.elapsed().as_secs_f32() / STORY_SECS).clamp(0.0, 1.0)
                         } else {
-                            let frac = (started.elapsed().as_secs_f32() / STORY_SECS).clamp(0.0, 1.0);
+                            let frac =
+                                (started.elapsed().as_secs_f32() / STORY_SECS).clamp(0.0, 1.0);
                             if frac >= 1.0 {
                                 step_next = true;
                             } else {
@@ -2690,16 +2700,13 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                     let bar_y = stage_rect.top() + 16.0;
                     let seg_count = contact_list.len().max(1);
                     let seg_gap = 5.0;
-                    let seg_w =
-                        (content_w - seg_gap * (seg_count.saturating_sub(1) as f32)) / seg_count as f32;
+                    let seg_w = (content_w - seg_gap * (seg_count.saturating_sub(1) as f32))
+                        / seg_count as f32;
                     for seg in 0..seg_count {
                         let x = content_x + seg as f32 * (seg_w + seg_gap);
                         let seg_rect = Rect::from_min_size(pos2(x, bar_y), vec2(seg_w, 3.5));
-                        ui.painter().rect_filled(
-                            seg_rect,
-                            2.0,
-                            Color32::from_white_alpha(65),
-                        );
+                        ui.painter()
+                            .rect_filled(seg_rect, 2.0, Color32::from_white_alpha(65));
                         let fill = if seg < i_idx {
                             1.0
                         } else if seg == i_idx {
@@ -2869,7 +2876,8 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                     // 3. Center Full-Screen Media Canvas
                     let media_top = header_rect.bottom() + 10.0;
                     let reply_bar_h = 104.0;
-                    let media_bottom = (stage_rect.bottom() - reply_bar_h - 10.0).max(media_top + 80.0);
+                    let media_bottom =
+                        (stage_rect.bottom() - reply_bar_h - 10.0).max(media_top + 80.0);
                     let media_rect = Rect::from_min_max(
                         pos2(content_x, media_top),
                         pos2(content_x + content_w, media_bottom),
@@ -2909,8 +2917,7 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                             media_rect.center(),
                                             texture.size * scale,
                                         );
-                                        img.corner_radius(CornerRadius::same(10))
-                                            .paint_at(ui, fit);
+                                        img.corner_radius(CornerRadius::same(10)).paint_at(ui, fit);
                                     }
                                     Ok(egui::load::TexturePoll::Pending { .. }) => {
                                         theme::paint_spinner(
@@ -2964,10 +2971,8 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                     let fsize = frame.size_vec2();
                                     let scale = (media_rect.width() / fsize.x.max(1.0))
                                         .min(media_rect.height() / fsize.y.max(1.0));
-                                    let fit = Rect::from_center_size(
-                                        media_rect.center(),
-                                        fsize * scale,
-                                    );
+                                    let fit =
+                                        Rect::from_center_size(media_rect.center(), fsize * scale);
                                     ui.painter().image(
                                         frame.id(),
                                         fit,
@@ -2993,10 +2998,8 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                         14.0,
                                         Color32::from_black_alpha(150),
                                     );
-                                    let mute_rect = Rect::from_min_size(
-                                        vol_pill.min,
-                                        Vec2::splat(28.0),
-                                    );
+                                    let mute_rect =
+                                        Rect::from_min_size(vol_pill.min, Vec2::splat(28.0));
                                     let muted = app.video.muted();
                                     let effective_vol = app.video.effective_volume();
                                     theme::paint_icon(
@@ -3045,8 +3048,11 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                         vrect.center(),
                                         vec2(vrect.width(), 3.0),
                                     );
-                                    ui.painter()
-                                        .rect_filled(vline, 1.5, Color32::from_white_alpha(90));
+                                    ui.painter().rect_filled(
+                                        vline,
+                                        1.5,
+                                        Color32::from_white_alpha(90),
+                                    );
                                     let knob_x = vline.left() + shown_vol * vline.width();
                                     ui.painter().rect_filled(
                                         Rect::from_min_max(vline.min, pos2(knob_x, vline.bottom())),
@@ -3123,10 +3129,9 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                 Color32::from_rgb(122, 62, 42),
                                 Color32::from_rgb(46, 86, 96),
                             ];
-                            let hash = entry
-                                .id
-                                .bytes()
-                                .fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize));
+                            let hash = entry.id.bytes().fold(0usize, |acc, b| {
+                                acc.wrapping_mul(31).wrapping_add(b as usize)
+                            });
                             let card_bg = bg_palette[hash % bg_palette.len()];
                             ui.painter()
                                 .rect_filled(media_rect, CornerRadius::same(14), card_bg);
@@ -3151,7 +3156,8 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
 
                     // Caption overlay for photo / video statuses
                     if entry.kind != StatusKind::Text
-                        && let Some(caption) = entry.text.as_deref().filter(|t| !t.trim().is_empty())
+                        && let Some(caption) =
+                            entry.text.as_deref().filter(|t| !t.trim().is_empty())
                     {
                         let cap_rect = Rect::from_min_max(
                             pos2(content_x + 12.0, media_rect.bottom() - 56.0),
@@ -3190,11 +3196,7 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                         );
                         theme::paint_icon(ui, Icon::ChevronLeft, left_btn, 22.0, Color32::WHITE);
                         if ui
-                            .interact(
-                                left_btn,
-                                ui.id().with("gb-status-prev"),
-                                Sense::click(),
-                            )
+                            .interact(left_btn, ui.id().with("gb-status-prev"), Sense::click())
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .clicked()
                         {
@@ -3213,11 +3215,7 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                         );
                         theme::paint_icon(ui, Icon::ChevronRight, right_btn, 22.0, Color32::WHITE);
                         if ui
-                            .interact(
-                                right_btn,
-                                ui.id().with("gb-status-next"),
-                                Sense::click(),
-                            )
+                            .interact(right_btn, ui.id().with("gb-status-next"), Sense::click())
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .clicked()
                         {
@@ -3362,7 +3360,10 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
             }
         }
     }
-    if step_prev && let Some(f_idx) = current_flat_idx && f_idx > 0 {
+    if step_prev
+        && let Some(f_idx) = current_flat_idx
+        && f_idx > 0
+    {
         select_status(app, flat[f_idx - 1].2.clone());
     }
     if step_next && let Some(f_idx) = current_flat_idx {

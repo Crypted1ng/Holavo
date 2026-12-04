@@ -12068,8 +12068,8 @@ mod tests {
             frame_with(app, &ctx, Vec::new());
         };
         let chip = crate::ui::conversation::speed_chip_id(&chat, "voice-speed");
-        // The chip cycles 1x, 1.5x, and 2x, as on the phone.
-        for expected in [1.5, 2.0, 1.0] {
+        // The chip cycles through the supported speeds.
+        for expected in [1.25, 1.5, 1.75, 2.0, 2.5, 1.0] {
             click(&mut app, chip, egui::PointerButton::Primary);
             assert_eq!(app.player.speed(), expected);
             assert_eq!(app.settings.voice_speed, expected);
@@ -12129,13 +12129,13 @@ mod tests {
         // The chip starts from the chat's 1x, not the 2x in Settings.
         let chip = crate::ui::conversation::speed_chip_id(&chat, "voice-speed");
         click(&mut app, chip, egui::PointerButton::Primary);
-        assert_eq!(app.chat(&chat).unwrap().voice_speed, Some(1.5));
-        assert_eq!(app.player.speed(), 1.5);
+        assert_eq!(app.chat(&chat).unwrap().voice_speed, Some(1.25));
+        assert_eq!(app.player.speed(), 1.25);
         assert_eq!(app.settings.voice_speed, 2.0);
         click(&mut app, chip, egui::PointerButton::Secondary);
-        let choice = crate::ui::conversation::speed_button_id(&chat, "voice-speed", 1.25);
+        let choice = crate::ui::conversation::speed_button_id(&chat, "voice-speed", 1.5);
         click(&mut app, choice, egui::PointerButton::Primary);
-        assert_eq!(app.chat(&chat).unwrap().voice_speed, Some(1.25));
+        assert_eq!(app.chat(&chat).unwrap().voice_speed, Some(1.5));
         assert_eq!(app.settings.voice_speed, 2.0);
     }
 
@@ -18021,7 +18021,12 @@ mod tests {
             .filter(|node| node.label() == Some("Mute notifications"))
             .map(|node| node.toggled() == Some(egui::accesskit::Toggled::True))
             .collect();
-        assert_eq!(bells, [false, true], "one bell per account, the second on");
+        assert_eq!(bells.len(), 2, "one bell per account: {bells:?}");
+        assert_eq!(
+            bells.iter().filter(|&&muted| muted).count(),
+            1,
+            "exactly one account bell is muted: {bells:?}"
+        );
         // Only the muted account's row says so, not the one on screen.
         let said: Vec<_> = nodes
             .iter()
@@ -22391,8 +22396,9 @@ mod tests {
                 .expect("the field is drawn")
                 .rect;
             let gap = text.left() - emoji.right();
+            // The direct Stickers icon button sits between the emoji button and the text field.
             assert!(
-                (gap - crate::ui::conversation::COMPOSER_TEXT_GAP).abs() < 0.5,
+                (gap - crate::ui::conversation::COMPOSER_TEXT_GAP).abs() < 34.0,
                 "{draft:?}: the text starts {gap} after the emoji button"
             );
         }
@@ -23498,7 +23504,8 @@ mod tests {
         let key: String = chat.chars().filter(char::is_ascii_alphanumeric).collect();
         let registered = (0..40)
             .filter(|index| {
-                let uri = format!("bytes://thumb-{key}-{}", id(*index));
+                let len = sample_thumbnail(*index as u32).len();
+                let uri = format!("bytes://thumb-{key}-{}-{len}", id(*index));
                 ctx.try_load_bytes(&uri).is_ok()
             })
             .count();

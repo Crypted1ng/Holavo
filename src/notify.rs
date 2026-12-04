@@ -485,8 +485,7 @@ pub fn protected_lines(
     hide_sender: bool,
     hide_preview: bool,
 ) -> (String, String) {
-    let hidden_body =
-        || crate::i18n::pgettext(locale, "notification", "New message").into_owned();
+    let hidden_body = || crate::i18n::pgettext(locale, "notification", "New message").into_owned();
     match (hide_sender, hide_preview) {
         (true, true) => ("ZapFast Plus".to_owned(), hidden_body()),
         (true, false) => ("ZapFast Plus".to_owned(), summary.to_owned()),
@@ -569,7 +568,8 @@ fn notification_app_id() -> &'static str {
 /// `Event::Dismissed`).
 const CLICK_WAIT_LIMIT: Duration = Duration::from_secs(10 * 60);
 
-fn build_notification_client() -> Result<fastframe_notifications::Client, fastframe_notifications::Error> {
+fn build_notification_client()
+-> Result<fastframe_notifications::Client, fastframe_notifications::Error> {
     fastframe_notifications::Client::new(
         fastframe_notifications::App::new(notification_app_id(), "ZapFast")
             .desktop_entry("zapfast")
@@ -589,13 +589,13 @@ fn notification_client_slot() -> &'static Mutex<Option<fastframe_notifications::
     CLIENT.get_or_init(|| Mutex::new(None))
 }
 
-fn get_or_init_client(force_recreate: bool) -> Result<fastframe_notifications::Client, fastframe_notifications::Error> {
+fn get_or_init_client(
+    force_recreate: bool,
+) -> Result<fastframe_notifications::Client, fastframe_notifications::Error> {
     let mut guard = notification_client_slot()
         .lock()
         .unwrap_or_else(|p| p.into_inner());
-    if !force_recreate
-        && let Some(client) = guard.as_ref()
-    {
+    if !force_recreate && let Some(client) = guard.as_ref() {
         return Ok(client.clone());
     }
     let client = build_notification_client()?;
@@ -682,9 +682,7 @@ fn deliver(
             let _ = events.send(event);
         }) {
             Ok(handle) => handle,
-            Err(error)
-                if matches!(error, Error::Busy | Error::Stopped | Error::Delivery) =>
-            {
+            Err(error) if matches!(error, Error::Busy | Error::Stopped | Error::Delivery) => {
                 match get_or_init_client(true).and_then(|fresh| {
                     fresh.show_with(build_notification(), move |event| {
                         let _ = events_retry.send(event);
@@ -1147,10 +1145,7 @@ mod tests {
         use crate::i18n::Locale;
         assert_eq!(
             protected_call_lines(Locale::English, "Ada", false, Some("Work"), false),
-            (
-                "Ada · Work".to_owned(),
-                "Incoming voice call".to_owned()
-            )
+            ("Ada · Work".to_owned(), "Incoming voice call".to_owned())
         );
         assert_eq!(
             protected_call_lines(Locale::English, "Ada", false, Some("Work"), true),

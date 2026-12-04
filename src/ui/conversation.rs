@@ -1177,8 +1177,8 @@ fn subtitle(app: &App, chat: &Chat) -> (String, Color32) {
     if chat.is_group() {
         let names = app.participant_names(chat);
         if let Some(comm) = chat.community_name.as_deref().filter(|s| !s.is_empty()) {
-            let prefix = crate::i18n::gettext(app.locale, "Community: {name}")
-                .replace("{name}", comm);
+            let prefix =
+                crate::i18n::gettext(app.locale, "Community: {name}").replace("{name}", comm);
             return (
                 if names.is_empty() {
                     prefix
@@ -11187,11 +11187,9 @@ fn picture(
                     // Clean cached preview: no center download blocker; show a
                     // subtle size badge in the corner and load full quality on click.
                     let label = crate::util::bytes(media.size);
-                    let galley = ui.painter().layout_no_wrap(
-                        label,
-                        theme::medium(11.0),
-                        Color32::WHITE,
-                    );
+                    let galley =
+                        ui.painter()
+                            .layout_no_wrap(label, theme::medium(11.0), Color32::WHITE);
                     let chip = Rect::from_min_size(
                         pos2(rect.left() + 8.0, rect.bottom() - galley.size().y - 12.0),
                         galley.size() + vec2(10.0, 4.0),
@@ -11950,10 +11948,7 @@ pub(crate) fn video_controls(
         None
     };
     let sound_right = vol_rect.map_or(window.left() - 2.0, |r| r.left() - 2.0);
-    let sound = Rect::from_center_size(
-        pos2(sound_right - 13.0, bar.center().y),
-        Vec2::splat(26.0),
-    );
+    let sound = Rect::from_center_size(pos2(sound_right - 13.0, bar.center().y), Vec2::splat(26.0));
     let muted = controls.player.muted();
     let effective_vol = controls.player.effective_volume();
     theme::paint_icon(
@@ -14560,7 +14555,10 @@ mod tests {
             caption: None,
             pages: None,
         };
-        let rules = crate::gb::DownloadRules::default();
+        let rules = crate::gb::DownloadRules {
+            auto_documents: true,
+            ..crate::gb::DownloadRules::default()
+        };
         let state = |content: &Content, auto_download: bool| {
             crate::a11y::attachment_state(
                 crate::i18n::Locale::English,

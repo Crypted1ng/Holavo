@@ -51,7 +51,10 @@ pub enum DistroStrategy {
     LinuxFlatpak,
     /// Fallback for immutable/Arch/read-only Linux installs: downloads the latest
     /// AppImage into `~/Applications` and launches it, keeping the same profile.
-    LinuxAppImageFallback { dest_dir: PathBuf, arch: &'static str },
+    LinuxAppImageFallback {
+        dest_dir: PathBuf,
+        arch: &'static str,
+    },
 }
 
 /// A detected OS/distro update plan when `fastframe_update` cannot self-replace directly.
@@ -187,10 +190,7 @@ fn linux_distro_name() -> Option<String> {
 }
 
 /// Human-readable OS/distro and installation format label for the update modal.
-pub fn platform_label(
-    installation: Option<&Installation>,
-    distro: Option<&DistroPlan>,
-) -> String {
+pub fn platform_label(installation: Option<&Installation>, distro: Option<&DistroPlan>) -> String {
     if let Some(plan) = distro {
         return plan.label.clone();
     }
@@ -338,7 +338,11 @@ pub fn distro_asset_candidates(version: &str, strategy: &DistroStrategy) -> Vec<
             format!("zapfast_{clean}_{arch}.deb"),
             format!(
                 "zapfast-{clean}-{}.AppImage",
-                if *arch == "arm64" { "aarch64" } else { "x86_64" }
+                if *arch == "arm64" {
+                    "aarch64"
+                } else {
+                    "x86_64"
+                }
             ),
         ],
         DistroStrategy::LinuxRpm { arch } => vec![
@@ -427,19 +431,18 @@ pub fn download_distro_update(
         })?;
 
     // Fetch checksums.txt if present so we verify integrity strictly.
-    let expected_sha = if let Some(sums_asset) =
-        gh_release.assets.iter().find(|a| a.name == "checksums.txt")
-    {
-        let text = client
-            .get(&sums_asset.browser_download_url)
-            .send()
-            .and_then(|r| r.error_for_status())
-            .and_then(|r| r.text())
-            .ok();
-        text.and_then(|t| parse_checksums(&t).remove(&asset.name))
-    } else {
-        None
-    };
+    let expected_sha =
+        if let Some(sums_asset) = gh_release.assets.iter().find(|a| a.name == "checksums.txt") {
+            let text = client
+                .get(&sums_asset.browser_download_url)
+                .send()
+                .and_then(|r| r.error_for_status())
+                .and_then(|r| r.text())
+                .ok();
+            text.and_then(|t| parse_checksums(&t).remove(&asset.name))
+        } else {
+            None
+        };
 
     let staging_dir = std::env::temp_dir().join(format!(
         "zapfast-plus-update-{version}-{}",
@@ -707,7 +710,8 @@ mod tests {
     #[test]
     fn parses_gnu_checksums_and_picks_distro_assets() {
         let hash = "0123456789abcdef".repeat(4);
-        let text = format!("{hash}  zapfast-0.23.0-x86_64.AppImage\n{hash} *./zapfast_0.23.0_amd64.deb\n");
+        let text =
+            format!("{hash}  zapfast-0.23.0-x86_64.AppImage\n{hash} *./zapfast_0.23.0_amd64.deb\n");
         let parsed = parse_checksums(&text);
         assert_eq!(parsed.get("zapfast-0.23.0-x86_64.AppImage"), Some(&hash));
         assert_eq!(parsed.get("zapfast_0.23.0_amd64.deb"), Some(&hash));

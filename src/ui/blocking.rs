@@ -227,11 +227,7 @@ fn badge_colors(
 
 /// Draws a pill tag beside the contact's name when block detection flagged them.
 /// Hovering shows the full breakdown of detected signals.
-pub(super) fn status_pill(
-    app: &App,
-    ui: &mut egui::Ui,
-    chat: &str,
-) -> Option<egui::Response> {
+pub(super) fn status_pill(app: &App, ui: &mut egui::Ui, chat: &str) -> Option<egui::Response> {
     let report = app.block_report(chat)?;
     let label = report.tag_label(app.locale)?;
     let (fg, bg, border) = badge_colors(&app.palette, report.likelihood);
@@ -267,12 +263,16 @@ pub(super) fn compact_tag_info(
     app: &App,
     ui: &egui::Ui,
     chat: &str,
-) -> Option<(f32, std::borrow::Cow<'static, str>, crate::block_detect::BlockLikelihood)> {
+) -> Option<(
+    f32,
+    std::borrow::Cow<'static, str>,
+    crate::block_detect::BlockLikelihood,
+)> {
     let report = app.block_report(chat)?;
     let label = report.compact_tag_label(app.locale)?;
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), theme::semibold(10.5), app.palette.danger);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_string(), theme::semibold(10.5), app.palette.danger);
     let width = galley.size().x + 12.0;
     Some((width, label, report.likelihood))
 }
@@ -389,7 +389,10 @@ pub(super) fn info_block_detection(app: &mut App, ui: &mut egui::Ui, chat: &str)
                 && report.status != crate::block_detect::StatusAccess::NotAuthorized
                 && !report.group_active_after_stuck_sent
             {
-                gettext(app.locale, "No sign of block (likely offline / no internet)")
+                gettext(
+                    app.locale,
+                    "No sign of block (likely offline / no internet)",
+                )
             } else {
                 gettext(app.locale, "No sign that this contact blocked you")
             };

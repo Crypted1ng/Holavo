@@ -11144,11 +11144,11 @@ impl Worker {
                 });
             }
             Command::AvatarFetched { id, full, path } => {
-                if path.is_some()
-                    && (id.ends_with("@s.whatsapp.net") || id.ends_with("@lid"))
-                {
+                if path.is_some() && (id.ends_with("@s.whatsapp.net") || id.ends_with("@lid")) {
                     let canonical = self.canonical_str(&id);
-                    let _ = self.archive.set_meta(&format!("had_avatar:{canonical}"), "1");
+                    let _ = self
+                        .archive
+                        .set_meta(&format!("had_avatar:{canonical}"), "1");
                 }
                 self.emit(Event::Avatar { id, full, path })
             }
@@ -11958,7 +11958,13 @@ impl Worker {
     ) {
         let strip_tag = self.gb.strip_forward_tag;
         let audio_as_voice = self.gb.forward_audio_as_voice;
-        self.forward_to_chats_with_options(from_chat, messages, to_chats, strip_tag, audio_as_voice);
+        self.forward_to_chats_with_options(
+            from_chat,
+            messages,
+            to_chats,
+            strip_tag,
+            audio_as_voice,
+        );
     }
 
     fn forward_to_chats_with_options(
@@ -12720,7 +12726,10 @@ impl Worker {
             return;
         };
         // Avoid pulling huge multi-dozen-MB images just for a chat preview.
-        if image_msg.file_length.is_some_and(|len| len > 16 * 1024 * 1024) {
+        if image_msg
+            .file_length
+            .is_some_and(|len| len > 16 * 1024 * 1024)
+        {
             self.preview_downloads.remove(&(chat, id));
             return;
         }
@@ -13502,7 +13511,9 @@ impl Worker {
             || last_avatar(&self.avatar_file(&id, true)).is_some();
         if had_before && (id.ends_with("@s.whatsapp.net") || id.ends_with("@lid")) {
             let canonical = self.canonical_str(&id);
-            let _ = self.archive.set_meta(&format!("had_avatar:{canonical}"), "1");
+            let _ = self
+                .archive
+                .set_meta(&format!("had_avatar:{canonical}"), "1");
         }
         let _ = std::fs::remove_file(self.avatar_file(&id, false));
         let _ = std::fs::remove_file(self.avatar_file(&id, true));
@@ -14732,8 +14743,7 @@ impl Worker {
             summary,
         };
 
-        let (mut message, content, thumbnail) =
-            self.compose_text(text, Some(context), &[], None);
+        let (mut message, content, thumbnail) = self.compose_text(text, Some(context), &[], None);
         let expiration = self.apply_ephemeral(&chat, &mut message);
         let id = client.generate_message_id().into_string();
         let row = Message {
@@ -14849,7 +14859,9 @@ impl Worker {
                     })
                     .collect();
                 if recipients.is_empty() {
-                    return Err("No eligible contacts remain after excluding selected contacts".to_owned());
+                    return Err(
+                        "No eligible contacts remain after excluding selected contacts".to_owned(),
+                    );
                 }
                 return Ok((recipients, StatusPrivacySetting::DenyList));
             }
@@ -15575,11 +15587,9 @@ async fn send_outgoing(
             // Uses whatsapp-rust's send cache; only a miss queries the server,
             // exactly as encryption would. Bounded timeout so a slow routing
             // lookup never leaves the outgoing message stuck at the clock icon.
-            if let Ok(Ok(group)) = tokio::time::timeout(
-                Duration::from_secs(15),
-                client.groups().routing_info(&jid),
-            )
-            .await
+            if let Ok(Ok(group)) =
+                tokio::time::timeout(Duration::from_secs(15), client.groups().routing_info(&jid))
+                    .await
             {
                 let lids = group
                     .participants
@@ -15620,7 +15630,9 @@ async fn send_outgoing(
             }
             match tokio::time::timeout(
                 Duration::from_secs(25),
-                client.send(whatsapp_rust::SendRequest::new(&jid, message.clone()).with_options(options)),
+                client.send(
+                    whatsapp_rust::SendRequest::new(&jid, message.clone()).with_options(options),
+                ),
             )
             .await
             {

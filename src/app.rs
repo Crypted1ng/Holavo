@@ -2646,10 +2646,7 @@ impl App {
         // `display_off = true` after sleep/wake: if the window is focused, the
         // display is physically on.
         let display_off = self.power.conditions().display_off && !self.window_focused;
-        if self.settings.gb.dnd_mode
-            || !self.account().settings.notifications
-            || display_off
-        {
+        if self.settings.gb.dnd_mode || !self.account().settings.notifications || display_off {
             return;
         }
         let Some(chat) = self.chat(chat_id) else {
@@ -4556,8 +4553,8 @@ impl App {
                 // replaces, which egui would otherwise keep showing.
                 self.stale_images
                     .extend(path.iter().map(|path| crate::util::image_uri(path)));
-                let upgrade_preview = full
-                    && self.preview_avatar_id.as_deref() == Some(id.as_str());
+                let upgrade_preview =
+                    full && self.preview_avatar_id.as_deref() == Some(id.as_str());
                 let upgrade_path = upgrade_preview.then(|| path.clone()).flatten();
                 let previous = if full {
                     self.avatar_full_requests.remove(&id);
@@ -4584,9 +4581,7 @@ impl App {
                         ));
                     }
                 }
-                if live
-                    && avatar_missing
-                    && self.open_chat.as_deref() == Some(avatar_chat.as_str())
+                if live && avatar_missing && self.open_chat.as_deref() == Some(avatar_chat.as_str())
                 {
                     self.maybe_auto_check_blocked(&avatar_chat);
                 }
@@ -6840,7 +6835,9 @@ impl App {
                         .conversations
                         .get(chat)
                         .and_then(|conversation| conversation.message(id))
-                        .is_some_and(|row| matches!(row.content, Content::Video { note: true, .. }));
+                        .is_some_and(|row| {
+                            matches!(row.content, Content::Video { note: true, .. })
+                        });
                     if is_note {
                         self.actions.push(Action::PlayVideo {
                             message: id.to_owned(),
@@ -7314,10 +7311,7 @@ impl App {
                         >= crate::block_detect::MIN_STUCK_AGE_SECS
             })
         });
-        let missing_avatar = self
-            .avatars
-            .get(chat)
-            .is_some_and(|path| path.is_none());
+        let missing_avatar = self.avatars.get(chat).is_some_and(|path| path.is_none());
         if has_stuck_last || missing_avatar {
             self.check_contact_blocked(chat.to_owned(), false);
         }
@@ -9163,7 +9157,11 @@ impl App {
             } => {
                 if self.chat(&chat).is_some_and(|chat| !chat.locked) && self.chat_export.is_none() {
                     let include_media = if include_media
-                        && self.settings.gb.media_visibility_for(&chat).skip_media_export
+                        && self
+                            .settings
+                            .gb
+                            .media_visibility_for(&chat)
+                            .skip_media_export
                     {
                         self.toast(
                             crate::i18n::gettext(
@@ -9868,7 +9866,12 @@ impl App {
                 });
             }
             Action::GbDownloadAllChatMedia(chat) => {
-                if self.settings.gb.media_visibility_for(&chat).skip_media_export {
+                if self
+                    .settings
+                    .gb
+                    .media_visibility_for(&chat)
+                    .skip_media_export
+                {
                     self.toast_error(
                         crate::i18n::gettext(
                             self.locale,
@@ -10764,8 +10767,12 @@ impl App {
                 self.image_wanted = Some((chat, message));
             }
             Action::DownloadPreview { chat, message } => {
-                if self.preview_requested.insert((chat.clone(), message.clone())) {
-                    self.backend.send(Command::DownloadPreview { chat, message });
+                if self
+                    .preview_requested
+                    .insert((chat.clone(), message.clone()))
+                {
+                    self.backend
+                        .send(Command::DownloadPreview { chat, message });
                 }
             }
             Action::SeekVideo { message, fraction } => self.video.seek(&message, fraction),
@@ -15011,8 +15018,7 @@ impl App {
                         } else {
                             self.gb.status_publish_busy = true;
                             self.gb.status_publish_progress = None;
-                            let caption =
-                                Some(caption.trim().to_owned()).filter(|s| !s.is_empty());
+                            let caption = Some(caption.trim().to_owned()).filter(|s| !s.is_empty());
                             self.backend.send(Command::PublishStatusMedia {
                                 path,
                                 caption,
@@ -23455,6 +23461,8 @@ mod tests {
         app.chats = vec![Chat::new(chat.into(), "Ada".into())];
         app.open_chat = Some(chat.into());
         app.settings.pause_other_media = true;
+        app.account_mut().settings.auto_download = true;
+        app.settings.gb.download_rules.auto_audio = true;
         app.conversations.entry(chat.into()).or_default().merge(
             vec![
                 voice(chat, "first", 1, Some("first.ogg")),
@@ -24069,7 +24077,7 @@ mod tests {
         for _ in 0..2 {
             app.apply(
                 Action::Download {
-                    manual: false,
+                    manual: true,
                     card: None,
                     chat: chat.into(),
                     message: "picture".into(),
@@ -28843,7 +28851,10 @@ mod tests {
         }
 
         app.apply(Action::SetVoiceSpeed(4.0), &ctx);
-        assert_eq!(app.settings.voice_speed, crate::audio::SPEEDS[4]);
+        assert_eq!(
+            app.settings.voice_speed,
+            *crate::audio::SPEEDS.last().unwrap()
+        );
     }
 
     #[test]
@@ -29295,7 +29306,7 @@ mod tests {
             id: id.into(),
             sender: "5511999990010@s.whatsapp.net".into(),
             sender_name: Some("Ana".into()),
-            timestamp: 100,
+            timestamp: crate::util::now(),
             kind: crate::gb::StatusKind::Text,
             text: Some("Oi".into()),
             media_path: None,

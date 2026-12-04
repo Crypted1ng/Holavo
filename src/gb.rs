@@ -1202,8 +1202,18 @@ impl GbSettings {
     }
 
     pub fn next_id(&self) -> u64 {
-        let max_sched = self.scheduled_messages.iter().map(|m| m.id).max().unwrap_or(0);
-        let max_rule = self.auto_reply_rules.iter().map(|r| r.id).max().unwrap_or(0);
+        let max_sched = self
+            .scheduled_messages
+            .iter()
+            .map(|m| m.id)
+            .max()
+            .unwrap_or(0);
+        let max_rule = self
+            .auto_reply_rules
+            .iter()
+            .map(|r| r.id)
+            .max()
+            .unwrap_or(0);
         let max_rem = self.reminders.iter().map(|r| r.id).max().unwrap_or(0);
         max_sched.max(max_rule).max(max_rem).saturating_add(1)
     }
@@ -1498,7 +1508,8 @@ impl GbRuntimeState {
                 Ok(text) => TranslationState::Ready(text),
                 Err(err) => TranslationState::Failed(err),
             };
-            self.translations.insert((item.chat, item.message_id), state);
+            self.translations
+                .insert((item.chat, item.message_id), state);
             changed = true;
         }
         changed
@@ -1748,7 +1759,8 @@ pub fn resolve_downloads_dir(configured: Option<&Path>) -> PathBuf {
     if let Some(dir) = configured {
         return dir.to_path_buf();
     }
-    if let Some(dl) = directories::UserDirs::new().and_then(|u| u.download_dir().map(Path::to_path_buf))
+    if let Some(dl) =
+        directories::UserDirs::new().and_then(|u| u.download_dir().map(Path::to_path_buf))
     {
         return dl;
     }
@@ -1831,12 +1843,22 @@ pub fn export_chat_media(
 ) -> Result<(usize, Vec<String>, PathBuf), String> {
     let safe_name: String = chat_label
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .take(32)
         .collect();
     let folder = dest_root.join(format!(
         "ZapFast-Media-{}",
-        if safe_name.is_empty() { "chat" } else { &safe_name }
+        if safe_name.is_empty() {
+            "chat"
+        } else {
+            &safe_name
+        }
     ));
     std::fs::create_dir_all(&folder).map_err(|e| format!("Erro ao criar pasta: {e}"))?;
 
@@ -1869,7 +1891,15 @@ pub fn export_chat_media(
 pub fn format_local_short(ts: i64) -> String {
     jiff::Timestamp::from_second(ts)
         .map(|t| t.to_zoned(jiff::tz::TimeZone::system()))
-        .map(|z| format!("{:02}/{:02} {:02}:{:02}", z.day(), z.month(), z.hour(), z.minute()))
+        .map(|z| {
+            format!(
+                "{:02}/{:02} {:02}:{:02}",
+                z.day(),
+                z.month(),
+                z.hour(),
+                z.minute()
+            )
+        })
         .unwrap_or_else(|_| ts.to_string())
 }
 
@@ -1932,11 +1962,9 @@ mod tests {
 
     #[test]
     fn gtx_translation_parser_joins_segments() {
-        let sample = r#"[[["Olá mundo","Hello world",null,null,1],["!","!",null,null,1]],null,"en"]"#;
-        assert_eq!(
-            parse_gtx_translation(sample).as_deref(),
-            Some("Olá mundo!")
-        );
+        let sample =
+            r#"[[["Olá mundo","Hello world",null,null,1],["!","!",null,null,1]],null,"en"]"#;
+        assert_eq!(parse_gtx_translation(sample).as_deref(), Some("Olá mundo!"));
     }
 
     #[test]
@@ -1946,7 +1974,7 @@ mod tests {
             id: "st1".into(),
             sender: "5511@s.whatsapp.net".into(),
             sender_name: Some("Ana".into()),
-            timestamp: 100,
+            timestamp: crate::util::now(),
             kind: StatusKind::Text,
             text: Some("Bom dia".into()),
             media_path: None,
@@ -2313,7 +2341,7 @@ mod tests {
             id: "st-new".into(),
             sender: "5511@s.whatsapp.net".into(),
             sender_name: Some("Ana".into()),
-            timestamp: 100,
+            timestamp: crate::util::now(),
             kind: StatusKind::Image,
             text: None,
             media_path: None,
@@ -2341,12 +2369,15 @@ mod tests {
         assert!(!legacy.integrated_browser);
         assert_eq!(legacy.video_send_mode, VideoSendMode::AutoSmart);
         assert_eq!(legacy.max_inline_video_mb, 64);
-        assert_eq!(legacy.max_batch_attachments, crate::model::MAX_BATCH_ATTACHMENTS);
+        assert_eq!(
+            legacy.max_batch_attachments,
+            crate::model::MAX_BATCH_ATTACHMENTS
+        );
         assert!(legacy.chat_media_visibility.is_empty());
-        assert!(legacy.download_rules.auto_photos);
-        assert!(legacy.download_rules.auto_audio);
-        assert!(legacy.download_rules.auto_videos);
-        assert!(legacy.download_rules.auto_documents);
+        assert!(!legacy.download_rules.auto_photos);
+        assert!(!legacy.download_rules.auto_audio);
+        assert!(!legacy.download_rules.auto_videos);
+        assert!(!legacy.download_rules.auto_documents);
         assert!(legacy.download_rules.auto_stickers);
         assert_eq!(legacy.download_rules.max_auto_mb, 64);
         assert_eq!(legacy.download_rules.max_concurrent, 3);
@@ -2372,12 +2403,14 @@ mod tests {
         let mut rules = DownloadRules::default();
         rules.max_auto_mb = 10;
         rules.auto_videos = false;
-        rules
-            .chat_overrides
-            .insert("always@s.whatsapp.net".into(), ChatDownloadPolicy::AlwaysAuto);
-        rules
-            .chat_overrides
-            .insert("manual@s.whatsapp.net".into(), ChatDownloadPolicy::ManualOnly);
+        rules.chat_overrides.insert(
+            "always@s.whatsapp.net".into(),
+            ChatDownloadPolicy::AlwaysAuto,
+        );
+        rules.chat_overrides.insert(
+            "manual@s.whatsapp.net".into(),
+            ChatDownloadPolicy::ManualOnly,
+        );
         rules
             .chat_overrides
             .insert("light@g.us".into(), ChatDownloadPolicy::WifiLight);
@@ -2386,16 +2419,56 @@ mod tests {
         let five_mb = 5 * 1024 * 1024;
         let eleven_mb = 11 * 1024 * 1024;
 
-        assert!(rules.allows_auto(true, "other@s.whatsapp.net", DownloadMediaKind::Photo, five_mb));
-        assert!(rules.allows_auto(false, "other@s.whatsapp.net", DownloadMediaKind::Sticker, five_mb));
-        assert!(!rules.allows_auto(true, "other@s.whatsapp.net", DownloadMediaKind::Video, five_mb));
-        assert!(!rules.allows_auto(false, "other@s.whatsapp.net", DownloadMediaKind::Photo, five_mb));
-        assert!(!rules.allows_auto(true, "other@s.whatsapp.net", DownloadMediaKind::Photo, eleven_mb));
+        assert!(rules.allows_auto(
+            true,
+            "other@s.whatsapp.net",
+            DownloadMediaKind::Photo,
+            five_mb
+        ));
+        assert!(rules.allows_auto(
+            false,
+            "other@s.whatsapp.net",
+            DownloadMediaKind::Sticker,
+            five_mb
+        ));
+        assert!(!rules.allows_auto(
+            true,
+            "other@s.whatsapp.net",
+            DownloadMediaKind::Video,
+            five_mb
+        ));
+        assert!(!rules.allows_auto(
+            false,
+            "other@s.whatsapp.net",
+            DownloadMediaKind::Photo,
+            five_mb
+        ));
+        assert!(!rules.allows_auto(
+            true,
+            "other@s.whatsapp.net",
+            DownloadMediaKind::Photo,
+            eleven_mb
+        ));
 
-        assert!(rules.allows_auto(false, "always@s.whatsapp.net", DownloadMediaKind::Video, five_mb));
-        assert!(!rules.allows_auto(true, "always@s.whatsapp.net", DownloadMediaKind::Video, eleven_mb));
+        assert!(rules.allows_auto(
+            false,
+            "always@s.whatsapp.net",
+            DownloadMediaKind::Video,
+            five_mb
+        ));
+        assert!(!rules.allows_auto(
+            true,
+            "always@s.whatsapp.net",
+            DownloadMediaKind::Video,
+            eleven_mb
+        ));
 
-        assert!(!rules.allows_auto(true, "manual@s.whatsapp.net", DownloadMediaKind::Photo, five_mb));
+        assert!(!rules.allows_auto(
+            true,
+            "manual@s.whatsapp.net",
+            DownloadMediaKind::Photo,
+            five_mb
+        ));
 
         assert!(rules.allows_auto(false, "light@g.us", DownloadMediaKind::Photo, five_mb));
         assert!(rules.allows_auto(false, "light@g.us", DownloadMediaKind::Audio, five_mb));
@@ -2403,7 +2476,12 @@ mod tests {
         assert!(!rules.allows_auto(true, "light@g.us", DownloadMediaKind::Document, five_mb));
 
         rules.paused = true;
-        assert!(!rules.allows_auto(true, "always@s.whatsapp.net", DownloadMediaKind::Photo, five_mb));
+        assert!(!rules.allows_auto(
+            true,
+            "always@s.whatsapp.net",
+            DownloadMediaKind::Photo,
+            five_mb
+        ));
     }
 
     #[test]

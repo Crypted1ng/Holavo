@@ -831,8 +831,7 @@ pub fn tray_template_rgba(size: usize) -> Vec<u8> {
     // stroke coverage so both shapes cut cleanly out of the template.
     const STROKE_RED: f32 = 207.0;
     for pixel in rgba.as_chunks_mut::<4>().0 {
-        let stroke =
-            ((f32::from(pixel[0]) - f32::from(pixel[1])) / STROKE_RED).clamp(0.0, 1.0);
+        let stroke = ((f32::from(pixel[0]) - f32::from(pixel[1])) / STROKE_RED).clamp(0.0, 1.0);
         let disc = 1.0 - stroke;
         pixel[3] = (f32::from(pixel[3]) * disc).round() as u8;
         pixel[0] = 0;

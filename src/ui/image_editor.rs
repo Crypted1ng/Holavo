@@ -6,8 +6,7 @@ use egui::{Align, Color32, Layout, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, 
 use super::widgets;
 use crate::app::{App, Pending};
 use crate::model::{
-    Action, CropEdge, PictureCrop, PictureEditTool, PictureSource, PictureStroke,
-    PictureStrokeKind,
+    Action, CropEdge, PictureCrop, PictureEditTool, PictureSource, PictureStroke, PictureStrokeKind,
 };
 use crate::theme::{self, Icon};
 
@@ -171,7 +170,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         });
                         ui.ctx().data_mut(|d| d.insert_temp(active_key, true));
                     } else if draw_resp.dragged()
-                        && ui.ctx().data(|d| d.get_temp::<bool>(active_key).unwrap_or(false))
+                        && ui
+                            .ctx()
+                            .data(|d| d.get_temp::<bool>(active_key).unwrap_or(false))
                         && let Some(pos) = draw_resp.interact_pointer_pos()
                     {
                         let pt = to_pixel(pos);
@@ -198,11 +199,17 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                                 edit.brush_color[2],
                                 230,
                             ),
-                            PictureEditTool::Blur => Color32::from_rgba_unmultiplied(220, 230, 240, 220),
+                            PictureEditTool::Blur => {
+                                Color32::from_rgba_unmultiplied(220, 230, 240, 220)
+                            }
                             PictureEditTool::Crop => palette.accent,
                         };
                         let clipped = ui.painter().with_clip_rect(picture);
-                        clipped.circle_stroke(hover, r + 1.0, Stroke::new(1.5, Color32::from_black_alpha(150)));
+                        clipped.circle_stroke(
+                            hover,
+                            r + 1.0,
+                            Stroke::new(1.5, Color32::from_black_alpha(150)),
+                        );
                         clipped.circle_stroke(hover, r, Stroke::new(1.5, ring_color));
                     }
                 }
@@ -310,9 +317,13 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             let bottom_right_w = 190.0;
             let bottom_left = Rect::from_min_max(
                 bottom.min,
-                pos2((bottom.max.x - bottom_right_w).max(bottom.min.x), bottom.max.y),
+                pos2(
+                    (bottom.max.x - bottom_right_w).max(bottom.min.x),
+                    bottom.max.y,
+                ),
             );
-            let bottom_right = Rect::from_min_max(pos2(bottom_left.max.x, bottom.min.y), bottom.max);
+            let bottom_right =
+                Rect::from_min_max(pos2(bottom_left.max.x, bottom.min.y), bottom.max);
             if edit.tool != PictureEditTool::Crop {
                 ui.scope_builder(
                     egui::UiBuilder::new()
@@ -371,7 +382,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         } else {
                             Color32::from_rgba_unmultiplied(180, 192, 206, 210)
                         };
-                        ui.painter().circle_filled(dot_rect.center(), dot_r, dot_fill);
+                        ui.painter()
+                            .circle_filled(dot_rect.center(), dot_r, dot_fill);
                         ui.painter().circle_stroke(
                             dot_rect.center(),
                             dot_r,
@@ -631,8 +643,14 @@ fn paint_strokes(ui: &egui::Ui, strokes: &[PictureStroke], picture: Rect, scale:
                     painter.circle_filled(pos, radius * 0.65, inner);
                     // Subtle mosaic tile markers along the blurred stroke.
                     let cell = (radius * 0.45).clamp(3.0, 9.0);
-                    let r1 = Rect::from_center_size(pos + vec2(-cell * 0.5, -cell * 0.5), Vec2::splat(cell * 0.85));
-                    let r2 = Rect::from_center_size(pos + vec2(cell * 0.5, cell * 0.5), Vec2::splat(cell * 0.85));
+                    let r1 = Rect::from_center_size(
+                        pos + vec2(-cell * 0.5, -cell * 0.5),
+                        Vec2::splat(cell * 0.85),
+                    );
+                    let r2 = Rect::from_center_size(
+                        pos + vec2(cell * 0.5, cell * 0.5),
+                        Vec2::splat(cell * 0.85),
+                    );
                     painter.rect_filled(r1, 1.0, tile);
                     painter.rect_filled(r2, 1.0, tile);
                     prev = Some(pos);
