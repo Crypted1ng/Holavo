@@ -812,7 +812,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     if let Some((key, path)) = toggle_video {
+        app.player.stop();
         app.video.toggle(&key, &path);
+        app.video.saw(&key);
+        ui.ctx().request_repaint();
     }
     if let Some((key, frac)) = seek_video {
         app.video.seek(&key, frac);

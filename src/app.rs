@@ -13248,7 +13248,16 @@ impl App {
                 .video
                 .message()
                 .is_some_and(|message| message.starts_with("status-video-"));
-        if self.video.message().is_some() && !status_video && self.video_chat != self.open_chat {
+        let pending_video = !self.pending.is_empty()
+            && self
+                .video
+                .message()
+                .is_some_and(|message| message.starts_with("pending-video-"));
+        if self.video.message().is_some()
+            && !status_video
+            && !pending_video
+            && self.video_chat != self.open_chat
+        {
             self.video.stop();
         }
         // The viewer shows the open chat's media, and leaves with it.
@@ -13265,7 +13274,9 @@ impl App {
         // Larger frames while the viewer shows the clip, the bubble's size
         // otherwise. Only a clip on the viewer plays while it is open.
         self.video.set_expanded(
-            self.image_preview.is_some() || matches!(self.dialog, Some(Dialog::GbStatuses)),
+            self.image_preview.is_some()
+                || matches!(self.dialog, Some(Dialog::GbStatuses))
+                || pending_video,
         );
         let active_msg = self.video.message().map(str::to_owned);
         if let Some(crate::video::Notice::Unsupported(path)) = self.video.poll(ctx) {
