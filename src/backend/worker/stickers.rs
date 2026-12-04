@@ -989,7 +989,7 @@ impl Worker {
         if !matches!(self.status, LinkStatus::Connected) {
             if manual {
                 self.emit(Event::Error(
-                    "Aguarde a conexão com o WhatsApp para sincronizar as figurinhas.".to_owned(),
+                    "Wait for the WhatsApp connection before syncing stickers.".to_owned(),
                 ));
             }
             return;
@@ -1052,16 +1052,16 @@ impl Worker {
             if complete {
                 if pending_favs > 0 || self.picker_downloads() > 0 {
                     self.emit(Event::Info(format!(
-                        "Sincronização iniciada: baixando figurinhas do celular ({fav_count} favoritas locais)."
+                        "Sync started: downloading stickers from your phone ({fav_count} local favorites)."
                     )));
                 } else {
                     self.emit(Event::Info(format!(
-                        "Figurinhas sincronizadas ({fav_count} favoritas)."
+                        "Stickers synced ({fav_count} favorites)."
                     )));
                 }
             } else {
                 self.emit(Event::Error(
-                    "Não foi possível sincronizar todas as figurinhas agora. Tente novamente em instantes.".to_owned(),
+                    "Could not sync all stickers right now. Try again in a moment.".to_owned(),
                 ));
             }
         }

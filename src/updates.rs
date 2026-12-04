@@ -146,13 +146,13 @@ pub fn check_for_update() -> Result<Option<Release>> {
         .get(&url)
         .header("Accept", "application/vnd.github+json")
         .send()
-        .context("Não foi possível consultar a última release no GitHub")?
+        .context("Could not check the latest release on GitHub")?
         .error_for_status()
-        .context("Falha HTTP ao consultar releases/latest no GitHub")?
+        .context("HTTP error checking GitHub releases/latest")?
         .text()
-        .context("Falha ao ler resposta de releases/latest do GitHub")?;
+        .context("Failed to read GitHub releases/latest response")?;
     let latest: GithubLatestRelease =
-        serde_json::from_str(&body).context("JSON inválido em releases/latest")?;
+        serde_json::from_str(&body).context("Invalid JSON in GitHub releases/latest")?;
     if latest.draft || latest.prerelease {
         return Ok(None);
     }
@@ -190,9 +190,37 @@ fn linux_distro_name() -> Option<String> {
 }
 
 /// Human-readable OS/distro and installation format label for the update modal.
-pub fn platform_label(installation: Option<&Installation>, distro: Option<&DistroPlan>) -> String {
+pub fn platform_label(
+    locale: crate::i18n::Locale,
+    installation: Option<&Installation>,
+    distro: Option<&DistroPlan>,
+) -> String {
     if let Some(plan) = distro {
-        return plan.label.clone();
+        let arch = std::env::consts::ARCH;
+        let deb_arch = if arch == "aarch64" { "arm64" } else { "amd64" };
+        let distro_tag = linux_distro_name()
+            .map(|d| format!("Linux · {d}"))
+            .unwrap_or_else(|| "Linux".to_owned());
+        return match plan.strategy {
+            DistroStrategy::LinuxDeb { .. } => {
+                crate::i18n::gettext(locale, "{distro} · .deb package ({arch})")
+                    .replace("{distro}", &distro_tag)
+                    .replace("{arch}", deb_arch)
+            }
+            DistroStrategy::LinuxRpm { .. } => {
+                crate::i18n::gettext(locale, "{distro} · .rpm package ({arch})")
+                    .replace("{distro}", &distro_tag)
+                    .replace("{arch}", arch)
+            }
+            DistroStrategy::LinuxUserBinary { .. } => {
+                crate::i18n::gettext(locale, "{distro} · Local binary ({arch})")
+                    .replace("{distro}", &distro_tag)
+                    .replace("{arch}", arch)
+            }
+            DistroStrategy::LinuxFlatpak | DistroStrategy::LinuxAppImageFallback { .. } => {
+                plan.label.clone()
+            }
+        };
     }
     let arch = std::env::consts::ARCH;
     match installation.map(|i| i.kind) {
@@ -203,15 +231,21 @@ pub fn platform_label(installation: Option<&Installation>, distro: Option<&Distr
                 format!("Linux · AppImage ({arch})")
             }
         }
-        Some(Kind::WindowsInstaller) => format!("Windows · Instalador MSI ({arch})"),
+        Some(Kind::WindowsInstaller) => {
+            crate::i18n::gettext(locale, "Windows · MSI Installer ({arch})").replace("{arch}", arch)
+        }
         Some(Kind::MacBundle) => "macOS · Universal (.dmg)".to_owned(),
         Some(Kind::Portable) => {
             if cfg!(windows) {
-                format!("Windows · Portátil (.zip, {arch})")
+                crate::i18n::gettext(locale, "Windows · Portable (.zip, {arch})")
+                    .replace("{arch}", arch)
             } else if let Some(name) = linux_distro_name() {
-                format!("Linux · {name} · Portátil (.tar.gz, {arch})")
+                crate::i18n::gettext(locale, "Linux · {name} · Portable (.tar.gz, {arch})")
+                    .replace("{name}", &name)
+                    .replace("{arch}", arch)
             } else {
-                format!("Linux · Portátil (.tar.gz, {arch})")
+                crate::i18n::gettext(locale, "Linux · Portable (.tar.gz, {arch})")
+                    .replace("{arch}", arch)
             }
         }
         None => {
@@ -259,13 +293,13 @@ pub fn detect_distro_plan() -> Option<DistroPlan> {
 
     if command_owns_file("dpkg-query", &["-S"], &exe) {
         return Some(DistroPlan {
-            label: format!("{distro_tag} · Pacote .deb ({deb_arch})"),
+            label: format!("{distro_tag} · .deb package ({deb_arch})"),
             strategy: DistroStrategy::LinuxDeb { arch: deb_arch },
         });
     }
     if command_owns_file("rpm", &["-qf"], &exe) {
         return Some(DistroPlan {
-            label: format!("{distro_tag} · Pacote .rpm ({arch})"),
+            label: format!("{distro_tag} · .rpm package ({arch})"),
             strategy: DistroStrategy::LinuxRpm { arch },
         });
     }
@@ -276,7 +310,7 @@ pub fn detect_distro_plan() -> Option<DistroPlan> {
         .any(|prefix| exe_str.starts_with(prefix));
     if !in_system_dir && is_parent_writable(&exe) {
         return Some(DistroPlan {
-            label: format!("{distro_tag} · Binário local ({arch})"),
+            label: format!("{distro_tag} · Local binary ({arch})"),
             strategy: DistroStrategy::LinuxUserBinary {
                 executable: exe,
                 arch,
@@ -411,13 +445,13 @@ pub fn download_distro_update(
         .get(&api_url)
         .header("Accept", "application/vnd.github+json")
         .send()
-        .context("Não foi possível consultar a release no GitHub")?
+        .context("Could not query GitHub release")?
         .error_for_status()
-        .context("Release não encontrada no GitHub")?
+        .context("Release not found on GitHub")?
         .text()
-        .context("Falha ao ler resposta da API de releases do GitHub")?;
+        .context("Failed to read GitHub releases API response")?;
     let gh_release: GithubRelease =
-        serde_json::from_str(&body).context("Resposta inválida da API de releases do GitHub")?;
+        serde_json::from_str(&body).context("Invalid GitHub releases API response")?;
 
     let candidates = distro_asset_candidates(&version, &plan.strategy);
     let asset = candidates
@@ -425,7 +459,7 @@ pub fn download_distro_update(
         .find_map(|wanted| gh_release.assets.iter().find(|a| a.name == *wanted))
         .ok_or_else(|| {
             anyhow!(
-                "Nenhum pacote compatível ({}) encontrado na release v{version}.",
+                "No compatible package ({}) found in release v{version}.",
                 candidates.join(", ")
             )
         })?;
@@ -449,17 +483,17 @@ pub fn download_distro_update(
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&staging_dir);
-    fs::create_dir_all(&staging_dir).context("Não foi possível criar pasta temporária")?;
+    fs::create_dir_all(&staging_dir).context("Could not create temporary folder")?;
     let staged_file = staging_dir.join(&asset.name);
 
     let mut resp = client
         .get(&asset.browser_download_url)
         .send()
-        .context("Falha ao baixar o pacote de atualização")?
+        .context("Failed to download update package")?
         .error_for_status()
-        .context("Erro HTTP ao baixar atualização")?;
+        .context("HTTP error downloading update")?;
     let total = resp.content_length().unwrap_or(asset.size);
-    let mut out = File::create(&staged_file).context("Não foi possível gravar o download")?;
+    let mut out = File::create(&staged_file).context("Could not write downloaded file")?;
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     let mut received = 0u64;
@@ -485,7 +519,7 @@ pub fn download_distro_update(
             .collect();
         ensure!(
             actual == expected,
-            "Falha na verificação SHA-256 do arquivo baixado ({}).",
+            "SHA-256 verification failed for downloaded file ({}).",
             asset.name
         );
     }
@@ -562,18 +596,18 @@ pub fn apply_distro_update(prepared: DistroPrepared, arguments: Vec<String>) -> 
                 .arg("-C")
                 .arg(&unpacked)
                 .status()
-                .context("Falha ao extrair arquivo .tar.gz")?;
-            ensure!(status.success(), "Erro ao extrair o pacote .tar.gz");
+                .context("Failed to extract .tar.gz archive")?;
+            ensure!(status.success(), "Error extracting .tar.gz package");
             let new_bin = find_binary_named(&unpacked, "zapfast")
-                .ok_or_else(|| anyhow!("Binário zapfast não encontrado no pacote baixado"))?;
+                .ok_or_else(|| anyhow!("zapfast binary not found in downloaded package"))?;
             fs::set_permissions(&new_bin, fs::Permissions::from_mode(0o755))?;
             let probe = std::process::Command::new(&new_bin)
                 .arg("--version")
                 .output()
-                .context("Falha ao verificar a versão do novo binário")?;
+                .context("Failed to verify new binary version")?;
             ensure!(
                 probe.status.success(),
-                "O novo binário falhou no teste --version"
+                "New binary failed the --version check"
             );
             let backup = executable.with_extension("prev");
             script.push_str(&format!(
@@ -636,9 +670,9 @@ pub fn apply_distro_update(prepared: DistroPrepared, arguments: Vec<String>) -> 
             fs::create_dir_all(&dest_dir)?;
             let name = staged
                 .file_name()
-                .ok_or_else(|| anyhow!("Nome de AppImage inválido"))?;
+                .ok_or_else(|| anyhow!("Invalid AppImage filename"))?;
             let target = dest_dir.join(name);
-            fs::copy(&staged, &target).context("Falha ao copiar AppImage para ~/Applications")?;
+            fs::copy(&staged, &target).context("Failed to copy AppImage to ~/Applications")?;
             fs::set_permissions(&target, fs::Permissions::from_mode(0o755))?;
             script.push_str(&format!(
                 "rm -rf {}\n\
@@ -657,14 +691,14 @@ pub fn apply_distro_update(prepared: DistroPrepared, arguments: Vec<String>) -> 
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .context("Não foi possível iniciar o instalador da atualização")?;
+        .context("Could not start update installer")?;
     Ok(())
 }
 
 #[cfg(not(target_os = "linux"))]
 pub fn apply_distro_update(_prepared: DistroPrepared, _arguments: Vec<String>) -> Result<()> {
     Err(anyhow!(
-        "A instalação automática usa o atualizador nativo nesta plataforma."
+        "Automatic installation uses the native updater on this platform."
     ))
 }
 

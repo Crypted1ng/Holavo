@@ -1020,12 +1020,12 @@ impl Default for GbSettings {
             auto_reply_rules: Vec::new(),
             quick_replies: vec![
                 QuickReply {
-                    shortcut: "/oi".into(),
-                    text: "Olá! Já já te respondo.".into(),
+                    shortcut: "/hi".into(),
+                    text: "Hello! I'll reply soon.".into(),
                 },
                 QuickReply {
-                    shortcut: "/ocupado".into(),
-                    text: "Estou ocupado agora, te retorno assim que puder.".into(),
+                    shortcut: "/busy".into(),
+                    text: "I'm busy right now, I'll get back to you as soon as I can.".into(),
                 },
             ],
             translator_enabled: true,
@@ -1720,11 +1720,11 @@ pub fn translate_text_sync(text: &str, target_lang: &str) -> Result<String, Stri
         .get(&url)
         .header("User-Agent", "Mozilla/5.0")
         .call()
-        .map_err(|e| format!("Falha ao traduzir: {e}"))?
+        .map_err(|e| format!("Translation failed: {e}"))?
         .body_mut()
         .read_to_string()
-        .map_err(|e| format!("Resposta inválida: {e}"))?;
-    parse_gtx_translation(&body).ok_or_else(|| "Não foi possível interpretar a tradução".into())
+        .map_err(|e| format!("Invalid response: {e}"))?;
+    parse_gtx_translation(&body).ok_or_else(|| "Could not parse translation".into())
 }
 
 fn percent_encode(input: &str) -> String {
@@ -1779,18 +1779,17 @@ pub fn export_sticker_file(
     dest_dir: &Path,
     as_png: bool,
 ) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(dest_dir).map_err(|e| format!("Não foi possível criar pasta: {e}"))?;
+    std::fs::create_dir_all(dest_dir).map_err(|e| format!("Could not create folder: {e}"))?;
     let stem = source
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("sticker");
     let ts = crate::util::now();
     if as_png {
-        let img = image::open(source)
-            .map_err(|e| format!("Não foi possível decodificar figurinha: {e}"))?;
+        let img = image::open(source).map_err(|e| format!("Could not decode sticker: {e}"))?;
         let dest = dest_dir.join(format!("sticker-{stem}-{ts}.png"));
         img.save_with_format(&dest, image::ImageFormat::Png)
-            .map_err(|e| format!("Erro ao salvar PNG: {e}"))?;
+            .map_err(|e| format!("Error saving PNG: {e}"))?;
         Ok(dest)
     } else {
         let ext = source
@@ -1798,7 +1797,7 @@ pub fn export_sticker_file(
             .and_then(|s| s.to_str())
             .unwrap_or("webp");
         let dest = dest_dir.join(format!("sticker-{stem}-{ts}.{ext}"));
-        std::fs::copy(source, &dest).map_err(|e| format!("Erro ao copiar figurinha: {e}"))?;
+        std::fs::copy(source, &dest).map_err(|e| format!("Error copying sticker: {e}"))?;
         Ok(dest)
     }
 }
@@ -1808,11 +1807,11 @@ pub fn save_status_media(entry: &StatusEntry, dest_dir: &Path) -> Result<PathBuf
     let source = entry
         .media_path
         .as_ref()
-        .ok_or_else(|| "Este status ainda não tem mídia baixada".to_owned())?;
+        .ok_or_else(|| "This status has no downloaded media yet".to_owned())?;
     if !source.exists() {
-        return Err("Arquivo de mídia do status não encontrado".into());
+        return Err("Status media file not found".into());
     }
-    std::fs::create_dir_all(dest_dir).map_err(|e| format!("Erro ao criar pasta: {e}"))?;
+    std::fs::create_dir_all(dest_dir).map_err(|e| format!("Error creating folder: {e}"))?;
     let ext = source
         .extension()
         .and_then(|e| e.to_str())

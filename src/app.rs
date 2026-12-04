@@ -5369,10 +5369,13 @@ impl App {
                     self.update_dismissed_version.as_deref() == Some(notice.version.as_str());
                 self.update = Some(notice.clone());
                 if changed {
-                    self.toast(format!(
-                        "Nova versão do ZapFast Plus ({}) disponível",
-                        notice.version
-                    ));
+                    self.toast(
+                        crate::i18n::gettext(
+                            self.locale,
+                            "New ZapFast Plus version ({version}) available",
+                        )
+                        .replace("{version}", &notice.version),
+                    );
                 }
                 if !dismissed && !self.show_update {
                     self.show_update = true;

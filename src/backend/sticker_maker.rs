@@ -122,8 +122,8 @@ pub fn inspect_media(
         return inspect_video(source, cache_dir);
     }
 
-    let bytes = std::fs::read(source)
-        .map_err(|error| format!("Não foi possível ler o arquivo: {error}"))?;
+    let bytes =
+        std::fs::read(source).map_err(|error| format!("Could not read the file: {error}"))?;
     let (width, height, transparent) = inspect(&bytes)?;
     let animated = is_animated_image(&bytes, &ext);
     let kind = if animated {
@@ -187,7 +187,7 @@ fn inspect_video(source: &Path, cache_dir: &Path) -> Result<StickerSourceInspect
             .args(["-frames:v", "1", "-f", "image2"])
             .arg(&preview_path)
             .status()
-            .map_err(|error| format!("Erro ao executar ffmpeg: {error}"))?;
+            .map_err(|error| format!("Error running ffmpeg: {error}"))?;
         if status.success() && preview_path.is_file() {
             let png = std::fs::read(&preview_path).map_err(|error| error.to_string())?;
             let (width, height, _) = inspect(&png)?;
@@ -206,14 +206,14 @@ fn inspect_video(source: &Path, cache_dir: &Path) -> Result<StickerSourceInspect
 
     // In-process H.264 MP4 fallback (works on Windows/macOS/Linux without ffmpeg).
     let bytes =
-        std::fs::read(source).map_err(|error| format!("Não foi possível ler o vídeo: {error}"))?;
+        std::fs::read(source).map_err(|error| format!("Could not read the video: {error}"))?;
     if let Some(poster) = crate::animation::poster(&bytes) {
         let width = poster.width.max(1);
         let height = poster.height.max(1);
         let duration = (poster.seconds as f32).max(1.0);
         if let Some(rgb) = poster.picture {
             rgb.save(&preview_path)
-                .map_err(|error| format!("Não foi possível gerar prévia do vídeo: {error}"))?;
+                .map_err(|error| format!("Could not generate video preview: {error}"))?;
             let (pw, ph) = rgb.dimensions();
             return Ok(StickerSourceInspection {
                 source: source.to_path_buf(),
@@ -228,10 +228,7 @@ fn inspect_video(source: &Path, cache_dir: &Path) -> Result<StickerSourceInspect
         }
     }
 
-    Err(
-        "Não foi possível abrir este vídeo. Instale o ffmpeg ou escolha um arquivo MP4 (H.264)."
-            .to_owned(),
-    )
+    Err("Could not open this video. Install ffmpeg or choose an MP4 (H.264) file.".to_owned())
 }
 
 #[cfg(test)]

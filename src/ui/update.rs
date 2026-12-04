@@ -25,6 +25,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let distro_supported = app.update_distro_plan.is_some();
     let can_auto_install = native_supported || distro_supported;
     let platform = crate::updates::platform_label(
+        locale,
         app.update_support.as_ref().and_then(|r| r.as_ref().ok()),
         app.update_distro_plan.as_ref(),
     );
