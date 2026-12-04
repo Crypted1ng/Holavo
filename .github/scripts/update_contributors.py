@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Update fork-only contributors list and avatar widget SVG in README.md."""
+"""Update fork-only contributors list and clickable avatar widget in README.md."""
 
 from __future__ import annotations
 
 import base64
 import json
-import math
 import os
 import re
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -16,12 +16,9 @@ TOKEN = os.environ.get("GH_TOKEN", "")
 OWNER = REPO.split("/")[0]
 ROOT = Path(__file__).resolve().parents[2]
 README_PATH = ROOT / "README.md"
-SVG_PATH = ROOT / ".github" / "contributors.svg"
+AVATARS_DIR = ROOT / ".github" / "contributors"
 
 AVATAR_SIZE = 64
-GAP = 12
-PADDING = 8
-COLUMNS = 12
 
 
 def github_get_json(url: str):
@@ -38,7 +35,11 @@ def github_get_json(url: str):
 
 def fetch_avatar_data_uri(avatar_url: str, login: str) -> str:
     sep = "&" if "?" in avatar_url else "?"
-    url = f"{avatar_url}{sep}s=128" if avatar_url else f"https://github.com/{login}.png?size=128"
+    url = (
+        f"{avatar_url}{sep}s=128"
+        if avatar_url
+        else f"https://github.com/{login}.png?size=128"
+    )
     req = urllib.request.Request(url, headers={"User-Agent": "zapfast-plus-contributors"})
     with urllib.request.urlopen(req, timeout=30) as resp:
         content_type = resp.headers.get("Content-Type", "image/png").split(";")[0].strip()
@@ -91,75 +92,77 @@ def collect_fork_contributors():
     return contributors, by_user
 
 
-def build_svg(contributors: list[dict[str, str]]) -> str:
-    count = max(len(contributors), 1)
-    cols = min(count, COLUMNS)
-    rows = math.ceil(count / COLUMNS)
-    width = PADDING * 2 + cols * AVATAR_SIZE + max(cols - 1, 0) * GAP
-    height = PADDING * 2 + rows * AVATAR_SIZE + max(rows - 1, 0) * GAP
+def build_avatar_svg(login: str, avatar_url: str) -> str:
     radius = AVATAR_SIZE / 2
-
-    defs = []
-    items = []
-    for idx, person in enumerate(contributors):
-        col = idx % COLUMNS
-        row = idx // COLUMNS
-        x = PADDING + col * (AVATAR_SIZE + GAP)
-        y = PADDING + row * (AVATAR_SIZE + GAP)
-        cx = x + radius
-        cy = y + radius
-        clip_id = f"avatar-clip-{idx}"
-        login = person["login"]
-        data_uri = fetch_avatar_data_uri(person["avatar_url"], login)
-
-        defs.append(
-            f'    <clipPath id="{clip_id}"><circle cx="{cx:.1f}" cy="{cy:.1f}" r="{radius:.1f}"/></clipPath>'
-        )
-        items.append(
-            f'  <g>\n'
-            f'    <title>@{login}</title>\n'
-            f'    <image href="{data_uri}" x="{x}" y="{y}" width="{AVATAR_SIZE}" height="{AVATAR_SIZE}" clip-path="url(#{clip_id})" preserveAspectRatio="xMidYMid slice"/>\n'
-            f'    <circle cx="{cx:.1f}" cy="{cy:.1f}" r="{radius - 0.75:.2f}" fill="none" stroke="rgba(128,128,128,0.28)" stroke-width="1.5"/>\n'
-            f'  </g>'
-        )
-
+    data_uri = fetch_avatar_data_uri(avatar_url, login)
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" aria-label="ZapFast Plus fork contributors">\n'
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{AVATAR_SIZE}" height="{AVATAR_SIZE}" '
+        f'viewBox="0 0 {AVATAR_SIZE} {AVATAR_SIZE}" role="img" aria-label="@{login}">\n'
         f'  <defs>\n'
-        + "\n".join(defs)
-        + "\n  </defs>\n"
-        + "\n".join(items)
-        + "\n</svg>\n"
+        f'    <clipPath id="avatar-clip"><circle cx="{radius:.1f}" cy="{radius:.1f}" r="{radius:.1f}"/></clipPath>\n'
+        f'  </defs>\n'
+        f'  <title>@{login}</title>\n'
+        f'  <image href="{data_uri}" x="0" y="0" width="{AVATAR_SIZE}" height="{AVATAR_SIZE}" '
+        f'clip-path="url(#avatar-clip)" preserveAspectRatio="xMidYMid slice"/>\n'
+        f'  <circle cx="{radius:.1f}" cy="{radius:.1f}" r="{radius - 0.75:.2f}" '
+        f'fill="none" stroke="rgba(128,128,128,0.28)" stroke-width="1.5"/>\n'
+        f'</svg>\n'
     )
 
 
-def update_readme(by_user: dict[str, list[tuple[int, str]]]) -> None:
-    readme = README_PATH.read_text(encoding="utf-8")
-    start_tag = "<!-- FORK-CONTRIBUTORS:START -->"
-    end_tag = "<!-- FORK-CONTRIBUTORS:END -->"
-    if start_tag not in readme or end_tag not in readme:
-        raise SystemExit("Contributor markers missing from README.md")
+def replace_block(text: str, start_tag: str, end_tag: str, body_lines: list[str]) -> str:
+    if start_tag not in text or end_tag not in text:
+        raise SystemExit(f"Markers missing from README.md: {start_tag}")
+    updated_block = "\n".join([start_tag, *body_lines, end_tag])
+    return re.sub(
+        re.escape(start_tag) + r".*?" + re.escape(end_tag),
+        updated_block,
+        text,
+        flags=re.S,
+    )
 
-    lines = [start_tag]
+
+def update_readme(
+    contributors: list[dict[str, str]],
+    by_user: dict[str, list[tuple[int, str]]],
+) -> None:
+    readme = README_PATH.read_text(encoding="utf-8")
+
+    list_lines = []
     for login, prs in by_user.items():
         if login == "9M2PJU" and prs[0][0] == 1:
             extra = ""
             if len(prs) > 1:
                 extra = ", " + ", ".join(f"[PR #{n}]({u})" for n, u in prs[1:])
-            lines.append(
+            list_lines.append(
                 f"- **[9M2PJU](https://github.com/9M2PJU)**: Arch Linux AUR packaging (`zapfast-plus`, `zapfast-plus-bin`, `zapfast-plus-git`, [PR #1](https://github.com/lucasapolinarioo/zapfast-plus/pull/1){extra})"
             )
         else:
             pr_links = ", ".join(f"[PR #{n}]({u})" for n, u in prs)
-            lines.append(f"- **[{login}](https://github.com/{login})**: {pr_links}")
-    lines.append(end_tag)
+            list_lines.append(f"- **[{login}](https://github.com/{login})**: {pr_links}")
 
-    updated_block = "\n".join(lines)
-    new_readme = re.sub(
-        re.escape(start_tag) + r".*?" + re.escape(end_tag),
-        updated_block,
+    widget_lines = []
+    for person in contributors:
+        login = person["login"]
+        query = urllib.parse.quote(f"is:pr is:merged author:{login}", safe=":+")
+        href = f"https://github.com/{REPO}/pulls?q={query}"
+        widget_lines.append(
+            f'<a href="{href}" title="@{login}">'
+            f'<img src=".github/contributors/{login}.svg" width="{AVATAR_SIZE}" height="{AVATAR_SIZE}" alt="@{login}" />'
+            f"</a>"
+        )
+
+    new_readme = replace_block(
         readme,
-        flags=re.S,
+        "<!-- FORK-CONTRIBUTORS:START -->",
+        "<!-- FORK-CONTRIBUTORS:END -->",
+        list_lines,
+    )
+    new_readme = replace_block(
+        new_readme,
+        "<!-- FORK-CONTRIBUTORS-WIDGET:START -->",
+        "<!-- FORK-CONTRIBUTORS-WIDGET:END -->",
+        widget_lines,
     )
     if new_readme != readme:
         README_PATH.write_text(new_readme, encoding="utf-8")
@@ -167,10 +170,24 @@ def update_readme(by_user: dict[str, list[tuple[int, str]]]) -> None:
 
 def main() -> None:
     contributors, by_user = collect_fork_contributors()
-    update_readme(by_user)
-    SVG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    SVG_PATH.write_text(build_svg(contributors), encoding="utf-8")
-    print(f"Updated README.md and {SVG_PATH.relative_to(ROOT)} with {len(contributors)} fork contributors.")
+    AVATARS_DIR.mkdir(parents=True, exist_ok=True)
+    expected_files = set()
+    for person in contributors:
+        login = person["login"]
+        svg_file = AVATARS_DIR / f"{login}.svg"
+        expected_files.add(svg_file.name)
+        svg_file.write_text(
+            build_avatar_svg(login, person["avatar_url"]),
+            encoding="utf-8",
+        )
+    for existing in AVATARS_DIR.glob("*.svg"):
+        if existing.name not in expected_files:
+            existing.unlink()
+
+    update_readme(contributors, by_user)
+    print(
+        f"Updated README.md and {len(contributors)} avatar SVGs in {AVATARS_DIR.relative_to(ROOT)}."
+    )
 
 
 if __name__ == "__main__":

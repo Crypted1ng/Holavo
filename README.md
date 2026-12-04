@@ -160,6 +160,9 @@ Licensed under the [MIT License](LICENSE). Notification sounds in `assets/sounds
 
 ## Fork Contributors
 
-<a href="https://github.com/lucasapolinarioo/zapfast-plus/pulls?q=is%3Apr+is%3Amerged">
-  <img src=".github/contributors.svg" alt="ZapFast Plus fork contributors" />
-</a>
+<!-- FORK-CONTRIBUTORS-WIDGET:START -->
+<a href="https://github.com/lucasapolinarioo/zapfast-plus/pulls?q=is:pr%20is:merged%20author:lucasapolinarioo" title="@lucasapolinarioo"><img src=".github/contributors/lucasapolinarioo.svg" width="64" height="64" alt="@lucasapolinarioo" /></a>
+<a href="https://github.com/lucasapolinarioo/zapfast-plus/pulls?q=is:pr%20is:merged%20author:9M2PJU" title="@9M2PJU"><img src=".github/contributors/9M2PJU.svg" width="64" height="64" alt="@9M2PJU" /></a>
+<a href="https://github.com/lucasapolinarioo/zapfast-plus/pulls?q=is:pr%20is:merged%20author:roubilibo" title="@roubilibo"><img src=".github/contributors/roubilibo.svg" width="64" height="64" alt="@roubilibo" /></a>
+<a href="https://github.com/lucasapolinarioo/zapfast-plus/pulls?q=is:pr%20is:merged%20author:JF-C0des" title="@JF-C0des"><img src=".github/contributors/JF-C0des.svg" width="64" height="64" alt="@JF-C0des" /></a>
+<!-- FORK-CONTRIBUTORS-WIDGET:END -->
