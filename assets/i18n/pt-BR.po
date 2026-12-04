@@ -6143,3 +6143,15 @@ msgstr "Carregando mensagens antigas do seu celular…"
 
 msgid "No messages here yet"
 msgstr "Nenhuma mensagem aqui ainda"
+
+msgid "Support the project"
+msgstr "Apoie o projeto"
+
+msgid "Support ZapFast Plus on Ko-fi"
+msgstr "Apoie o ZapFast Plus no Ko-fi"
+
+msgid "Your donation helps fund new features, fixes, and ongoing maintenance."
+msgstr "Sua doação ajuda a financiar novos recursos, correções e a manutenção contínua."
+
+msgid "Donate on Ko-fi"
+msgstr "Doar no Ko-fi"

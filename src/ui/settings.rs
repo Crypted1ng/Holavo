@@ -338,10 +338,22 @@ fn search(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+const KOFI_URL: &str = "https://ko-fi.com/apolinario";
+
 /// Every settings section, in page order, with the rows this setup offers.
 fn sections(app: &App) -> Vec<Section> {
     let locale = app.locale;
     let palette = app.palette;
+
+    let mut support = Section::new(translated(locale, "Support the project"));
+    support.row(
+        translated(locale, "Support ZapFast Plus on Ko-fi"),
+        translated(
+            locale,
+            "Your donation helps fund new features, fixes, and ongoing maintenance.",
+        ),
+        kofi_button,
+    );
 
     let mut appearance = Section::new(translated(locale, "Appearance"));
     let status = app
@@ -1119,6 +1131,7 @@ fn sections(app: &App) -> Vec<Section> {
     );
 
     let mut all = vec![
+        support,
         appearance,
         chats,
         notifications,
@@ -1130,6 +1143,15 @@ fn sections(app: &App) -> Vec<Section> {
     super::gb::append_sections(app, &mut all);
     all.push(about_section);
     all
+}
+
+fn kofi_button(ui: &mut egui::Ui, app: &mut App) {
+    let palette = app.palette;
+    let label = crate::i18n::gettext(app.locale, "Donate on Ko-fi");
+    if theme::soft_button(ui, &palette, Some(Icon::Heart), &label, true).clicked() {
+        app.actions
+            .push(Action::OpenUrlExternal(KOFI_URL.to_owned()));
+    }
 }
 
 /// The app lock: a password, PIN, or pattern, how long ZapFast may go unused,
