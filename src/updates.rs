@@ -23,7 +23,7 @@ pub const CONFIG: UpdateConfig = UpdateConfig {
         executable_names: &["zapfast"],
         legacy_bundle_names: &["ZapFast.app", "FastsApp.app"],
     },
-    publisher_key: None,
+    publisher_key: Some(include_str!("../assets/update-public-key.hex").trim_ascii()),
     additional_publisher_keys: &[],
     ..UpdateConfig::new(
         "lucasapolinarioo/zapfast-plus",
