@@ -157,3 +157,9 @@ cargo run --features demo -- --demo
 Using an unofficial WhatsApp client may violate WhatsApp's terms of service and carries account suspension risk. Use at your own risk. WhatsApp is a trademark of WhatsApp LLC.
 
 Licensed under the [MIT License](LICENSE). Notification sounds in `assets/sounds/` come from [Pidgin](https://pidgin.im) under the GPL-2.0 (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
+
+## Fork Contributors
+
+<a href="https://github.com/lucasapolinarioo/zapfast-plus/pulls?q=is%3Apr+is%3Amerged">
+  <img src=".github/contributors.svg" alt="ZapFast Plus fork contributors" />
+</a>
