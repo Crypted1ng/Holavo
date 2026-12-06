@@ -11096,6 +11096,11 @@ impl App {
                     draft.live_preview_loading = false;
                     draft.error = None;
                     draft.created = None;
+                    let audio_duration = if draft.no_loop {
+                        draft.trim_duration
+                    } else {
+                        draft.audio_duration
+                    };
                     Command::CreateSticker {
                         source: draft.source.clone(),
                         kind: draft.kind,
@@ -11103,7 +11108,7 @@ impl App {
                         transparent: draft.transparent && draft.keep_transparent,
                         trim_start: draft.trim_start,
                         trim_duration: draft.trim_duration,
-                        audio_duration: draft.audio_duration,
+                        audio_duration,
                         include_audio: draft.kind == crate::model::StickerSourceKind::Video
                             && draft.has_audio
                             && draft.include_audio,
@@ -11126,11 +11131,16 @@ impl App {
                         return None;
                     }
                     let include_audio = draft.has_audio && draft.include_audio;
+                    let audio_duration = if draft.no_loop {
+                        draft.trim_duration
+                    } else {
+                        draft.audio_duration
+                    };
                     let params = (
                         draft.crop,
                         (draft.trim_start * 10.0).round() as i32,
                         (draft.trim_duration * 10.0).round() as i32,
-                        (draft.audio_duration * 10.0).round() as i32,
+                        (audio_duration * 10.0).round() as i32,
                         include_audio,
                     );
                     if draft.live_preview_params == Some(params)
@@ -11151,7 +11161,7 @@ impl App {
                         crop: draft.crop,
                         trim_start: draft.trim_start,
                         trim_duration: draft.trim_duration,
-                        audio_duration: draft.audio_duration,
+                        audio_duration,
                         include_audio,
                     })
                 });
