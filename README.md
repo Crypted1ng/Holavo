@@ -15,10 +15,13 @@
   <a href="https://discord.gg/8MnXbuKWaq">
     <img src="https://img.shields.io/badge/Join_Discord-Community_(EN_%7C_PT_%7C_ES)-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join Discord Community" height="44">
   </a>
+  <a href="https://ko-fi.com/apolinario">
+    <img src="https://img.shields.io/badge/Support_on_Ko--fi-Donate-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support on Ko-fi" height="44">
+  </a>
 </p>
 
 <p align="center">
-  Support, bug reports, release notes, and community discussions on the <a href="https://discord.gg/8MnXbuKWaq"><strong>ZapFast Plus Discord Server</strong></a>.
+  Support, release notes, and community discussions on the <a href="https://discord.gg/8MnXbuKWaq"><strong>ZapFast &amp; InstaFast Plus Discord Server</strong></a>. If you enjoy this project and want to help keep it going, consider <a href="https://ko-fi.com/apolinario"><strong>donating on Ko-fi</strong></a>.
 </p>
 
 ## Install on Arch Linux
