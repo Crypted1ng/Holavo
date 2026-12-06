@@ -6256,8 +6256,8 @@ msgstr "Fim do áudio ({end}s · {dur}s)"
 msgid "WhatsApp limits animated stickers to 500 KB; video clips over 8s reduce FPS and quality."
 msgstr "O WhatsApp limita figurinhas animadas a 500 KB; vídeos acima de 8s reduzem FPS e qualidade."
 
-msgid "High quality (up to 5 MB)"
-msgstr "Alta qualidade (até 5 MB)"
+msgid "High quality (up to 1 MB)"
+msgstr "Alta qualidade (até 1 MB)"
 
-msgid "High quality bypasses the 500 KB limit (up to 5 MB) for higher FPS and sharpness."
-msgstr "Alta qualidade ignora o limite de 500 KB (até 5 MB) para manter mais FPS e nitidez."
+msgid "High quality allows up to 1 MB for higher FPS and sharpness (clips over 10s may not render on some phones)."
+msgstr "Alta qualidade permite até 1 MB para mais FPS e nitidez (trechos acima de 10s podem não renderizar em alguns celulares)."
