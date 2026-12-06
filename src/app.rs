@@ -5145,6 +5145,7 @@ impl App {
                     audio_duration: 5.0,
                     use_full_video: false,
                     no_loop: false,
+                    high_quality: false,
                     has_audio: false,
                     include_audio: false,
                     transparent,
@@ -5190,6 +5191,7 @@ impl App {
                         audio_duration,
                         use_full_video: false,
                         no_loop: false,
+                        high_quality: false,
                         has_audio: inspected.has_audio,
                         include_audio: inspected.has_audio,
                         transparent: inspected.transparent,
@@ -11112,6 +11114,7 @@ impl App {
                         include_audio: draft.kind == crate::model::StickerSourceKind::Video
                             && draft.has_audio
                             && draft.include_audio,
+                        high_quality: draft.high_quality,
                         pack_name: draft.pack_name.clone(),
                         emojis: crate::sticker_meta::clean_emojis(&draft.emojis),
                     }
@@ -26405,6 +26408,7 @@ mod tests {
                             audio_duration: 5.0,
                             use_full_video: false,
                             no_loop: false,
+                            high_quality: false,
                             has_audio: false,
                             include_audio: false,
                             transparent: false,

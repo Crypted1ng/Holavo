@@ -1276,6 +1276,7 @@ pub enum Command {
         trim_duration: f32,
         audio_duration: f32,
         include_audio: bool,
+        high_quality: bool,
         pack_name: String,
         emojis: Vec<String>,
     },
