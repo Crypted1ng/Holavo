@@ -6225,3 +6225,15 @@ msgstr "Nenhum sinal de bloqueio (o contato pode estar offline)"
 
 msgid "Not sent: view-once mode is available for one photo or video at a time."
 msgstr "Não enviado: o modo visualização única está disponível para uma foto ou vídeo por vez."
+
+msgid "Use full video"
+msgstr "Usar todo o vídeo"
+
+msgid "Video loop ({s}s · up to 60s)"
+msgstr "Loop do vídeo ({s}s · até 60s)"
+
+msgid "Using full video: 0.0s – {s}s"
+msgstr "Usando todo o vídeo: 0.0s – {s}s"
+
+msgid "Using full video: 0.0s – {s}s (max {max}s)"
+msgstr "Usando todo o vídeo: 0.0s – {s}s (máx. {max}s)"

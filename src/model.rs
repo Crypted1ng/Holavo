@@ -2651,10 +2651,12 @@ pub struct StickerDraft {
     pub duration_secs: Option<f32>,
     /// Start offset in seconds when trimming a video sticker.
     pub trim_start: f32,
-    /// Clip length in seconds (1.0..=6.0) when trimming a video sticker.
+    /// Clip length in seconds (1.0..=6.0, or up to 60.0 for audio stickers) when trimming a video sticker.
     pub trim_duration: f32,
     /// Audio clip length in seconds (1.0..=60.0) when creating an audio sticker.
     pub audio_duration: f32,
+    /// User choice: use the entire video from start to finish (up to the active duration limit).
+    pub use_full_video: bool,
     /// True when the selected video has an audio track.
     pub has_audio: bool,
     /// User choice: include the video's audio track to build an audio sticker.

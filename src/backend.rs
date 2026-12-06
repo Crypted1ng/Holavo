@@ -21,7 +21,7 @@ pub(crate) mod picture_edit;
 mod read_sync;
 pub(crate) mod status_publisher;
 pub(crate) mod sticker_import;
-mod sticker_maker;
+pub(crate) mod sticker_maker;
 pub(crate) mod sticker_store;
 mod worker;
 pub use worker::{PINNED_CHATS, PLUS_PINNED_CHATS, host_owned_presence};
