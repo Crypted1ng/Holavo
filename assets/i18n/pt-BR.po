@@ -6240,3 +6240,18 @@ msgstr "Usando todo o vídeo: 0.0s – {s}s (máx. {max}s)"
 
 msgid "Create audio sticker"
 msgstr "Criar figurinha com áudio"
+
+msgid "No loop (audio ends with video)"
+msgstr "Sem loop (áudio termina junto com o vídeo)"
+
+msgid "Video end ({end}s · {dur}s)"
+msgstr "Fim do vídeo ({end}s · {dur}s)"
+
+msgid "End ({end}s · {dur}s)"
+msgstr "Fim ({end}s · {dur}s)"
+
+msgid "Audio end ({end}s · {dur}s)"
+msgstr "Fim do áudio ({end}s · {dur}s)"
+
+msgid "WhatsApp limits animated stickers to 500 KB; video clips over 8s reduce FPS and quality."
+msgstr "O WhatsApp limita figurinhas animadas a 500 KB; vídeos acima de 8s reduzem FPS e qualidade."
