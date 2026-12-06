@@ -6237,3 +6237,6 @@ msgstr "Usando todo o vídeo: 0.0s – {s}s"
 
 msgid "Using full video: 0.0s – {s}s (max {max}s)"
 msgstr "Usando todo o vídeo: 0.0s – {s}s (máx. {max}s)"
+
+msgid "Create audio sticker"
+msgstr "Criar figurinha com áudio"

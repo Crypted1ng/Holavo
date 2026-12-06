@@ -8134,6 +8134,31 @@ fn context_menu(
                 {
                     actions.push(Action::CopyImage(path.clone()));
                 }
+                if matches!(message.content, Content::Image { .. })
+                    && widgets::menu_item(
+                        ui,
+                        &palette,
+                        Some(Icon::Sticker),
+                        &crate::i18n::gettext(view.locale, "Create sticker"),
+                    )
+                {
+                    actions.push(Action::CreateStickerFromMedia {
+                        path: path.clone(),
+                        kind: crate::model::StickerSourceKind::Static,
+                    });
+                } else if let Content::Video { gif, .. } = &message.content {
+                    let label = if *gif {
+                        crate::i18n::gettext(view.locale, "Create sticker")
+                    } else {
+                        crate::i18n::gettext(view.locale, "Create audio sticker")
+                    };
+                    if widgets::menu_item(ui, &palette, Some(Icon::Sticker), &label) {
+                        actions.push(Action::CreateStickerFromMedia {
+                            path: path.clone(),
+                            kind: crate::model::StickerSourceKind::Video,
+                        });
+                    }
+                }
                 if widgets::menu_item(
                     ui,
                     &palette,

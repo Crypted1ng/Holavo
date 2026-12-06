@@ -11079,6 +11079,13 @@ impl App {
             Action::PickStickerSource(kind) => {
                 self.backend.send(Command::PickStickerSource(kind));
             }
+            Action::CreateStickerFromMedia { path, kind } => {
+                self.image_preview = None;
+                self.video.stop();
+                self.player.stop();
+                self.backend
+                    .send(Command::InspectStickerSource { path, kind });
+            }
             Action::CreateSticker => {
                 self.player.stop();
                 let cmd = self.sticker_draft.as_mut().map(|draft| {

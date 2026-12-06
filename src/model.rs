@@ -3498,6 +3498,11 @@ pub enum Action {
     OpenStickerMaker,
     /// Opens a file picker filtered for a specific sticker source kind.
     PickStickerSource(StickerSourceKind),
+    /// Opens the Sticker Maker preloaded with an already-downloaded chat image or video.
+    CreateStickerFromMedia {
+        path: PathBuf,
+        kind: StickerSourceKind,
+    },
     /// Converts the active sticker draft into a 512x512 WebP and displays its
     /// preview inside the sticker maker so the user can add it to WhatsApp.
     CreateSticker,
