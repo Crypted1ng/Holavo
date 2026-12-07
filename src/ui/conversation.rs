@@ -2002,6 +2002,10 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 )
                 .max(0.0);
                 let bottom = (row_height - text_height - top).max(0.0);
+                let composer_rtl = crate::bidi::base_rtl(&app.composer);
+                let vpad = if composer_rtl { 2.0 } else { 0.0 };
+                let top_space = (top - vpad).max(0.0);
+                let bottom_space = (bottom - vpad).max(0.0);
                 Frame::new()
                     .fill(Color32::TRANSPARENT)
                     .inner_margin(Margin {
@@ -2014,14 +2018,24 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                         ui.set_width((field_width - 16.0).max(0.0));
                         ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.add_space(top);
+                        ui.add_space(top_space);
                         // Grow from one to six lines, then scroll. The height
                         // is this frame's draft, measured above, rather than
                         // the scroll area's memory of the last frame.
+                        // Keep the scrollbar hidden until the draft actually
+                        // overflows six lines so it never overlaps RTL (Arabic)
+                        // characters on hover, and add subtle vertical/right
+                        // breathing room for tall Arabic diacritics and descenders.
+                        let scroll_vis = if text_height >= line_height * 5.9 {
+                            egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded
+                        } else {
+                            egui::scroll_area::ScrollBarVisibility::AlwaysHidden
+                        };
                         egui::ScrollArea::vertical()
                             .id_salt("composer-scroll")
-                            .max_height(text_height)
-                            .min_scrolled_height(text_height)
+                            .scroll_bar_visibility(scroll_vis)
+                            .max_height(text_height + vpad * 2.0)
+                            .min_scrolled_height(text_height + vpad * 2.0)
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
                                 // Keep emoji in the buffer so character offsets match, then
@@ -2031,7 +2045,6 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                     theme::regular(BODY_SIZE),
                                     palette.text,
                                 );
-                                let composer_rtl = crate::bidi::base_rtl(&app.composer);
                                 let mut layouter = |ui: &egui::Ui,
                                                     text: &dyn egui::TextBuffer,
                                                     wrap: f32| {
@@ -2053,7 +2066,12 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                 let mut output = egui::TextEdit::multiline(&mut app.composer)
                                     .id(id)
                                     .frame(Frame::NONE)
-                                    .margin(Margin::ZERO)
+                                    .margin(Margin {
+                                        left: 0,
+                                        right: if composer_rtl { 8 } else { 0 },
+                                        top: vpad as i8,
+                                        bottom: vpad as i8,
+                                    })
                                     .hint_text(
                                         egui::RichText::new(if app.pending.is_empty() {
                                             crate::i18n::gettext(app.locale, "Type a message")
@@ -2268,7 +2286,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                     response.request_focus();
                                 }
                             });
-                        ui.add_space(bottom);
+                        ui.add_space(bottom_space);
                         });
                     });
                 if view_once
@@ -7472,6 +7490,8 @@ fn message_menu_labels(locale: crate::i18n::Locale) -> Vec<String> {
         gettext(locale, "Delete for everyone"),
         gettext(locale, "Delete for me"),
         gettext(locale, "Add to favorites"),
+        gettext(locale, "Create sticker"),
+        gettext(locale, "Create audio sticker"),
         gettext(locale, "Save sticker (PNG)"),
         gettext(locale, "Save sticker (WebP)"),
         gettext(locale, "Open in system player"),
@@ -9376,6 +9396,24 @@ fn content(
                             );
                         }
                     });
+                },
+            );
+            None
+        }
+        Content::Unsupported { what } if what == "status_mention" => {
+            mirrored_row(
+                ui,
+                own,
+                |ui| {
+                    theme::icon(ui, Icon::Eye, 14.0, palette.accent);
+                },
+                |ui| {
+                    theme::text(
+                        ui,
+                        crate::i18n::gettext(view.locale, "Mentioned you in a status"),
+                        theme::regular(13.5),
+                        palette.text,
+                    );
                 },
             );
             None

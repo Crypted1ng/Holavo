@@ -6261,3 +6261,6 @@ msgstr "Alta qualidade (até 1 MB)"
 
 msgid "High quality allows up to 1 MB for higher FPS and sharpness (clips over 10s may not render on some phones)."
 msgstr "Alta qualidade permite até 1 MB para mais FPS e nitidez (trechos acima de 10s podem não renderizar em alguns celulares)."
+
+msgid "Mentioned you in a status"
+msgstr "Mencionou você em um status"

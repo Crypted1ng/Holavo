@@ -4865,3 +4865,9 @@ msgstr "Guardar con audio en el teléfono"
 
 msgid "(The sticker is sent to your chat; tap it manually on your phone and choose Save to save it with audio)"
 msgstr "(El sticker se envía a tu chat; tócalo manualmente en tu teléfono y elige Guardar para guardarlo con audio)"
+
+msgid "Create audio sticker"
+msgstr "Crear sticker con audio"
+
+msgid "Mentioned you in a status"
+msgstr "Te mencionaron en un estado"

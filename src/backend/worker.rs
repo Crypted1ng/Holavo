@@ -14843,8 +14843,10 @@ impl Worker {
             if jid.is_group() || jid.is_newsletter() || jid.is_status_broadcast() {
                 return false;
             }
-            let server = jid.server.as_str();
-            if server != "s.whatsapp.net" && server != "lid" {
+            if jid.server.as_str() != "s.whatsapp.net" {
+                return false;
+            }
+            if jid.user.len() < 7 || !jid.user.chars().all(|c| c.is_ascii_digit()) {
                 return false;
             }
             let bare = jid.to_non_ad();
@@ -14856,7 +14858,10 @@ impl Worker {
             let Ok(parsed) = raw.parse::<Jid>() else {
                 return;
             };
-            let bare = parsed.to_non_ad();
+            let canonical_str = self.canonical(&parsed.to_non_ad());
+            let Ok(bare) = canonical_str.parse::<Jid>().map(|j| j.to_non_ad()) else {
+                return;
+            };
             if !is_eligible_user(&bare) {
                 return;
             }
@@ -15062,9 +15067,7 @@ impl Worker {
                 waker: waker.clone(),
                 sent: false,
             };
-            let options = whatsapp_rust::StatusSendOptions::default()
-                .with_privacy(privacy)
-                .with_device_freshness(whatsapp_rust::Freshness::Refresh);
+            let options = whatsapp_rust::StatusSendOptions::default().with_privacy(privacy);
             let result = match tokio::time::timeout(
                 Duration::from_secs(90),
                 client.status().send_text(
@@ -15153,9 +15156,7 @@ impl Worker {
                 waker: waker.clone(),
                 sent: false,
             };
-            let options = whatsapp_rust::StatusSendOptions::default()
-                .with_privacy(privacy)
-                .with_device_freshness(whatsapp_rust::Freshness::Refresh);
+            let options = whatsapp_rust::StatusSendOptions::default().with_privacy(privacy);
             let result: Result<usize, String> = if super::status_publisher::is_video_path(&path) {
                 async {
                     let work_dir = tempfile::Builder::new()
@@ -16978,6 +16979,9 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
         || group_status_mention(base)
     {
         return None;
+    }
+    if base.status_mention_message.is_set() {
+        return unsupported("status_mention");
     }
     if base.group_invite_message.is_set() {
         return unsupported("group invite");

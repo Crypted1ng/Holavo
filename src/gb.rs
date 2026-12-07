@@ -144,9 +144,13 @@ pub struct StatusEntry {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ViewOncePairingProfile {
+    /// WhatsApp Business / Android (`Platform::SMB_ANDROID`, `web_info = WEB_BROWSER`,
+    /// `passive_login = false`, `DeviceProps(os="Android", app_version, ANDROID_PHONE)`, QR `,1`).
+    /// Verified to receive live View-Once keys on Android (personal WhatsApp and Business).
+    #[default]
+    Business,
     /// Baileys `Browsers.android('13')` wire shape (`Platform::ANDROID`, no `web_info`,
     /// `passive_login = true`, `DeviceProps(os="13", 10.15.7, ANDROID_PHONE)`, QR `,9`).
-    #[default]
     AndroidBaileys,
     /// `@neoxr/baileys` Android + Chrome hybrid (`Platform::ANDROID`, `web_info = WEB_BROWSER`,
     /// `passive_login = true`, `DeviceProps(os="Mac OS", 10.15.7, CHROME)`, QR `,1`).
@@ -154,25 +158,22 @@ pub enum ViewOncePairingProfile {
     /// `@neoxr/baileys` iOS + Chrome hybrid (`Platform::IOS`, `web_info = WEB_BROWSER`,
     /// `passive_login = true`, `DeviceProps(os="Mac OS", 10.15.7, CHROME)`, QR `,1`).
     Ios,
-    /// WhatsApp Business (`Platform::SMB_ANDROID`, `web_info = WEB_BROWSER`,
-    /// `passive_login = false`, `DeviceProps(os="Android", app_version, ANDROID_PHONE)`, QR `,1`).
-    Business,
 }
 
 impl ViewOncePairingProfile {
     pub const ALL: [Self; 4] = [
+        Self::Business,
         Self::AndroidBaileys,
         Self::AndroidWeb,
         Self::Ios,
-        Self::Business,
     ];
 
     pub const fn label(self) -> &'static str {
         match self {
+            Self::Business => "Android / WhatsApp Business (Recommended)",
             Self::AndroidBaileys => "Android (Baileys)",
             Self::AndroidWeb => "Android (Chrome)",
             Self::Ios => "iOS (iPhone)",
-            Self::Business => "WhatsApp Business",
         }
     }
 
@@ -187,17 +188,17 @@ impl ViewOncePairingProfile {
 
     pub const fn hint(self) -> &'static str {
         match self {
+            Self::Business => {
+                "Verified SMB_ANDROID profile (QR type 1). Recommended for Android phones (both personal WhatsApp and WhatsApp Business) to receive live View-Once keys."
+            }
             Self::AndroidBaileys => {
-                "Android 13 Baileys profile (Platform::ANDROID without web_info, passive_login=true, QR type 9). Recommended for personal WhatsApp."
+                "Android 13 Baileys profile (Platform::ANDROID without web_info, passive_login=true, QR type 9). Alternative profile if the recommended one does not work."
             }
             Self::AndroidWeb => {
                 "Android + Chrome hybrid profile (Platform::ANDROID with web_info, passive_login=true, QR type 1). Alternative for personal WhatsApp."
             }
             Self::Ios => {
                 "iOS + Chrome hybrid profile (Platform::IOS with web_info, passive_login=true, QR type 1). Alternative for personal accounts on iPhone."
-            }
-            Self::Business => {
-                "WhatsApp Business profile (Platform::SMB_ANDROID with web_info, QR type 1). Use when your primary phone runs WhatsApp Business."
             }
         }
     }
@@ -2212,7 +2213,7 @@ mod tests {
         assert!(!worker_default.view_once_android_business);
         assert_eq!(
             worker_default.view_once_pairing_profile,
-            ViewOncePairingProfile::AndroidBaileys
+            ViewOncePairingProfile::Business
         );
 
         let mut settings = GbSettings::default();
@@ -2223,16 +2224,16 @@ mod tests {
         assert_eq!(settings.view_once_pairing_profile, None);
         assert_eq!(
             settings.effective_view_once_pairing_profile(),
-            ViewOncePairingProfile::AndroidBaileys
+            ViewOncePairingProfile::Business
         );
 
         let cfg = settings.worker_config();
         assert!(cfg.preserve_view_once);
         assert!(!cfg.view_once_android_pairing);
-        assert!(!cfg.view_once_android_business);
+        assert!(cfg.view_once_android_business);
         assert_eq!(
             cfg.view_once_pairing_profile,
-            ViewOncePairingProfile::AndroidBaileys
+            ViewOncePairingProfile::Business
         );
 
         settings.preserve_view_once = false;
@@ -2266,7 +2267,7 @@ mod tests {
         assert!(!parsed.view_once_android_business);
         assert_eq!(
             parsed.effective_view_once_pairing_profile(),
-            ViewOncePairingProfile::AndroidBaileys
+            ViewOncePairingProfile::Business
         );
     }
 
@@ -2297,7 +2298,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             legacy_non_biz.effective_view_once_pairing_profile(),
-            ViewOncePairingProfile::AndroidBaileys
+            ViewOncePairingProfile::Business
         );
 
         // Explicit view_once_pairing_profile takes precedence over stale legacy bool.
