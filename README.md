@@ -13,10 +13,10 @@
 
 <p align="center">
   <a href="https://discord.gg/8MnXbuKWaq">
-    <img src="https://img.shields.io/badge/Join_Discord-Community_(EN_%7C_PT_%7C_ES)-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join Discord Community" height="44">
+    <img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/compact/social/discord-plural_vector.svg" alt="Join our Discord" height="40">
   </a>
   <a href="https://ko-fi.com/apolinario">
-    <img src="https://img.shields.io/badge/Support_on_Ko--fi-Donate-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support on Ko-fi" height="44">
+    <img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/compact/donate/generic-singular_vector.svg" alt="Donate" height="40">
   </a>
 </p>
 
