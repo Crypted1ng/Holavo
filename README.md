@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/images/logoo.svg" alt="Holavo logo" width="96" height="96">
+  <img src="docs/assets/images/logo.svg" alt="Holavo logo" width="96" height="96">
 </p>
 
 <h1 align="center">Holavo</h1>
