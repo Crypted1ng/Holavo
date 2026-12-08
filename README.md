@@ -14,7 +14,6 @@
 <p align="center">
   <a href="https://discord.gg/8MnXbuKWaq">
     <img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/compact/social/discord-plural_vector.svg" alt="Join our Discord" height="40">
-  </a>
   <a href="https://ko-fi.com/apolinario">
     <img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/compact/donate/generic-singular_vector.svg" alt="Donate" height="40">
   </a>
